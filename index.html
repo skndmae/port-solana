@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Port Solana</title>
+<meta name="claude:search" content="An original 3D open-world game in the browser set in a city built from the real streets of Dortmund's centre, with cinematic lighting. Play as one of two stylish leads, steal cars, outrun the police, fly off stunt ramps and follow a story told through cutscenes and subtitles, while pedestrians live daily routines, wait at traffic lights and react to what you do. WebGL graphics with reflections, bloom, shadows, rain and a day and night cycle, in the spirit of open-world crime sandbox games.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: breezy, cocky, a little rainy.
+   IDEA: a pocket open-world city (the real street plan of Dortmund's centre) filmed like a movie.
+   PICTURE: the live WebGL city, full bleed, chase camera, letterboxed cutscenes.
+   COLOUR and TYPE: sea teal, sand, coral accent; Anton for shouts, Outfit for HUD.
+   LAYOUT: full-screen game, HUD in the corners, controls under the thumbs. */
+:root{--coral:#ff5f57;--gold:#ffd23f;--cream:#fff6e6;--ink:#10171c;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b2a33;color:var(--cream);font:16px/1.4 Outfit,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+.hide{display:none!important}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="-1"></canvas>
+<style>
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud.cutting #tl,#hud.cutting #tr,#hud.cutting #obj{opacity:0;transition:opacity .4s}
+#tl{position:absolute;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 10px)}
+#cash{font:800 28px/1 Outfit,sans-serif;color:#c3f7cc;text-shadow:0 2px 0 #0b2a1a,0 0 10px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
+#stars{font-size:22px;letter-spacing:2px;color:rgba(255,255,255,.28);text-shadow:0 2px 0 rgba(0,0,0,.6);margin-top:3px;line-height:1}
+#stars b{color:var(--gold);font-weight:400}
+#stars.flash b{animation:fl .5s steps(2) infinite}@keyframes fl{50%{opacity:.25}}
+#clock{font:600 13px Outfit,sans-serif;opacity:.9;margin-top:4px;text-shadow:0 1px 2px #000}
+#carhud{margin-top:6px;font:600 13px Outfit,sans-serif;text-shadow:0 1px 2px #000}
+#spd{font:800 22px Outfit,sans-serif;font-variant-numeric:tabular-nums}
+#hp{width:110px;height:6px;border-radius:3px;background:rgba(0,0,0,.45);margin-top:4px;overflow:hidden}#hp i{display:block;height:100%;width:100%;background:#7ee08a;transition:width .2s}
+#vit{display:grid;gap:3px;margin-top:6px;width:110px}.vb{height:6px;border-radius:3px;background:rgba(0,0,0,.45);overflow:hidden}.vb i{display:block;height:100%;width:100%;background:#7ee08a;transition:width .25s}.vb.ar i{background:#4cc9ff;width:0}
+#wpn{margin-top:6px;font:800 14px Outfit,sans-serif;text-shadow:0 1px 2px #000;letter-spacing:.3px}#wpnA{margin-left:8px;font-variant-numeric:tabular-nums;color:var(--gold)}
+#hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(190,0,0,.6) 100%);z-index:3}
+#tr{position:absolute;right:calc(env(safe-area-inset-right) + 12px);top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px;align-items:flex-start}
+#street{position:absolute;right:calc(env(safe-area-inset-right) + 58px);top:calc(env(safe-area-inset-top) + 142px);width:132px;text-align:center;font:800 12px Outfit,sans-serif;color:#fff;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.6);letter-spacing:.2px;pointer-events:none;line-height:1.2}
+@media (max-width:640px){#street{top:auto;right:auto;left:calc(env(safe-area-inset-left) + 16px);bottom:calc(env(safe-area-inset-bottom) + 196px);text-align:left;width:auto}}
+#mini{width:124px;height:124px;border-radius:50%;border:3px solid rgba(255,255,255,.9);box-shadow:0 4px 14px rgba(0,0,0,.45);pointer-events:auto;background:#127c8c;cursor:pointer}
+.hcol{display:grid;gap:8px}
+.hbtn{pointer-events:auto;width:42px;height:42px;border-radius:12px;border:0;background:rgba(10,20,26,.62);color:#fff;font:800 14px Outfit,sans-serif;display:grid;place-items:center}
+#obj{position:absolute;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 146px);width:max-content;max-width:min(560px,90vw);text-align:center;background:rgba(8,16,22,.66);padding:8px 14px;border-radius:12px;font:600 15px/1.3 Outfit,sans-serif}
+#timer{font:800 20px Outfit,sans-serif;color:var(--gold);font-variant-numeric:tabular-nums}
+#gps{display:inline-flex;align-items:center;gap:6px;margin-top:4px;font:800 13px Outfit,sans-serif;color:var(--gold)}
+#gpsA{display:inline-block;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:14px solid var(--gold)}
+#big{position:absolute;left:0;right:0;top:30%;text-align:center;font:400 clamp(44px,10vw,92px)/1 Anton,Impact,sans-serif;letter-spacing:1px;text-shadow:0 4px 0 rgba(0,0,0,.55);opacity:0;transform:scale(.85);transition:opacity .25s,transform .25s;padding:0 12px}
+#big.show{opacity:1;transform:none}
+#big small{display:block;font:800 19px Outfit,sans-serif;margin-top:10px;letter-spacing:0;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+#toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 232px);transform:translateX(-50%);background:rgba(8,16,22,.75);padding:8px 16px;border-radius:999px;font:600 14px Outfit,sans-serif;opacity:0;transition:opacity .3s;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+#subs{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 200px);width:max-content;max-width:min(640px,92vw);text-align:center;font:600 17px/1.4 Outfit,sans-serif;background:rgba(0,0,0,.55);padding:8px 14px;border-radius:10px;opacity:0;transition:opacity .25s;text-shadow:0 1px 2px #000}
+#subs b{color:var(--gold)}#subs.show{opacity:1}
+#hud.cutting #subs{bottom:calc(env(safe-area-inset-bottom) + 13vh);font-size:19px;background:none}
+#talk{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 260px);pointer-events:auto;border:0;border-radius:999px;background:var(--gold);color:var(--ink);font:800 16px Outfit,sans-serif;padding:12px 22px;min-height:46px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+#cutskip{position:fixed;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 13vh);z-index:6;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.4);color:#fff;border-radius:999px;padding:8px 14px;font:700 13px Outfit,sans-serif;min-height:40px}
+#cuttap{position:fixed;inset:0;z-index:5}
+@media (min-width:760px){#obj{top:calc(env(safe-area-inset-top) + 14px)}#toast{top:calc(env(safe-area-inset-top) + 112px)}#subs{bottom:calc(env(safe-area-inset-bottom) + 60px)}#talk{bottom:calc(env(safe-area-inset-bottom) + 120px)}}
+</style>
+<div id="hud" class="hide">
+ <div id="tl"><div id="cash">$0</div><div id="stars"></div><div id="clock">17:00</div>
+  <div id="vit" aria-label="Health and armour"><div class="vb"><i id="hpI"></i></div><div class="vb ar"><i id="arI"></i></div></div>
+  <div id="wpn"><span id="wpnN">Fists</span><span id="wpnA"></span></div>
+  <div id="carhud" class="hide"><span id="cname"></span><div><b id="spd">0</b> km/h</div><div id="hp"><i></i></div></div></div>
+ <div id="street"></div><div id="tr"><canvas id="mini" aria-label="Minimap. Tap for the full map"></canvas><div class="hcol"><button class="hbtn" id="bPause" aria-label="Pause">II</button><button class="hbtn" id="bRadio" aria-label="Change radio station">FM</button><button class="hbtn" id="bCam" aria-label="Reset camera">CAM</button></div></div>
+ <div id="obj" class="hide"><div id="objt"></div><div id="timer"></div><div id="gps"><i id="gpsA"></i><span id="gpsD"></span></div></div>
+ <div id="big"></div>
+ <div id="toast"></div>
+ <div id="subs"></div>
+ <button id="talk" class="hide">Talk</button>
+</div>
+<div id="hurt"></div>
+<div id="cuttap" class="hide"></div>
+<button id="cutskip" class="hide">Skip</button>
+
+<style>
+#tc{position:fixed;inset:0;pointer-events:none}
+#joy{position:absolute;width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.4);left:calc(env(safe-area-inset-left) + 26px);bottom:calc(env(safe-area-inset-bottom) + 30px)}
+#knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.8);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#joyhint{position:absolute;left:0;right:0;top:-22px;text-align:center;font:600 11px Outfit,sans-serif;opacity:.7}
+#btns{position:absolute;right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 24px);display:grid;grid-template-columns:repeat(2,70px);gap:12px;pointer-events:auto}
+.tb{width:70px;height:70px;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:rgba(10,20,26,.55);color:#fff;font:800 12px Outfit,sans-serif;display:grid;place-items:center;touch-action:none;padding:0}
+.tb.on{background:rgba(255,95,87,.8)}
+#bEnter{background:rgba(23,163,181,.72)}#bEnter.hot{background:rgba(255,210,63,.9);color:#10171c}
+#tc.foot #bHorn,#tc.foot #bDrift,#tc.foot #bBrake,#tc:not(.foot) #bWpn,#tc:not(.foot) #bAtk{display:none}
+#bAtk{grid-column:span 2;width:auto;border-radius:35px;background:rgba(255,95,87,.72);font-size:16px;letter-spacing:.5px}#bAtk.on{background:rgba(255,95,87,1)}#bWpn{font-size:10.5px}
+#lookhint{position:absolute;right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 190px);font:600 11px Outfit,sans-serif;opacity:.65;text-align:right}
+</style>
+<div id="tc" class="hide"><div id="joy"><div id="joyhint">steer and go</div><div id="knob"></div></div><div id="lookhint">drag here to look around</div>
+ <div id="btns"><button class="tb" id="bHorn">HORN</button><button class="tb" id="bEnter">GET IN</button><button class="tb" id="bDrift">DRIFT</button><button class="tb" id="bBrake">BRAKE</button><button class="tb" id="bWpn" aria-label="Switch equipment">FISTS</button><button class="tb" id="bAtk" aria-label="Attack">HIT</button></div></div>
+
+<style>
+.ov{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);background:rgba(6,18,24,.72);overflow:auto;touch-action:pan-y;z-index:8}
+#start{background:linear-gradient(180deg,rgba(8,40,52,.9) 0%,rgba(17,104,114,.72) 50%,rgba(246,170,95,.85) 88%,rgba(255,217,138,.95) 100%)}
+.sw{width:min(600px,100%)}
+.logo{font:400 clamp(54px,14vw,112px)/.9 Anton,Impact,sans-serif;color:var(--cream);text-shadow:0 6px 0 #0b3442,0 0 30px rgba(255,190,120,.35);letter-spacing:2px;text-align:center}
+.tag{text-align:center;font:600 15px Outfit,sans-serif;opacity:.92;margin:10px 0 16px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.card{background:rgba(8,22,28,.55);border:1px solid rgba(255,255,255,.2);border-radius:20px;padding:10px;text-align:center}
+.pt{width:100%;aspect-ratio:200/240;display:block;object-fit:cover;border-radius:14px;background:radial-gradient(circle at 50% 36%,rgba(255,196,120,.75),rgba(255,140,90,.25) 38%,transparent 62%),linear-gradient(#1b8b95,#0c4552)}
+.card h3{margin:10px 0 2px;font:400 25px/1.1 Anton,Impact,sans-serif;letter-spacing:1px}
+.card p{margin:0 0 10px;font-size:13px;opacity:.88;min-height:3.9em}
+.go{width:100%;min-height:46px;border:0;border-radius:12px;background:var(--coral);color:#fff;font:800 16px Outfit,sans-serif}
+.go.alt{background:rgba(255,255,255,.15)}
+.keys{margin:12px auto 0;font-size:13px;opacity:.9;text-align:center;max-width:540px}
+#loaderr{color:#ffd0d0;font-weight:800}
+#loading{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#0b2a33;font:800 18px Outfit,sans-serif;letter-spacing:.5px}
+.phone{width:min(370px,94vw);background:#0f1820;border-radius:26px;border:3px solid #2a3a44;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.who{display:flex;gap:12px;align-items:center}
+.who img{width:58px;height:70px;object-fit:cover;border-radius:12px;background:linear-gradient(#1b8b95,#0c4552);flex:none}
+.from{font:800 17px Outfit,sans-serif}.mt{font:400 24px/1.05 Anton,Impact,sans-serif;letter-spacing:.5px;color:var(--gold)}
+.msg{background:#1d6b5a;border-radius:16px 16px 16px 4px;padding:12px 14px;margin:14px 0 8px;font-size:15px;line-height:1.45}
+.rw{font:800 14px Outfit,sans-serif;color:#c3f7cc;margin-bottom:12px}
+.row{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+.panel{width:min(360px,92vw);display:grid;gap:9px;background:rgba(10,22,28,.88);padding:18px;border-radius:22px;border:1px solid rgba(255,255,255,.15)}
+.panel .logo{font-size:52px;margin-bottom:6px}
+#mapc{display:block;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:13px;margin-top:10px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+</style>
+<div id="loading">Building Port Solana from the streets of Dortmund…</div>
+<div id="start" class="ov"><div class="sw">
+ <div class="logo">PORT SOLANA</div>
+ <div class="tag">Brick, trams and a five-star wanted level. Dortmund's real streets, made just for Mae.</div>
+ <div class="cards">
+  <div class="card"><img class="pt" src="assets/portrait_nova.webp" alt="Nova Sterling"><h3>NOVA STERLING</h3><p>Getaway driver. Never misses a turn, never misses a party.</p><button class="go" data-c="0">Play as Nova</button></div>
+  <div class="card"><img class="pt" src="assets/portrait_dex.webp" alt="Dex Rivera"><h3>DEX RIVERA</h3><p>Smooth talker, smoother drifter. Owns nine pairs of sunglasses.</p><button class="go" data-c="1">Play as Dex</button></div>
+ </div>
+ <div class="keys" id="cont"></div>
+ <div class="keys" id="help"></div>
+ <div class="keys" id="loaderr"></div>
+ <div class="keys" style="opacity:.55;font-size:10px">Map data © OpenStreetMap contributors, ODbL</div>
+</div></div>
+
+<div id="dlg" class="ov hide"><div class="phone">
+ <div class="who"><img id="dlgImg" src="assets/portrait_dex.webp" alt=""><div><div class="from" id="dlgFrom">Dex</div><div class="mt" id="dlgTitle">Mission</div></div></div>
+ <p class="msg" id="dlgText"></p><div class="rw" id="dlgReward"></div>
+ <div class="row"><button class="go alt" id="dlgNo">Later</button><button class="go" id="dlgYes">Let's go</button></div>
+</div></div>
+
+<div id="pause" class="ov hide"><div class="panel">
+ <div class="logo">PAUSED</div>
+ <button class="go" id="pResume">Resume</button>
+ <button class="go alt" id="pSwitch">Switch to Dex</button>
+ <button class="go alt" id="pRadio">Radio</button>
+ <button class="go alt" id="pQuality">Graphics</button>
+ <button class="go alt" id="pChatter">Claude writes NPC lines</button>
+ <button class="go alt" id="pSubs">Subtitles</button>
+ <button class="go alt" id="pSound">Sound</button>
+ <button class="go alt" id="pReset">Start over</button>
+ <div class="keys" id="pStats"></div>
+ <div class="keys" style="opacity:.55;font-size:10px;margin-top:6px">Map data © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright). Pedestrians: Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License. Motion: Mixamo samples from three.js.</div>
+</div></div>
+
+<div id="shop" class="ov hide"><div class="panel">
+ <div class="logo" style="font-size:38px">TIDEWATER ARMS</div>
+ <div class="keys" id="shopCash"></div>
+ <div id="shopList" style="display:grid;gap:9px"></div>
+ <button class="go" id="shopLeave">Leave</button>
+</div></div>
+
+<div id="bigmap" class="ov hide"><div><canvas id="mapc"></canvas>
+ <div class="legend"><span><i style="background:#ffd23f"></i>Story</span><span><i style="background:#5be37d"></i>Side job</span><span><i style="background:#ff7eb6"></i>Paint shop</span><span><i style="background:#ff9f1c"></i>Stunt ramp</span><span><i style="background:#fff"></i>Safehouse</span><span><i style="background:#ff5f57"></i>Tidewater Arms</span></div>
+ <div class="keys">Tap anywhere to close  ·  Map data © OpenStreetMap contributors, ODbL</div></div></div>
+
+<script>
+{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around.';
+window.addEventListener('error',e=>{const el=document.getElementById('loaderr');if(el&&!el.textContent)el.textContent='Something failed to load. Reopen the page to try again.';});}
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

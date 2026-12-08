@@ -1,0 +1,434 @@
+// Port Solana: player, controls, camera, police, missions, story, chatter and HUD.
+import * as THREE from 'three';
+import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, PLAY, M as MET,
+  SAFE, SPAWN, HBF, POLICE_SP, HOSP_SP, LOOKOUT, MARKET, CLUB, BANK, SIDE, SHELLS, JOBS, SHOP, shade, save, load, neon, onFoot } from './core.js';
+import { CD, BLD, RE, K, nearestRoad, lanePt, linePt, CREDIT } from './city.js';
+import { camera, GQ, part, setLetterbox, setFlash } from './gfx.js';
+import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, ejectDriver } from './vehicles.js';
+import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
+import { avatarsReady, poseAvatar, hideAvatars } from './avatars.js';
+import { sfx, STATIONS, setMuted } from './audio.js';
+import { updateCombat, heroAct, combatHud } from './combat.js';
+
+const $ = s => document.querySelector(s);
+const E = { cash: $('#cash'), stars: $('#stars'), clock: $('#clock'), carhud: $('#carhud'), cname: $('#cname'), spd: $('#spd'), hp: $('#hp i'), obj: $('#obj'), objt: $('#objt'), timer: $('#timer'), big: $('#big'), toast: $('#toast'), gpsA: $('#gpsA'), gpsD: $('#gpsD'), subs: $('#subs'), talk: $('#talk'), enter: $('#bEnter'), skip: $('#cutskip') };
+export const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const CHARS = [{ name: 'Nova', full: 'Nova Sterling', sym: 'assets/portrait_nova.webp' }, { name: 'Dex', full: 'Dex Rivera', sym: 'assets/portrait_dex.webp' }];
+export const me = () => CHARS[G.ci], pal = () => CHARS[1 - G.ci];
+const fillT = s => s.replace(/\{M\}/g, me().name).replace(/\{P\}/g, pal().name);
+
+/* ---------- HUD helpers ---------- */
+const hc = {}; const setT = (k, v) => { if (hc[k] !== v) { hc[k] = v; E[k].textContent = v; } };
+let bigT = 0, toastT = 0, subT = 0;
+export function big(t, sub, col, dur) { E.big.textContent = ''; const d = document.createElement('div'); d.textContent = t; d.style.color = col || '#fff6e6'; E.big.appendChild(d); if (sub) { const s = document.createElement('small'); s.textContent = sub; E.big.appendChild(s); } E.big.classList.add('show'); bigT = dur || 2.8; }
+export function toast(m, d) { if (G.state === 'cut') return; E.toast.textContent = m; E.toast.classList.add('show'); toastT = d || 2.6; }
+export function subtitle(who, text, dur) { if (!G.subsOn && G.state !== 'cut') return; E.subs.textContent = ''; const b = document.createElement('b'); b.textContent = who + ': '; E.subs.appendChild(b); E.subs.appendChild(document.createTextNode(text)); E.subs.classList.add('show'); subT = dur || Math.max(2.4, text.length * .06); }
+
+/* ---------- chatter: a handwritten bank, refreshed by Claude when available ---------- */
+const LINES = {
+  hurt: ['Ow!', 'My back!', 'Seriously?!', 'I just got these shoes!', 'Watch where you drive!', 'That is going to bruise.'],
+  angry: ["I'm calling my lawyer!", 'Unbelievable!', 'Learn to drive!', 'You owe me a smoothie!', 'This city, I swear.'],
+  call: ['Police? Someone just stole a car!', 'Hello? You need to send someone now!', 'Officer, it is happening right now!', 'I can describe them. Sunglasses. Attitude.'],
+  film: ['This is going straight online.', 'Are you seeing this?!', 'Content!', 'Smile for the camera!', 'Nobody will believe this.'],
+  scared: ['Run!', 'Not today!', 'Oh no no no!', 'Everybody move!', 'I did not sign up for this!'],
+  dodge: ['Watch it!', 'Whoa!', 'Slow down!', 'Sidewalks are for people!', 'Too close!'],
+  argue: ['Hey! You dented my door!', 'Do you have insurance?!', 'That car was a gift!', 'Who taught you to drive?', 'I want your name!', 'Look at this scratch!'],
+  phone: ['No, the café by the church. Pink sign.', 'I told him not to buy the season ticket.', 'Mom, I am eating vegetables.', 'Drinks at the old market, seven sharp.', 'He texted me. Again.', 'I am literally on my way.'],
+  chat: ['Did you see the new tower downtown?', 'Coral Club does the best margaritas.', 'My cousin got towed again.', 'Rent went up. Again.', 'That sunset though.', 'Have you tried the currywurst stand?', 'The whole city goes yellow on match day.', 'Crane bought the whole block, I heard.'],
+  vendor: ['Hot and fresh! Get them here!', 'Best currywurst in town!', 'Fries with mayo, two bucks!', 'Extra sauce, no charge!'],
+  photo: ['Golden hour!', 'One more, I blinked.', 'Okay, this is the profile pic.', 'Look at that sky!'],
+  club: ['Is the DJ on yet?', 'My name is definitely on the list.', 'These heels were a mistake.', 'Tonight is the night.'],
+  notice: ['Can I help you?', 'Uh, hi?', 'Do I know you?', 'Something on my face?', 'Okay... hello.'],
+  nervous: ["I'm just gonna go.", 'Okay, bye!', 'Please stop looking at me.', 'This is weird.', 'Not today, thanks.'],
+  tough: ['You got a problem?', 'Keep walking.', 'What are you looking at?', 'Back off.', 'Try me.'],
+  fan: ['Wait, are you famous?', 'Love the sunglasses!', 'Can I get a selfie?', 'You look like trouble. I like it.', 'Nice outfit!'],
+  bump: ['Hey, watch it!', 'Excuse you!', 'Seriously?', 'Eyes up!', 'Sidewalk is for sharing!'],
+  sorry: ['Oh! Sorry!', 'My bad!', 'Sorry, sorry!', 'Oops, excuse me.', "Didn't see you there!"],
+  eaves: ['Do you mind?', 'Private conversation.', "Let's walk.", 'Can we help you?', 'Okay, this is awkward.'],
+  whoa: ['Did you see that?!', 'Oh my god.', 'Somebody call someone!', 'Is everyone okay?', 'Wow. Okay.'],
+  honked: ['Rude!', 'I heard you!', 'Easy!', 'Patience!', 'Seriously?!'],
+  siren: ['Somebody is in trouble.', 'Here we go again.', "Glad that's not me.", 'Busy day for the cops.'],
+  cheer: ['Go! Go! Go!', 'Yes! Those moves!', 'Somebody film this!', 'Okay, show-off!'],
+  handsup: ["Don't shoot!", 'Take whatever you want!', 'Okay, okay!', 'Please, I have a cat!', "I didn't see anything!"],
+  fight: ['Come on then!', 'You want some?', 'Not so tough now!', 'That all you got?', 'Big mistake!'],
+  shots: ['Get down!', 'Was that a gun?!', 'Everybody run!', 'Call the cops!', 'Oh no, not here!'],
+  quarrel: ['You always do this!', "Don't walk away from me!", 'I said I was sorry!', 'You forgot. Again.', 'Unbelievable!', 'Why are you yelling?'],
+  snatch: ['Hey! My bag!', 'Stop! Thief!', 'Somebody stop him!', 'He took my bag!'],
+  thanks: ['Thank you! Seriously!', 'My bag! You are a hero!', 'Thank you so much!', 'I owe you one!'],
+  copask: ['License and ID, please.', 'Hands where I can see them.', 'Where are you headed?', 'Step over here for me.', 'Anything in your pockets?'],
+  suspect: ["I didn't do anything!", 'This is harassment!', 'I was just walking!', 'Can I go now?', 'Am I being detained?'],
+  busk: ['Tips appreciated!', 'This one is an original!', 'Thank you, Port Solana!', 'Clap along!'],
+  dj: ['You are locked to the sound of the sunset.', 'Traffic report: everyone downtown drives like a getaway driver.', 'Weather says sunshine, with a chance of sirens.', 'This one goes out to whoever just jumped a ramp on the Wallring.', 'Rain or shine, stay smooth, Port Solana.', 'Trams are running, the ring road is crawling.']
+};
+const CATS = Object.keys(LINES), FRESH = {}; for (const k of CATS) FRESH[k] = [];
+export function getLine(cat) { const f = FRESH[cat]; if (f && f.length && Math.random() < .75) { const l = f.shift(); f.push(l); return l; } const b = LINES[cat]; return b ? pick(b) : ''; }
+const events = []; export function logEvent(e) { events.push(e); if (events.length > 6) events.shift(); }
+let sample = null, chatterBusy = false, chatterNext = 0, chatterOff = false, chatterOK = false;
+(async () => { try { if (window.claude && window.claude.use) sample = await window.claude.use('sample'); } catch (e) { sample = null; } })();
+export async function refreshChatter(force) {
+  if (!sample || chatterBusy || chatterOff || !G.chatterOn) return; if (!force && G.T < chatterNext) return; chatterBusy = true; chatterNext = G.T + 240;
+  const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60), ctx = `Time ${hh}:${String(mm).padStart(2, '0')}, ${G.rain > .3 ? 'raining' : G.hour > 20 || G.hour < 6 ? 'warm night' : 'sunny'}. The player character is ${me().full}, a stylish getaway driver.${events.length ? ' Recent events: ' + events.join('; ') + '.' : ''}${G.wanted ? ' Police are hunting the player (' + G.wanted + ' stars).' : ''}`;
+  const prompt = `You write ambient lines for pedestrians and a radio DJ in an original, light-hearted open-world driving game set in Port Solana, a fictional German city in the Ruhr area with brick houses, trams, old churches, beer halls and football fever. Keep it PG-13, witty and varied. No real people, brands, places outside the game, slurs or emoji. Every line is under 50 characters, without quotation marks.
+Context: ${ctx}
+Return only a JSON object with exactly these keys, each an array of 5 fresh lines: ${CATS.join(', ')}.
+Meanings: hurt = knocked over by a car; angry = getting up afterwards; call = phoning the police about the player; film = filming the player on a phone; scared = fleeing danger; dodge = jumping out of a car's way; argue = driver whose car the player hit; phone = casual phone call overheard; chat = two locals gossiping (may mention the Coral Club or the developer Victor Crane); vendor = street food stall seller (currywurst, fries, coffee); photo = tourist taking sunset photos; club = people queuing for the Coral Club at night; notice = someone realising the player is staring at them; nervous = an anxious person walking away from a stranger who stares; tough = a tough person squaring up to the player; fan = an impressed stranger who thinks the player looks famous; bump = annoyed after the player bumped into them; sorry = apologising after a bump even though it was not their fault; eaves = two friends noticing the player listening in on their chat; whoa = bystander shocked by a crash or stunt; honked = pedestrian startled by a car horn; siren = passer-by hearing police sirens; cheer = clubbers cheering someone dancing; handsup = bystander with a gun pointed at them begging; quarrel = a couple arguing on the street; snatch = victim of a bag snatcher; thanks = victim thanking the player for stopping a thief; copask = patrol officer questioning a pedestrian; suspect = pedestrian being questioned by police; busk = street performer talking to the crowd; fight = tough guy brawling with the player; shots = bystander hearing gunshots; dj = radio DJ between songs on Solana Wave FM, may reference the recent events.`;
+  try { const v = await sample.json(prompt, { modelTier: 'quick', cache: false }); chatterOK = true;
+    if (v && typeof v === 'object') for (const k of CATS) if (Array.isArray(v[k])) { const fresh = v[k].filter(s => typeof s === 'string').map(s => s.replace(/[\u0000-\u001f<>]/g, '').trim()).filter(s => s.length > 1 && s.length <= 70).slice(0, 8); if (fresh.length) FRESH[k] = fresh; } }
+  catch (e) { if (e && e.code === 'not_granted') chatterOff = true; else if (e && e.code === 'rate_limited') chatterNext = G.T + 600; }
+  chatterBusy = false;
+}
+
+/* ---------- input ---------- */
+export const keys = {}; export let hornOn = false;
+const touch = { jx: 0, jy: 0, jid: null, ox: 0, oy: 0, brake: false, drift: false, horn: false }, drag = { id: null, lx: 0, ly: 0 };
+const cv = $('#c'), joy = $('#joy'), knob = $('#knob');
+addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter') && G.state !== 'play' && G.state !== 'cut') return;
+  keys[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.repeat) return;
+  if (G.state === 'cut') { if (['Enter', 'Space', 'KeyE', 'KeyF'].includes(e.code)) nextLine(); if (e.code === 'Escape') endCut(); return; }
+  if (G.state === 'dialog') { if (['Enter', 'KeyE', 'KeyF'].includes(e.code)) closeDialog(true); if (e.code === 'Escape') closeDialog(false); return; }
+  if (G.state === 'map') { if (['KeyM', 'Escape', 'Enter'].includes(e.code)) closeMap(); return; }
+  if (G.state === 'pause') { if (e.code === 'Escape' || e.code === 'KeyP') resume(); return; }
+  if (G.state !== 'play') return;
+  if (e.code === 'KeyE' || e.code === 'KeyF') action(); else if (e.code === 'KeyM') openMap(); else if (e.code === 'Escape' || e.code === 'KeyP') pauseGame(); else if (e.code === 'KeyR') cycleRadio(); else if (e.code === 'KeyC') camS.lookT = 0;
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+export function stopInputs() { for (const k in keys) keys[k] = false; touch.jx = touch.jy = 0; touch.jid = null; touch.brake = touch.drift = touch.horn = false; drag.id = null; knobAt(0, 0); document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
+function knobAt(x, y) { knob.style.transform = `translate(${x * 46}px,${y * 46}px)`; }
+cv.addEventListener('pointerdown', e => {
+  if (G.state === 'cut') { nextLine(); return; } if (G.state !== 'play') return;
+  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && touch.jid === null) { touch.jid = e.pointerId; const r = joy.getBoundingClientRect(); touch.ox = r.left + r.width / 2; touch.oy = r.top + r.height / 2; if (Math.hypot(e.clientX - touch.ox, e.clientY - touch.oy) > 90) { touch.ox = e.clientX; touch.oy = e.clientY; } moveJoy(e); }
+  else if (drag.id === null) { drag.id = e.pointerId; drag.lx = e.clientX; drag.ly = e.clientY; }
+  try { cv.setPointerCapture(e.pointerId); } catch (_) { }
+});
+function moveJoy(e) { const dx = e.clientX - touch.ox, dy = e.clientY - touch.oy, l = Math.hypot(dx, dy), m = 52, s = l > m ? m / l : 1; touch.jx = dx * s / m; touch.jy = dy * s / m; knobAt(touch.jx, touch.jy); }
+cv.addEventListener('pointermove', e => { if (e.pointerId === touch.jid) moveJoy(e); else if (e.pointerId === drag.id) { const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; drag.lx = e.clientX; drag.ly = e.clientY; camS.yaw += dx * .007; camS.pitch = clamp(camS.pitch + dy * .004, .04, 1.1); camS.lookT = 1.6; } });
+const endPtr = e => { if (e.pointerId === touch.jid) { touch.jid = null; touch.jx = touch.jy = 0; knobAt(0, 0); } if (e.pointerId === drag.id) drag.id = null; };
+cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
+function hold(id, k) { const el = $(id); el.addEventListener('pointerdown', e => { e.preventDefault(); touch[k] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) { } }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => { touch[k] = false; el.classList.remove('on'); }); }
+hold('#bBrake', 'brake'); hold('#bDrift', 'drift'); hold('#bHorn', 'horn');
+E.enter.addEventListener('pointerdown', e => { e.preventDefault(); if (G.state === 'play') action(); });
+E.talk.addEventListener('click', e => { e.currentTarget.blur(); talkToPartner(); });
+E.skip.addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); endCut(); });
+$('#cuttap').addEventListener('pointerdown', e => { e.preventDefault(); if (G.state === 'cut') nextLine(); });
+function readI() { const k = keys; return { up: k.KeyW || k.ArrowUp, dn: k.KeyS || k.ArrowDown, lf: k.KeyA || k.ArrowLeft, rt: k.KeyD || k.ArrowRight, hand: k.Space || touch.drift, horn: k.KeyH || touch.horn, brake: touch.brake, run: k.ShiftLeft || k.ShiftRight, jx: touch.jx, jy: touch.jy }; }
+
+/* ---------- player ---------- */
+function nearestEnterable() { let best = null, bd = 48; for (const c of G.cars) { if (c.dead || c.hp <= 0 || c.gone || c.air) continue; const d = dist(c.x, c.y, player.x, player.y); if (d < bd) { bd = d; best = c; } } return best; }
+function action() { if (G.state !== 'play') return; if (nearPartner()) { talkToPartner(); return; } if (player.mode === 'foot') { if (player.downT > 0) return; const c = nearestEnterable(); if (c) enterCar(c); } else exitCar(); }
+function enterCar(c) {
+  if (c.driver === 'npc' || c.driver === 'cop') { const wasCop = c.driver === 'cop' || c.type === 'police'; const p = ejectDriver(c); say(p, pick(['Hey! My car!', 'Seriously?!', 'Not again!', 'Somebody stop them!'])); witness(c.x, c.y, 'carjack'); logEvent(`${me().name} stole a ${c.name}`);
+    if (wasCop) raiseWanted(Math.max(2, G.wanted), 'Grand theft cruiser!'); }
+  else if (c.type === 'police' && G.wanted < 2) raiseWanted(2, 'You stole a police car!');
+  c.driver = 'player'; c.ai = null; c.roll2 = 0; c.siren = false; if (c.spot) { c.spot.car = null; c.spot = null; } player.mode = 'car'; player.car = c; sfx('door'); toast(G.station < 2 ? `${c.name}  ·  ${STATIONS[G.station]}` : c.name); djT = 25;
+}
+function exitCar() {
+  const c = player.car, sp = Math.hypot(c.vx, c.vy), fx = Math.cos(c.a), fy = Math.sin(c.a); let ex = c.x + fy * (c.w / 2 + 10), ey = c.y - fx * (c.w / 2 + 10); if (pushOut(ex, ey, 7)) { ex = c.x - fy * (c.w / 2 + 10); ey = c.y + fx * (c.w / 2 + 10); }
+  player.x = ex; player.y = ey; player.a = c.a; player.mode = 'foot'; player.car = null; c.driver = null; c.roll2 = sp > 140 ? 2 : 0; if (sp > 140) { player.downT = .8; player.vx = c.vx * .4; player.vy = c.vy * .4; toast('Bail!'); } sfx('door');
+}
+function updatePlayer(dt, I) {
+  if (player.mode === 'car') { const c = player.car; let t = 0, s = 0, b = 0; if (I.up) t = 1; if (I.dn) b = 1; s = (I.rt ? 1 : 0) - (I.lf ? 1 : 0);
+    if (Math.hypot(I.jx, I.jy) > .14) { s = Math.abs(I.jx) > .12 ? I.jx : 0; if (I.jy < -.15) t = Math.max(t, clamp(-I.jy * 1.25, 0, 1)); else if (I.jy > .3) b = 1; }
+    if (I.brake) b = 1; if (b > 0) t = 0; c.inp.t = t; c.inp.s = s; c.inp.b = b; c.inp.h = I.hand ? 1 : 0; hornOn = !!I.horn;
+    if (hornOn && !updatePlayer.h) witness(c.x, c.y, 'horn', c);
+    updatePlayer.h = hornOn; return; }
+  hornOn = false;
+  if (player.downT > 0) { player.downT -= dt; player.x += player.vx * dt; player.y += player.vy * dt; player.vx *= Math.max(0, 1 - 4 * dt); player.vy *= Math.max(0, 1 - 4 * dt); const r = pushOut(player.x, player.y, 7); if (r) { player.x += r[0]; player.y += r[1]; } player.moving = false; return; }
+  let f = 0, r = 0; if (I.up) f += 1; if (I.dn) f -= 1; if (I.rt) r += 1; if (I.lf) r -= 1; if (Math.hypot(I.jx, I.jy) > .14) { f = -I.jy; r = I.jx; }
+  let m = Math.hypot(f, r); if (m > 1) { f /= m; r /= m; m = 1; } const cy = Math.cos(camS.yaw), sy = Math.sin(camS.yaw), mx = f * cy - r * sy, my = f * sy + r * cy;
+  const run = I.run || (m > .96 && isTouch), spd = (run ? 150 : 72) * m; player.run = run; player.vx = m > .05 ? mx / m * spd : 0; player.vy = m > .05 ? my / m * spd : 0; player.moving = m > .05; player.fwd = f;
+  if (player.moving) { player.a = Math.atan2(my, mx); player.ph += dt * spd * (run ? .14 : .21); }
+  player.x += player.vx * dt; player.y += player.vy * dt; const q = pushOut(player.x, player.y, 7); if (q) { player.x += q[0]; player.y += q[1]; }
+  for (const c of G.cars) { if (c.gone || Math.abs(c.x - player.x) > 40 || Math.abs(c.y - player.y) > 40) continue; for (const p of carCircles(c)) { const dx = player.x - p[0], dy = player.y - p[1], d = Math.hypot(dx, dy), mm = c.w / 2 + 7; if (d < mm && d > .001) { player.x += dx / d * (mm - d); player.y += dy / d * (mm - d); } } }
+}
+export function pedHit() { if (G.state !== 'play') return; let cop = false; const q = ppos(); for (const c of G.cars) if (c.driver === 'cop' && dist(c.x, c.y, q.x, q.y) < 500) { cop = true; break; } logEvent(`${me().name} knocked over a pedestrian`); if (cop) bumpWanted('Hit and run!'); }
+
+/* ---------- police ---------- */
+export function raiseWanted(n, m) { if (G.state !== 'play') return; if (n > G.wanted) { G.wanted = Math.min(5, n); G.evade = -4; if (m) toast(m); sfx('siren1'); if (G.wanted >= 3) logEvent(`police chase with ${G.wanted} stars`); } const q = ppos(); lastSeen.x = q.x; lastSeen.y = q.y; }
+export function bumpWanted(m) { raiseWanted(Math.min(5, G.wanted + 1), m); }
+function clearWanted(m) { G.desc = null; if (G.wanted >= 2) logEvent(`${me().name} escaped a ${G.wanted}-star chase`); G.wanted = 0; G.evade = 0; if (m) toast(m); for (const c of G.cars) if (c.driver === 'cop') c.siren = false; }
+let copSpawnT = 0, warnT = 0;
+function wantedLogic(dt) {
+  if (G.wanted === 0) { G.evade = 0; return; } let seen = false; const q = ppos();
+  // the description helps them: same car, easier to spot; a different car or on foot, harder
+  let R = 480; const D = G.desc; if (D && D.car) { const same = player.mode === 'car' && player.car === D.car; R = same ? 560 : 330; if (!same && !D.lost && player.mode === 'car') { D.lost = true; G.evade += 3; toast('Different car. The description no longer fits.'); } }
+  for (const c of G.cars) if (c.driver === 'cop' && !c.dead && dist(c.x, c.y, q.x, q.y) < R) { seen = true; break; }
+  if (!seen) for (const p of G.peds) if (p.cop && p.mode === 'cop' && dist(p.x, p.y, q.x, q.y) < 300) { seen = true; break; }
+  if (seen) { if (G.evade > 0) G.evade = 0; else G.evade = Math.min(G.evade + dt, 0); lastSeen.x = q.x; lastSeen.y = q.y; } else { G.evade += dt; if (G.evade > 4 + G.wanted * 2.2) clearWanted('You lost them'); }
+  copSpawnT -= dt; if (copSpawnT <= 0) { copSpawnT = 1.2; const want = [0, 2, 3, 5, 6, 8][G.wanted]; let have = 0; for (const c of G.cars) if (c.driver === 'cop') have++; if (have < want) spawnCop(q); }
+}
+function bustLogic(dt) {
+  if (G.wanted === 0) { G.bust = 0; return; } let near = false;
+  if (player.mode === 'foot') { for (const p of G.peds) if (p.cop && p.mode === 'cop' && dist(p.x, p.y, player.x, player.y) < 18) { near = true; break; } G.bust = near ? G.bust + dt : Math.max(0, G.bust - dt * 2); if (G.bust > .7) busted(); }
+  else { const c = player.car; if (Math.hypot(c.vx, c.vy) < 30) { for (const o of G.cars) if (o.driver === 'cop' && o !== c && dist(o.x, o.y, c.x, c.y) < 70) { near = true; break; } if (!near) for (const p of G.peds) if (p.cop && p.mode === 'cop' && dist(p.x, p.y, c.x, c.y) < 34) { near = true; break; } }
+    G.bust = near ? G.bust + dt : Math.max(0, G.bust - dt); if (G.bust > .6 && warnT <= 0) { toast('Move it, you are getting busted!'); warnT = 3; } if (G.bust > 2.2) busted(); }
+}
+let deadT = 0, deadKind = '';
+function busted() { if (G.state !== 'play') return; const fine = Math.min(G.cash, Math.max(100, Math.round(G.cash * .1))); G.cash -= fine; G.state = 'dead'; deadT = 3; G.tsTarget = .35; big('BUSTED', `-$${fine} in fines`, '#7fb8ff'); sfx('fail'); if (G.mission) failMission('', true); deadKind = 'busted'; save(); }
+export function wrecked() { if (G.state !== 'play') return; const fee = Math.min(G.cash, 100); G.cash -= fee; G.state = 'dead'; deadT = 3; G.tsTarget = .35; big('WRECKED', `-$${fee} hospital bill`, '#ff7a6b'); sfx('fail'); if (G.mission) failMission('', true); deadKind = 'wrecked'; if (player.car) { player.x = player.car.x; player.y = player.car.y; } player.car = null; player.mode = 'foot'; save(); }
+// a witness describes you to the police: your look, and the car if you were in one
+const COLN = [[0, 'red'], [22, 'orange'], [48, 'yellow'], [75, 'lime'], [140, 'green'], [175, 'teal'], [205, 'blue'], [255, 'purple'], [300, 'pink'], [340, 'red']];
+function colorName(hex) { const c = new THREE.Color(hex), h = {}; c.getHSL(h); if (h.l > .82) return 'white'; if (h.l < .14) return 'black'; if (h.s < .18) return h.l > .55 ? 'silver' : 'grey'; const d = h.h * 360; let n = 'red'; for (const [a, nm] of COLN) if (d >= a) n = nm; return n; }
+export function report() {
+  const inCar = player.mode === 'car' && player.car, look = G.ci === 0 ? 'a woman with silver hair in a green top' : 'a guy with bleached hair in a mint T-shirt';
+  G.desc = inCar ? { car: player.car, txt: `${colorName(player.car.col)} ${player.car.name}` } : { car: null };
+  toast(`Witness to police: "${look[0].toUpperCase() + look.slice(1)}${inCar ? `, driving a ${G.desc.txt}` : ', on foot'}!"`, 4.5);
+  raiseWanted(1, null); logEvent(`a witness reported ${me().name} to the police`);
+}
+export function wasted() { if (G.state !== 'play') return; const fee = Math.min(G.cash, 100); G.cash -= fee; G.state = 'dead'; deadT = 3.4; G.tsTarget = .35; big('WASTED', `-$${fee} hospital bill`, '#ff5f57'); sfx('fail'); if (G.mission) failMission('', true); deadKind = 'wasted'; logEvent(`${me().name} ended up in hospital`); save(); }
+function afterDeath() { G.tsTarget = 1; clearWanted(); G.hp = 100; for (const c of G.cars) if (c.driver === 'cop') toTraffic(c); for (const p of G.peds) if (p.cop) p.mode = 'return'; if (player.car) { player.car.driver = null; player.car = null; } const sp = deadKind === 'busted' ? POLICE_SP : HOSP_SP; respawn(sp.x, sp.y, sp.a !== undefined ? sp.a : -Math.PI / 2); G.state = 'play'; }
+export function respawn(x, y, a) { player.mode = 'foot'; player.car = null; player.x = x; player.y = y; player.a = a; player.vx = player.vy = 0; player.downT = 0; camS.yaw = a; camS.x = x - Math.cos(a) * 40; camS.z = y - Math.sin(a) * 40; camS.y = groundH(x, y) + 30; G.needPopulate = true; }
+
+/* ---------- story and missions ---------- */
+// races follow the real streets: once round the Wallring, and a long night run round the whole city
+function roadPt(x, y, ok) { const r = nearestRoad(x, y, 2400, ok || (e => e.drive && e.cls <= 2)); if (!r) return [x, y]; const dir = r.e.lf > 0 ? 1 : -1, p = lanePt(r.e, dir, 0, clamp(dir > 0 ? r.s : r.e.len - r.s, 0, r.e.len), [0, 0, 0]); return [p[0], p[1]]; }
+const CEN = MET(100, 0);
+const inPlay = (p, m) => p[0] > PLAY.x0 + m && p[0] < PLAY.x1 - m && p[1] > PLAY.y0 + m && p[1] < PLAY.y1 - m;
+function loop(n, R, ok, a0) { const out = []; for (let i = 0; i < n; i++) { const a = a0 + i / n * TAU, p = roadPt(clamp(CEN.x + Math.cos(a) * R * 1.1, PLAY.x0 + 900, PLAY.x1 - 900), clamp(CEN.y + Math.sin(a) * R * .8, PLAY.y0 + 900, PLAY.y1 - 900), ok); if (inPlay(p, 250) && !out.some(q => dist(q[0], q[1], p[0], p[1]) < 400)) out.push(p); } return out; }
+const wall = e => e.drive && /wall$|Wall$|tor$/.test(e.name);
+const race1 = loop(8, 5200, wall, Math.PI * .9), race2 = loop(9, 8000, e => e.drive && e.cls <= 1, -Math.PI / 2);
+const raceSteps = (pts, time) => pts.map((p, i) => ({ k: 'goto', x: p[0], y: p[1], r: 70, car: 1, cp: 1, time: i === 0 ? time : 0, l: `Checkpoint ${i + 1} of ${pts.length}` }));
+const lapTime = (pts, k) => { let t = 0, a = pts[pts.length - 1]; for (const p of pts) { t += dist(a[0], a[1], p[0], p[1]); a = p; } return Math.round(t / k + 20); };
+const at = p => onFoot(p[0], p[1]);
+const STORY = [
+  { t: 'New in Town', s: onFoot(HBF.x + Math.cos(HBF.a + 1.2) * 60, HBF.y + Math.sin(HBF.a + 1.2) * 60), r: 200, intro: [['P', 'There you are. Welcome to Port Solana.'], ['M', 'Six hours on a train. Tell me there is a car.'], ['P', 'There is a car, and a flat, courtesy of Mama Coral. We owe her a favor. A big one.'], ['M', 'How big?'], ['P', 'Big enough that we start today. Take the red one by the kerb and meet me at the U Tower.']],
+    st: [{ k: 'goto', x: LOOKOUT.x, y: LOOKOUT.y, car: 1, meet: 1, l: 'Drive to the U Tower' }], outroMeet: 1,
+    outro: [['P', 'This was a brewery once. Now it is art. Crane wants the same trick for the Coral Club.'], ['M', 'Crane?'], ['P', 'Victor Crane. He wants to flatten Coral\'s bar and put up a glass tower. Coral wants him gone.'], ['M', 'So we are the help.'], ['P', 'We are the help with style.']] },
+  { t: 'Sauce Run', s: MARKET, r: 350, intro: [['P', 'Coral ran out of her secret currywurst sauce, and the club runs on it after midnight.'], ['M', 'We are sauce couriers now?'], ['P', 'Crane bought out every supplier in town. This stall on the old market is the last one. Move before his people notice.']],
+    st: [{ k: 'goto', x: CLUB.x, y: CLUB.y, car: 1, time: 70, l: 'Get the sauce to the Coral Club' }], phone: [['Mama Coral', 'My sauce! You two might be worth the trouble.']] },
+  { t: 'Sunset Sprint', s: at(race1[0]), r: 500, intro: [['P', 'Street race round the Wallring at sunset. Crane\'s nephew is driving.'], ['M', 'And if I win?'], ['P', 'We take the prize money and his pride. Coral needs both.']],
+    st: raceSteps(race1.slice(1).concat([race1[0]]), lapTime(race1, 230)), phone: [['P', 'You left him in a cloud of tyre smoke. I may have screamed a little.']] },
+  { t: 'Turn Up the Heat', s: onFoot(MET(216, 300).x, MET(216, 300).y), r: 450, intro: [['P', 'Crane tipped off the cops. Your face is on every patrol tablet.'], ['M', 'My good side, I hope.'], ['P', 'Lose them and dinner is on me.']],
+    st: [{ k: 'evade', stars: 2, l: 'Lose the cops' }], phone: [['P', 'Clean escape. Dinner is on me. Döner, not fancy.']] },
+  { t: 'Air Time', s: ramps.length ? onFoot(ramps[0].x + 260, ramps[0].y + 80) : onFoot(MET(-200, -300).x, MET(-200, -300).y), r: 300, intro: [['P', 'The street crew knows Crane\'s schedule, but they only talk to people who impress them.'], ['M', 'Define impress.'], ['P', 'Ramp. Full speed. Air.']],
+    st: [{ k: 'jump', l: 'Hit a stunt ramp at full speed' }], phone: [['P', 'They are talking. Crane moves his bribe money through the bank this week.']] },
+  { t: 'Front Page', s: BANK, r: 600, intro: [['P', 'A reporter is waiting at the U Tower. This envelope proves Crane bribed the council.'], ['M', 'And we are delivering it in under a minute because...'], ['P', 'Because his security team is already looking for it. Go.']],
+    st: [{ k: 'goto', x: LOOKOUT.x, y: LOOKOUT.y, car: 1, time: Math.round(dist(BANK.x, BANK.y, LOOKOUT.x, LOOKOUT.y) / 190 + 18), meet: 1, l: 'Rush the envelope to the U Tower' }], outroMeet: 1,
+    outro: [['P', 'She has it. The story runs tomorrow.'], ['M', 'Then Crane gets desperate tonight.'], ['P', 'Then we get ready tonight.']] },
+  { t: 'Night Moves', s: at(race2[0]), r: 800, night: 1, intro: [['P', 'Midnight race round the whole city. The winner gets Crane\'s private parking pass.'], ['M', 'Why do we need a parking pass?'], ['P', 'Because his garage is under the bank.']],
+    st: raceSteps(race2.slice(1).concat([race2[0]]), lapTime(race2, 230)), phone: [['P', 'Pass secured. Tomorrow we finish this.']] },
+  { t: 'The Big Score', s: BANK, r: 2500, intro: [['P', 'Crane\'s bribe money sits behind the bank\'s side door. We take it, the cops come, we vanish.'], ['M', 'And the money?'], ['P', 'It saves the Coral Club. Every cent.'], ['M', 'I love a plan with a moral.']],
+    st: [{ k: 'goto', x: SIDE.x, y: SIDE.y, l: 'Grab the bag from the side door' }, { k: 'evade', stars: 4, l: 'Shake off the police' }, { k: 'goto', x: SAFE.x, y: SAFE.y, meet: 1, l: 'Get back to the safehouse' }], outroMeet: 1,
+    outro: [['P', 'Crane is arrested, the club is safe, and Coral says we can keep the flat.'], ['M', 'So we are staying?'], ['P', 'Port Solana kind of grew on me.'], ['M', 'Same time tomorrow?'], ['P', 'Same time tomorrow.']] }
+];
+export const STORY_LEN = STORY.length;
+const JOBTXT = ['Got a package that needed to be across town five minutes ago.', 'A very important cake needs delivering. Avoid bumps.', 'Someone left their lucky football scarf behind. Get it to them before kick-off.', 'Hot pizza, cold customer. Move!', 'A florist needs a rush order delivered before the wedding starts.'];
+const RACETXT = ['Underground race starting now. Five checkpoints, winner takes the pot.', 'Some show-off thinks he is faster than you. Prove him wrong.'];
+// a point on a real road somewhere between r0 and r1 from here
+function randRoad(f, r0, r1) { for (let t = 0; t < 40; t++) { const a = Math.random() * TAU, R = rnd(r0, r1), p = roadPt(f.x + Math.cos(a) * R, f.y + Math.sin(a) * R, e => e.drive && e.cls <= 3);
+  if (p[0] > PLAY.x0 + 200 && p[0] < PLAY.x1 - 200 && p[1] > PLAY.y0 + 200 && p[1] < PLAY.y1 - 200 && dist(p[0], p[1], f.x, f.y) > r0 * .8) return { x: p[0], y: p[1] }; } return { x: SAFE.x, y: SAFE.y }; }
+function genJob() {
+  const f = ppos();
+  if (Math.random() < .55) { const d = randRoad(f, 1300, 3600), m = dist(d.x, d.y, f.x, f.y) * 1.35, time = Math.round(m / 210 + 16);
+    return { t: pick(['Hot Delivery', 'Rush Order', 'Special Package', 'Fragile Cargo']), b: pick(JOBTXT), r: Math.round((m / 9 + 120) / 10) * 10, side: 1, st: [{ k: 'goto', x: d.x, y: d.y, car: 1, time, l: 'Deliver the package' }] }; }
+  const pts = []; let tot = 0, last = f;
+  for (let n = 0; n < 5; n++) { const d = randRoad(last, 900, 1600); tot += dist(d.x, d.y, last.x, last.y) * 1.3; pts.push([d.x, d.y]); last = d; }
+  return { t: 'Street Race', b: pick(RACETXT), r: Math.round((tot / 8 + 200) / 10) * 10, side: 1, st: raceSteps(pts, Math.round(tot / 230 + 14)) };
+}
+let pending = null, pendingStart = null, declined = null;
+function nearPartner() { if (G.mission || G.story >= STORY.length || G.state !== 'play') return false; const s = STORY[G.story].s, q = ppos(); return dist(q.x, q.y, s.x + 14, s.y - 12) < (player.mode === 'car' ? 50 : 34); }
+function talkToPartner() { if (!nearPartner()) return; const def = STORY[G.story]; if (player.mode === 'car') exitCar(); startCut(def.intro, def.s.x + 14, def.s.y - 12, () => { if (def.night) { G.hour = 22.3; toast('Later that night...'); } startMission(def); refreshChatter(); }); }
+function startsCheck() {
+  if (G.mission) return; const q = ppos(), sp = Math.hypot(q.vx || 0, q.vy || 0);
+  if (declined && dist(q.x, q.y, declined.x, declined.y) > 90) declined = null;
+  for (const j of JOBS) { if (declined && declined.x === j.x && declined.y === j.y) continue; if (dist(q.x, q.y, j.x, j.y) < (player.mode === 'car' ? 44 : 26) && sp < 140) { openDialog(genJob(), j); return; } }
+}
+function openDialog(def, s) { pending = def; pendingStart = s; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = def.t; $('#dlgText').textContent = fillT(def.b); $('#dlgReward').textContent = `Pays $${def.r.toLocaleString()}`; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
+function closeDialog(ok) { $('#dlg').classList.add('hide'); G.state = 'play'; if (ok) { startMission(pending); if (!chatterOK) refreshChatter(true); } else declined = pendingStart; pending = null; }
+function startMission(def) { G.mission = { def, si: 0, timer: null }; enterStep(); }
+function enterStep() { const st = G.mission.def.st[G.mission.si]; if (st.time) G.mission.timer = st.time; if (st.stars) raiseWanted(st.stars, 'Cops are on to you!'); if (st.k === 'jump') G.jumpFlag = false; }
+function updateMission(dt) {
+  const M = G.mission; if (!M) return; const st = M.def.st[M.si];
+  if (M.timer != null) { M.timer -= dt; if (M.timer <= 0) return failMission('Out of time'); }
+  const q = ppos(); if (st.k === 'goto') { if ((!st.car || player.mode === 'car') && dist(q.x, q.y, st.x, st.y) < (st.r || 45)) nextStep(); }
+  else if (st.k === 'evade') { if (G.wanted === 0) nextStep(); } else if (st.k === 'jump') { if (G.jumpFlag) nextStep(); }
+}
+function nextStep() { G.mission.si++; sfx('chime'); if (G.mission.si >= G.mission.def.st.length) return passMission(); enterStep(); }
+function passMission() {
+  const d = G.mission.def; G.cash += d.r; big('MISSION PASSED', `+$${d.r.toLocaleString()}`, '#ffd23f'); sfx('pass'); logEvent(`${me().name} completed ${d.t}`);
+  const last = G.mission.def.st[G.mission.def.st.length - 1]; G.mission = null;
+  if (!d.side) { G.story++; if (d.outro && d.outroMeet) { if (player.mode === 'car') { player.car.vx *= .2; player.car.vy *= .2; } setTimeout(() => { if (G.state === 'play') { if (player.mode === 'car') exitCar(); startCut(d.outro, last.x, last.y, null); } }, 1600); }
+    else if (d.phone) phoneCall(d.phone, 2.5); if (G.story === STORY.length) setTimeout(() => toast(`${pal().name}: Green $ markers keep paying. The city is ours.`, 5), 9000); }
+  save(); refreshChatter();
+}
+function failMission(why, quiet) { G.mission = null; if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
+function phoneCall(lines, delay) { let t = delay || 0; for (const [w, txt] of lines) { const who = w === 'P' ? pal().name : w === 'M' ? me().name : w; setTimeout(() => { sfx('text'); subtitle(who, fillT(txt), Math.max(3, txt.length * .065)); }, t * 1000); t += Math.max(3.2, txt.length * .065); } }
+export function targets() {
+  const a = []; const M = G.mission;
+  if (M) { const st = M.def.st[M.si]; if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
+    if (st.k === 'jump') for (const r of ramps) a.push({ x: r.x, y: r.y, col: '#ff9f1c', lab: '^', r: 30 }); }
+  else { if (G.story < STORY.length) { const s = STORY[G.story].s; a.push({ x: s.x, y: s.y, col: '#ffd23f', lab: pal().name[0], r: 22 }); } for (const j of JOBS) a.push({ x: j.x, y: j.y, col: '#5be37d', lab: '$', r: 22 }); a.push({ x: SHOP.x, y: SHOP.y, col: '#ff5f57', lab: 'A', r: 14, shop: 1 }); }
+  return a;
+}
+function mainTarget() { const t = targets().filter(x => !x.shop); if (!t.length) return null; if (G.mission) return t[0]; const q = ppos(); return t.slice().sort((a, b) => (a.col === '#ffd23f' ? -1e5 : 0) + dist(a.x, a.y, q.x, q.y) - ((b.col === '#ffd23f' ? -1e5 : 0) + dist(b.x, b.y, q.x, q.y)))[0]; }
+
+/* ---------- cutscenes ---------- */
+function startCut(lines, px, py, onEnd) {
+  const q = ppos(), ang = Math.atan2(py - q.y, px - q.x), mx = px - Math.cos(ang) * 18, my = py - Math.sin(ang) * 18; const r = pushOut(mx, my, 7);
+  player.x = mx + (r ? r[0] : 0); player.y = my + (r ? r[1] : 0); player.a = Math.atan2(py - player.y, px - player.x); player.moving = false;
+  G.cut = { lines, i: -1, t: 0, px, py, onEnd, shot: 0 }; G.state = 'cut'; E.toast.classList.remove('show'); toastT = 0; stopInputs(); $('#hud').classList.add('cutting'); $('#tc').classList.add('hide'); E.skip.classList.remove('hide'); $('#cuttap').classList.remove('hide'); nextLine();
+}
+function nextLine() { const c = G.cut; if (!c) return; c.i++; if (c.i >= c.lines.length) return endCut(); const [w, txt] = c.lines[c.i]; const who = w === 'P' ? pal().name : w === 'M' ? me().name : w; c.who = w; c.t = c.dur = Math.max(2.6, txt.length * .062) + .4; c.snap = true; subtitle(who, fillT(txt), c.t); }
+function endCut() { const c = G.cut; if (!c) return; G.cut = null; G.state = 'play'; $('#hud').classList.remove('cutting'); if (isTouch) $('#tc').classList.remove('hide'); E.skip.classList.add('hide'); $('#cuttap').classList.add('hide'); E.subs.classList.remove('show'); camS.yaw = player.a; camS.lookT = 0; if (c.onEnd) c.onEnd(); }
+function updateCut(dt) { const c = G.cut; if (!c) return; c.t -= dt; if (c.t <= 0) nextLine(); }
+
+/* ---------- camera ---------- */
+export function updateCamera(dt) {
+  if (window.__camO) { const o = window.__camO; camera.position.set(o.x, o.y, o.z); camera.lookAt(o.tx, o.ty, o.tz); return; }   // test hook: a fixed camera
+  if (G.state === 'title') { const a = G.T * .045, c = MET(140, 20); camera.position.set(c.x + Math.cos(a) * 1500, 560 + Math.sin(G.T * .1) * 60, c.y + Math.sin(a) * 1500); camera.lookAt(c.x, 120, c.y); if (Math.abs(camera.fov - GQ.baseFov) > .1) { camera.fov = GQ.baseFov; camera.updateProjectionMatrix(); } return; }
+  if (G.state === 'cut' && G.cut) { const c = G.cut, sp = c.who === 'M' ? { x: player.x, y: player.y } : { x: c.px, y: c.py }, ls = c.who === 'M' ? { x: c.px, y: c.py } : { x: player.x, y: player.y };
+    const dx = ls.x - sp.x, dy = ls.y - sp.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, gy = groundH(sp.x, sp.y);
+    const side = c.who === 'M' ? -1 : 1, back = 27 + 5 * clamp(c.t / (c.dur || 1), 0, 1), tx = ls.x + ux * back - uy * 13 * side, ty = ls.y + uy * back + ux * 13 * side, k = c.snap ? 1 : 1 - Math.exp(-dt * 4); c.snap = false; camS.x = lerp(camS.x, tx, k); camS.z = lerp(camS.z, ty, k); camS.y = lerp(camS.y, gy + 22.5, k);
+    camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(sp.x - uy * 3 * side, gy + (avatarsReady ? 19.8 : 18.5), sp.y + ux * 3 * side); if (Math.abs(camera.fov - 40) > .1) { camera.fov = lerp(camera.fov, 40, .1); camera.updateProjectionMatrix(); } return; }
+  const inCar = player.mode === 'car' && player.car, t = ppos(), c = player.car, gy = groundH(t.x, t.y) + (inCar ? c.h : 0); let sp = 0;
+  if (drag.id === null) camS.lookT -= dt;
+  if (inCar) { sp = Math.hypot(c.vx, c.vy); if (camS.lookT <= 0) camS.yaw += angDiff(c.a, camS.yaw) * Math.min(1, (2.2 + sp / 160) * dt); camS.dist = lerp(camS.dist, (66 + sp * .07) * (camera.aspect < .8 ? 1.18 : 1), dt * 2); if (camS.lookT <= 0) camS.pitch = lerp(camS.pitch, .25, dt * 2); }
+  else { if (camS.lookT <= 0 && player.moving && player.fwd > .3) camS.yaw += angDiff(player.a, camS.yaw) * Math.min(1, 1.3 * dt); camS.dist = lerp(camS.dist, camera.aspect < .8 ? 56 : 50, dt * 2); if (camS.lookT <= 0) camS.pitch = lerp(camS.pitch, .28, dt * 1.5); }
+  const ty = gy + (inCar ? 13 : 17), cd = Math.cos(camS.pitch) * camS.dist, ch = Math.sin(camS.pitch) * camS.dist; let px = t.x - Math.cos(camS.yaw) * cd, pz = t.y - Math.sin(camS.yaw) * cd, py = ty + ch;
+  for (let i = 1; i <= 14; i++) { const f = i / 14, qx = lerp(t.x, px, f), qz = lerp(t.y, pz, f), qy = lerp(ty, py, f); if (solidAt3(qx, qz, qy)) { const f2 = Math.max(.12, (i - 1) / 14); px = lerp(t.x, px, f2); pz = lerp(t.y, pz, f2); py = lerp(ty, py, f2) + (1 - f2) * 14; break; } }
+  py = Math.max(py, groundH(px, pz) + 4); const k = 1 - Math.exp(-dt * 9); camS.x = lerp(camS.x, px, k); camS.y = lerp(camS.y, py, k); camS.z = lerp(camS.z, pz, k);
+  G.shake = Math.max(0, (G.shake || 0) - dt * 12); const s = G.shake; camera.position.set(camS.x + rnd(-s, s), camS.y + rnd(-s, s), camS.z + rnd(-s, s));
+  camera.lookAt(t.x + Math.cos(camS.yaw) * 14, ty + 2, t.y + Math.sin(camS.yaw) * 14);
+  const fv = GQ.baseFov + (inCar ? Math.min(14, sp / 32) : 0); if (Math.abs(camera.fov - fv) > .05) { camera.fov = lerp(camera.fov, fv, .08); camera.updateProjectionMatrix(); }
+}
+
+/* ---------- heroes in the world ---------- */
+let idleT = 0, clubSpot = null;
+export function syncHeroes() {
+  HEROES.forEach(g => g.visible = false); if (G.state === 'title') { hideAvatars(); return; }
+  const real = avatarsReady, mine = HEROES[G.ci], other = HEROES[1 - G.ci];
+  if (!clubSpot) clubSpot = { x: CLUB.x, y: CLUB.y };
+  if (real) hideAvatars();
+  if (player.mode === 'foot' && !(G.state === 'dead' && deadKind === 'wrecked')) {
+    idleT = player.moving || G.state !== 'play' ? 0 : idleT + Math.min(.1, G.T - (syncHeroes.t || G.T)); syncHeroes.t = G.T;
+    let mode = player.downT > 0 ? 'down' : G.state === 'cut' ? (G.cut && G.cut.who === 'M' ? 'talk' : 'idle') : player.moving ? (player.run ? 'run' : 'walk') : 'idle';
+    if (mode === 'idle' && G.state === 'play' && idleT > 3 && G.night > .5 && dist(player.x, player.y, clubSpot.x, clubSpot.y) < 260) mode = 'dance';
+    G.dancing = mode === 'dance'; if (G.dancing && G.T - (syncHeroes.dT || -9) > 2.5) { syncHeroes.dT = G.T; witness(player.x, player.y, 'dance'); }
+    if (real) poseAvatar(G.ci, player.x, player.y, player.a, mode, Math.hypot(player.vx || 0, player.vy || 0), mode === 'down' ? null : heroAct());
+    else { mine.visible = true; poseHero(mine, player.x, player.y, player.a, mode === 'dance' ? 'idle' : mode, player.ph); }
+  }
+  let pp = null; if (G.state === 'cut' && G.cut) pp = { x: G.cut.px, y: G.cut.py }; else if (!G.mission && G.story < STORY.length) { const s = STORY[G.story].s; pp = { x: s.x + 14, y: s.y - 12 }; } else if (G.mission) { const st = G.mission.def.st[G.mission.si]; if (st.meet) pp = { x: st.x, y: st.y }; }
+  if (pp && dist(pp.x, pp.y, camera.position.x, camera.position.z) < 1400) { const q = ppos(), near = dist(q.x, q.y, pp.x, pp.y) < 120, ang = Math.atan2(q.y - pp.y, q.x - pp.x);
+    const mode = G.state === 'cut' ? (G.cut.who === 'P' ? 'talk' : 'idle') : near ? 'talk' : 'idle';
+    if (real) poseAvatar(1 - G.ci, pp.x, pp.y, ang, mode, 0); else { other.visible = true; poseHero(other, pp.x, pp.y, ang, mode, G.T * .7); } }
+}
+
+/* ---------- minimap and full map ---------- */
+const mini = $('#mini'), mc = mini.getContext('2d');
+const MX0 = PLAY.x0 - 1600, MY0 = PLAY.y0 - 1600, MX1 = PLAY.x1 + 1600, MY1 = PLAY.y1 + 1600, MS = .1;
+const mapC = document.createElement('canvas'); mapC.width = Math.ceil((MX1 - MX0) * MS); mapC.height = Math.ceil((MY1 - MY0) * MS);
+{ const m = mapC.getContext('2d'); m.setTransform(MS, 0, 0, MS, -MX0 * MS, -MY0 * MS);
+  const path = polys => { const p = new Path2D(); for (const poly of polys) for (const r of poly) { p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); p.closePath(); } return p; };
+  m.fillStyle = '#a4a28f'; m.fillRect(MX0, MY0, MX1 - MX0, MY1 - MY0);
+  m.fillStyle = '#d9d3c6'; m.fill(path(CD.pave), 'evenodd');
+  const AC = { green: '#8cc47a', wood: '#6fa860', pitch: '#7cbf6c', plaza: '#e6dfcf', dirt: '#c2ad86', water: '#5aa6c8' };
+  for (const kd of ['green', 'wood', 'pitch', 'dirt', 'plaza', 'water']) { m.fillStyle = AC[kd]; m.fill(path(CD.areas.filter(a => a[0] === kd).map(a => a.slice(1))), 'evenodd'); }
+  m.fillStyle = '#9d95ad'; m.fill(path(CD.rail), 'evenodd'); m.fill(path(CD.emb), 'evenodd');
+  m.fillStyle = '#4d515b'; m.fill(path(CD.low), 'evenodd');
+  for (const b of BLD) { if (!(b.flags & 1) || b.base > 30) continue; const c = b.wall; m.fillStyle = `rgb(${(c >> 16 & 255) * .55 + 70 | 0},${(c >> 8 & 255) * .55 + 62 | 0},${(c & 255) * .55 + 50 | 0})`; m.fill(path([[b.ring, ...b.holes]]), 'evenodd'); }
+  m.strokeStyle = 'rgba(255,255,255,.18)'; m.lineWidth = 4; m.strokeRect(PLAY.x0, PLAY.y0, PLAY.x1 - PLAY.x0, PLAY.y1 - PLAY.y0); }
+export function resizeMini() { const md = Math.min(window.devicePixelRatio || 1, 2); mini.width = mini.height = Math.round(124 * md); }
+export function drawMini() {
+  const S = mini.width, Rr = 1100, k = S / (2 * Rr), q = ppos(), rot = -camS.yaw - Math.PI / 2, co = Math.cos(rot), si = Math.sin(rot), dp = S / 124;
+  mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, S, S); mc.save(); mc.beginPath(); mc.arc(S / 2, S / 2, S / 2, 0, TAU); mc.clip(); mc.fillStyle = '#a4a28f'; mc.fillRect(0, 0, S, S);
+  mc.translate(S / 2, S / 2); mc.rotate(rot); mc.drawImage(mapC, (q.x - Rr * 1.45 - MX0) * MS, (q.y - Rr * 1.45 - MY0) * MS, 2.9 * Rr * MS, 2.9 * Rr * MS, -S * .725, -S * .725, S * 1.45, S * 1.45); mc.setTransform(1, 0, 0, 1, 0, 0);
+  const P_ = (x, y) => { const dx = (x - q.x) * k, dy = (y - q.y) * k; return [S / 2 + dx * co - dy * si, S / 2 + dx * si + dy * co]; };
+  const dot = (x, y, col, r, edge, lab) => { let [a, b] = P_(x, y); const dx = a - S / 2, dy = b - S / 2, d = Math.hypot(dx, dy), lim = S / 2 - r - 2; if (d > lim) { if (!edge) return; a = S / 2 + dx / d * lim; b = S / 2 + dy / d * lim; } mc.fillStyle = col; mc.beginPath(); mc.arc(a, b, r, 0, TAU); mc.fill(); mc.lineWidth = 1.5 * dp; mc.strokeStyle = '#10171c'; mc.stroke(); if (lab) { mc.fillStyle = '#10171c'; mc.font = `900 ${r * 1.3}px Outfit,sans-serif`; mc.textAlign = 'center'; mc.textBaseline = 'middle'; mc.fillText(lab, a, b + .5); } };
+  for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 4 * dp, false); dot(SAFE.x, SAFE.y, '#ffffff', 4.5 * dp, false);
+  for (const c of G.cars) if (c.driver === 'cop' && !c.dead) dot(c.x, c.y, (G.T * 4 | 0) % 2 ? '#ff3b3b' : '#3b8bff', 3.5 * dp, false);
+  for (const t of targets()) dot(t.x, t.y, t.col, (t.ghost ? 4 : 6) * dp, !t.ghost, t.ghost ? '' : t.lab);
+  mc.translate(S / 2, S / 2); mc.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) - camS.yaw - Math.PI / 2); mc.fillStyle = '#fff'; mc.beginPath(); mc.moveTo(0, -8 * dp); mc.lineTo(-5.5 * dp, 6 * dp); mc.lineTo(0, 3 * dp); mc.lineTo(5.5 * dp, 6 * dp); mc.closePath(); mc.fill(); mc.strokeStyle = '#10171c'; mc.lineWidth = 1.5 * dp; mc.stroke(); mc.restore();
+}
+function drawBigMap() {
+  const c = $('#mapc'), md = Math.min(window.devicePixelRatio || 1, 2), x0 = PLAY.x0 - 200, y0 = PLAY.y0 - 200, x1 = PLAY.x1 + 200, y1 = PLAY.y1 + 200, ww = x1 - x0, hh = y1 - y0, sc = Math.min((innerWidth - 28) / ww, (innerHeight - 150) / hh);
+  c.style.width = Math.round(ww * sc) + 'px'; c.style.height = Math.round(hh * sc) + 'px'; c.width = Math.round(ww * sc * md); c.height = Math.round(hh * sc * md); const g = c.getContext('2d'), k = sc * md;
+  g.drawImage(mapC, (x0 - MX0) * MS, (y0 - MY0) * MS, ww * MS, hh * MS, 0, 0, c.width, c.height); const P_ = (x, y) => [(x - x0) * k, (y - y0) * k];
+  const dot = (x, y, col, r, lab) => { const [a, b] = P_(x, y); g.fillStyle = col; g.beginPath(); g.arc(a, b, r * md, 0, TAU); g.fill(); g.lineWidth = 2 * md; g.strokeStyle = '#10171c'; g.stroke(); if (lab) { g.fillStyle = '#10171c'; g.font = `900 ${r * 1.25 * md}px Outfit,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, a, b + md); } };
+  for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 6); for (const r of ramps) dot(r.x, r.y, '#ff9f1c', 5); dot(SAFE.x, SAFE.y, '#ffffff', 7, 'H'); for (const t of targets()) dot(t.x, t.y, t.col, t.ghost ? 6 : 9, t.lab);
+  const q = ppos(), [a, b] = P_(q.x, q.y); g.save(); g.translate(a, b); g.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) + Math.PI / 2); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -11 * md); g.lineTo(-8 * md, 8 * md); g.lineTo(0, 4 * md); g.lineTo(8 * md, 8 * md); g.closePath(); g.fill(); g.strokeStyle = '#10171c'; g.lineWidth = 2 * md; g.stroke(); g.restore();
+}
+function openMap() { if (G.state !== 'play') return; G.state = 'map'; stopInputs(); drawBigMap(); $('#bigmap').classList.remove('hide'); }
+function closeMap() { $('#bigmap').classList.add('hide'); G.state = 'play'; }
+$('#bigmap').addEventListener('click', closeMap); mini.addEventListener('click', openMap);
+
+/* ---------- pause and settings ---------- */
+const QL = ['auto', 'low', 'medium', 'high'], QN = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
+function pauseGame() { if (G.state !== 'play') return; G.state = 'pause'; stopInputs(); refreshPause(); $('#pause').classList.remove('hide'); }
+function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : 'on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : '');
+  $('#pChatter').textContent = 'Claude writes NPC lines: ' + (G.chatterOn ? (chatterOff ? 'not allowed' : sample ? 'on' : 'unavailable here') : 'off'); $('#pSubs').textContent = 'Subtitles: ' + (G.subsOn ? 'on' : 'off'); $('#pReset').textContent = 'Start over';
+  $('#pStats').textContent = `Story ${G.story} of ${STORY.length}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`; }
+function resume() { $('#pause').classList.add('hide'); G.state = 'play'; }
+function cycleRadio() { G.station = (G.station + 1) % 3; toast(STATIONS[G.station]); refreshPause(); save(); djT = 20; }
+export let onQuality = null; export function setOnQuality(f) { onQuality = f; }
+$('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pauseGame(); }); $('#bRadio').addEventListener('click', e => { e.currentTarget.blur(); if (G.state === 'play') cycleRadio(); }); $('#bCam').addEventListener('click', e => { e.currentTarget.blur(); camS.lookT = 0; camS.pitch = .28; });
+$('#pResume').addEventListener('click', resume); $('#pRadio').addEventListener('click', cycleRadio);
+$('#pQuality').addEventListener('click', () => { G.quality = QL[(QL.indexOf(G.quality) + 1) % 4]; if (onQuality) onQuality(G.quality); save(); refreshPause(); });
+$('#pChatter').addEventListener('click', () => { G.chatterOn = !G.chatterOn; if (G.chatterOn) { chatterOff = false; refreshChatter(true); } save(); refreshPause(); });
+$('#pSubs').addEventListener('click', () => { G.subsOn = !G.subsOn; refreshPause(); });
+$('#pSound').addEventListener('click', () => { setMuted(!G.muted); refreshPause(); });
+$('#pSwitch').addEventListener('click', () => { G.ci = 1 - G.ci; save(); resume(); toast(`Now playing as ${me().full}`); });
+$('#pReset').addEventListener('click', e => { const b = e.currentTarget; if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = 'Tap again to erase progress'; setTimeout(() => { b.dataset.arm = ''; b.textContent = 'Start over'; }, 3000); return; } b.dataset.arm = ''; G.cash = 150; G.story = 0; G.shellsGot.clear(); G.mission = null; save(); resume(); if (player.car) player.car.driver = null; respawn(SPAWN.x, SPAWN.y, Math.PI); toast('Fresh start in Port Solana'); });
+$('#dlgYes').addEventListener('click', e => { e.currentTarget.blur(); closeDialog(true); }); $('#dlgNo').addEventListener('click', e => { e.currentTarget.blur(); closeDialog(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') pauseGame(); });
+
+/* ---------- world checks ---------- */
+let sprayCD = 0;
+function shellsCheck() { const q = ppos(); SHELLS.forEach((s, i) => { if (!G.shellsGot.has(i) && dist(q.x, q.y, s[0], s[1]) < 26) { G.shellsGot.add(i); G.cash += 100; sfx('cash'); toast(`Golden cap ${G.shellsGot.size} of ${SHELLS.length}  ·  +$100`); for (let k = 0; k < 14; k++) part(s[0], s[1], groundH(s[0], s[1]) + 8, rnd(-60, 60), rnd(-60, 60), rnd(40, 120), rnd(.3, .7), [1, .85, .3], 1); save(); } }); }
+function sprayCheck(dt) {
+  sprayCD -= dt; if (player.mode !== 'car' || sprayCD > 0) return; const c = player.car;
+  for (const z of SPRAYS) if (c.x > z.x && c.x < z.x + z.w && c.y > z.y && c.y < z.y + z.h) { sprayCD = 5;
+    if (G.wanted === 0 && c.hp >= c.maxhp * .95) { toast('Fresh Coat: drive in when you need repairs or want the heat gone. $100'); return; }
+    if (G.cash < 100) { toast('Fresh Coat costs $100. Come back with cash.'); return; }
+    G.cash -= 100; clearWanted(); c.hp = c.maxhp; c.fire = 0; repaint(c, pick(['#d62f3a', '#1f6fd6', '#f2c230', '#1e9e5a', '#7c3fd1', '#ff6fa8', '#0e2a4a', '#f4f4f2'].filter(x => x !== c.col))); big('FRESH COAT', '-$100  ·  new paint, no heat', '#ff7eb6', 2); sfx('spray');
+    for (let k = 0; k < 30; k++) part(c.x + rnd(-20, 20), c.y + rnd(-20, 20), c.gh + rnd(2, 18), rnd(-30, 30), rnd(-30, 30), rnd(0, 20), rnd(.5, 1), [1, .5, .7], 0); save(); return; }
+}
+function weather(dt) {
+  G.weatherT -= dt; if (G.weatherT <= 0) { G.weatherT = rnd(100, 200); G.rainTarget = Math.random() < .22 ? rnd(.6, 1) : 0; }
+  G.rain = clamp(G.rain + Math.sign(G.rainTarget - G.rain) * dt * .04, 0, 1); if (Math.abs(G.rain - G.rainTarget) < .01) G.rain = G.rainTarget;
+  G.lightning = Math.max(0, G.lightning - dt * 6); if (G.rain > .7 && Math.random() < dt * .05) { G.lightning = 1; G.thunder = 1; }
+  setFlash(G.lightning * .25);
+}
+let djT = 40;
+function radioDJ(dt) { if (player.mode !== 'car' || G.station > 1) return; djT -= dt; if (djT <= 0) { djT = rnd(70, 110); subtitle(STATIONS[G.station], getLine('dj'), 4.5); } }
+
+/* ---------- HUD ---------- */
+let streetT = 0;
+export function hud(dt) {
+  streetT -= dt; if (streetT <= 0) { streetT = .5; const q = ppos(), r = nearestRoad(q.x, q.y, 32 * K, e => !!e.name); const el = $('#street'), t = r ? r.e.name : ''; if (el && el.textContent !== t) el.textContent = t; }
+  combatHud(dt); bigT -= dt; if (bigT <= 0) E.big.classList.remove('show'); toastT -= dt; if (toastT <= 0) E.toast.classList.remove('show'); subT -= dt; if (subT <= 0 && G.state !== 'cut') E.subs.classList.remove('show');
+  setT('cash', '$' + Math.max(0, Math.round(G.cash)).toLocaleString()); const sk = 's' + G.wanted; if (hc.stars !== sk) { hc.stars = sk; E.stars.innerHTML = '<b>' + '★'.repeat(G.wanted) + '</b>' + '★'.repeat(5 - G.wanted); } E.stars.classList.toggle('flash', G.wanted > 0 && G.evade > 0);
+  const h = Math.floor(G.hour), m = Math.floor((G.hour - h) * 60); setT('clock', String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + (G.rain > .3 ? '  ·  rain' : ''));
+  const inCar = player.mode === 'car' && player.car; E.carhud.classList.toggle('hide', !inCar);
+  if (inCar) { const c = player.car; setT('cname', c.name); setT('spd', String(Math.round(Math.abs(c.vf || 0) * .38))); const pr = c.hp / c.maxhp; E.hp.style.width = Math.round(pr * 100) + '%'; E.hp.style.background = pr < .35 ? '#ff6b5b' : pr < .65 ? '#ffd23f' : '#7ee08a'; }
+  const np = nearPartner(); E.talk.classList.toggle('hide', !np || G.state !== 'play'); if (np) E.talk.textContent = `Talk to ${pal().name}`;
+  const lab = inCar ? 'GET OUT' : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && !!nearestEnterable());
+  let txt = '', tm = ''; const M = G.mission; if (M) { const st = M.def.st[M.si]; txt = st.l + (st.car && player.mode !== 'car' ? '. Get a car first' : ''); if (M.timer != null) { const s = Math.max(0, Math.ceil(M.timer)); tm = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }
+  else if (G.story < STORY.length) txt = `${pal().name} is waiting at the yellow marker`; else txt = 'Green $ markers have side jobs';
+  if (G.state === 'dead' || G.state === 'cut') txt = ''; E.obj.classList.toggle('hide', !txt); setT('objt', txt); setT('timer', tm);
+  const tg = mainTarget(); if (tg && G.state === 'play') { const q = ppos(), d = dist(q.x, q.y, tg.x, tg.y), rel = angDiff(Math.atan2(tg.y - q.y, tg.x - q.x), camS.yaw); E.gpsA.style.transform = `rotate(${rel}rad)`; setT('gpsD', Math.round(d * .12) + ' m'); E.gpsA.style.visibility = 'visible'; } else { setT('gpsD', ''); E.gpsA.style.visibility = 'hidden'; }
+}
+
+/* ---------- start and main update ---------- */
+export function startGame(ci) {
+  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = s.story || 0; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; } else G.cash = 150;
+  G.hp = 100;
+  G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');
+  for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
+  G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
+  setTimeout(() => toast(G.story < STORY.length ? `${pal().name} is waiting for you at the yellow marker` : 'Welcome back to Port Solana', 3.5), 700);
+  refreshChatter(true);
+}
+export function updateGame(dt, raw) {
+  G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
+  const I = readI(); if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
+  if (G.state === 'play') { wantedLogic(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); }
+  if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
+  warnT -= raw;
+}
+export { CHARS, STORY };
+
+export const debug = {
+  enterNearest() { const c = G.cars.find(c => c.spot && c.type === 'sports' && !c.gone) || G.cars.find(c => !c.gone && c.driver === null); if (c) { player.x = c.x + 6; player.y = c.y + 24; enterCar(c); } },
+  tp(x, y, a, v) { const o = ppos(); o.x = x; o.y = y; if (a != null) { o.a = a; camS.yaw = a; } if (v != null && o.vx != null) { o.vx = Math.cos(o.a) * v; o.vy = Math.sin(o.a) * v; } },
+  hour(h) { G.hour = h; }, rain(r) { G.rain = G.rainTarget = r; G.wet = r > .3 ? 1 : 0; }, wanted(n) { raiseWanted(n, 'test'); }, talk() { talkToPartner(); }
+};

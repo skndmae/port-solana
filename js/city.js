@@ -1,0 +1,231 @@
+// Port Solana world model: Dortmund city centre built from OpenStreetMap data (c) OpenStreetMap contributors, ODbL.
+// Lookups for ground height, collisions, the road network with lanes and traffic lights, and the footpath network.
+import CD from './citydata.js';
+export { CD };
+export const K = CD.K, HK = CD.HK, WX = CD.WX, WY = CD.WY, EMB = CD.EMB, NAMES = CD.names, CREDIT = CD.credit;
+export const PLAY = { x0: CD.PLAY[0], y0: CD.PLAY[1], x1: CD.PLAY[2], y1: CD.PLAY[3] };
+export const KERB = 1.55, STREET = .08;
+export const M2U = K;   // game units per real metre on the ground
+const clampv = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ---------- uniform grids ---------- */
+function makeGrid(cell) { const nx = Math.ceil(WX / cell) + 2, ny = Math.ceil(WY / cell) + 2; return { cell, nx, ny, c: new Array(nx * ny) }; }
+function gAdd(g, x0, y0, x1, y1, v) {
+  const C = g.cell, i0 = clampv(Math.floor(x0 / C), 0, g.nx - 1), i1 = clampv(Math.floor(x1 / C), 0, g.nx - 1), j0 = clampv(Math.floor(y0 / C), 0, g.ny - 1), j1 = clampv(Math.floor(y1 / C), 0, g.ny - 1);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * g.nx + i; (g.c[k] || (g.c[k] = [])).push(v); }
+}
+function gAt(g, x, y) { const i = Math.floor(x / g.cell), j = Math.floor(y / g.cell); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return null; return g.c[j * g.nx + i] || null; }
+
+/* ---------- polygon sets with an exact inside test (parity, local to one grid cell) ---------- */
+function segX(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  if ((d1 > 0) === (d2 > 0)) return false;
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  return (d3 > 0) !== (d4 > 0);
+}
+function PolySet(rings, cell, margin) {
+  const E = []; for (const r of rings) { const n = r.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n; E.push(r[i * 2], r[i * 2 + 1], r[j * 2], r[j * 2 + 1]); } }
+  const ed = new Float64Array(E), ne = ed.length / 4, g = makeGrid(cell), m = margin || 0;
+  for (let e = 0; e < ne; e++) { const o = e * 4; gAdd(g, Math.min(ed[o], ed[o + 2]) - m, Math.min(ed[o + 1], ed[o + 3]) - m, Math.max(ed[o], ed[o + 2]) + m, Math.max(ed[o + 1], ed[o + 3]) + m, e); }
+  // inside state at every cell centre, from one horizontal scanline per row of cells
+  const st = new Uint8Array(g.nx * g.ny), rows = Array.from({ length: g.ny }, () => []);
+  for (let e = 0; e < ne; e++) { const o = e * 4, y0 = Math.min(ed[o + 1], ed[o + 3]), y1 = Math.max(ed[o + 1], ed[o + 3]); for (let j = Math.max(0, Math.ceil(y0 / cell - .5)); j <= Math.min(g.ny - 1, Math.floor(y1 / cell - .5)); j++) rows[j].push(e); }
+  for (let j = 0; j < g.ny; j++) {
+    const y = (j + .5) * cell, xs = [];
+    for (const e of rows[j]) { const o = e * 4, ax = ed[o], ay = ed[o + 1], bx = ed[o + 2], by = ed[o + 3]; if ((ay <= y) !== (by <= y)) xs.push(ax + (y - ay) * (bx - ax) / (by - ay)); }
+    xs.sort((a, b) => a - b); let k = 0;
+    for (let i = 0; i < g.nx; i++) { const x = (i + .5) * cell; while (k < xs.length && xs[k] < x) k++; st[j * g.nx + i] = k & 1; }
+  }
+  return {
+    ed, g,
+    inside(x, y) {
+      const i = Math.floor(x / cell), j = Math.floor(y / cell); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return false;
+      const k = j * g.nx + i, list = g.c[k]; let s = st[k]; if (!list) return s === 1;
+      const cx = (i + .5) * cell, cy = (j + .5) * cell;
+      for (const e of list) { const o = e * 4; if (segX(x, y, cx, cy, ed[o], ed[o + 1], ed[o + 2], ed[o + 3])) s ^= 1; }
+      return s === 1;
+    },
+    // nearest boundary point among edges filed in this cell (within the margin)
+    nearest(x, y) {
+      const list = gAt(g, x, y); if (!list) return null; let bd = 1e18, qx = 0, qy = 0;
+      for (const e of list) { const o = e * 4, ax = ed[o], ay = ed[o + 1], dx = ed[o + 2] - ax, dy = ed[o + 3] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } }
+      return [qx, qy, Math.sqrt(bd)];
+    },
+  };
+}
+const ringsOf = polys => { const out = []; for (const p of polys) for (const r of p) out.push(r); return out; };
+
+/* ---------- ground ---------- */
+const LOW = PolySet(ringsOf(CD.low), 64, 0);
+export const streetLevel = (x, y) => LOW.inside(x, y);
+export function groundH(x, y) { return LOW.inside(x, y) ? STREET : KERB; }
+
+/* ---------- solids: buildings, the railway embankment, trees and furniture ---------- */
+export const BLD = [];
+const BG = makeGrid(128);
+CD.blds.forEach((b, id) => {
+  const ring = b[8], holes = b[10] || [], tops = b[9];
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
+  let top = b[4]; if (tops) for (const t of tops) top = Math.max(top, b[4] + t); if (b[11]) for (let i = 2; i < b[11].length; i += 3) top = Math.max(top, b[11][i]);
+  const o = { id, style: b[0], wall: b[1], roof: b[2], base: b[3], eave: b[4], rt: b[5], flags: b[6], name: b[7] >= 0 ? NAMES[b[7]] : '', ring, holes, tops, tris: b[11] || null, x0, y0, x1, y1, top, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  BLD.push(o);
+  if ((o.flags & 2) && o.base < 22) gAdd(BG, x0 - 34, y0 - 34, x1 + 34, y1 + 34, id);
+});
+function pipRing(r, x, y) { let c = false; const n = r.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], yi = r[i * 2 + 1], xj = r[j * 2], yj = r[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+export function inBuilding(b, x, y) { if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) return false; if (!pipRing(b.ring, x, y)) return false; for (const h of b.holes) if (pipRing(h, x, y)) return false; return true; }
+function nearEdge(b, x, y) {
+  let bd = 1e18, qx = 0, qy = 0;
+  for (const r of [b.ring, ...b.holes]) { const n = r.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2], ay = r[i * 2 + 1], dx = r[j * 2] - ax, dy = r[j * 2 + 1] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } } }
+  return [qx, qy, Math.sqrt(bd)];
+}
+export function buildingAt(x, y) { const L = gAt(BG, x, y); if (L) for (const id of L) if (inBuilding(BLD[id], x, y)) return BLD[id]; return null; }
+const EMBS = PolySet(ringsOf(CD.emb), 64, 40), DECK = PolySet(ringsOf(CD.deck), 64, 0);
+// on top of the railway embankment or one of its bridges
+export const onEmbankment = (x, y) => EMBS.inside(x, y) || DECK.inside(x, y);
+// round obstacles (tree trunks, benches, shelters, fountains)
+const CG = makeGrid(128), CIRC = [];
+export function addCircle(x, y, r) { CIRC.push([x, y, r]); gAdd(CG, x - r - 30, y - r - 30, x + r + 30, y + r + 30, CIRC.length - 1); }
+for (let i = 0; i < CD.trees.length; i += 2) addCircle(CD.trees[i], CD.trees[i + 1], 3.4);
+for (let i = 0; i < CD.founts.length; i += 2) addCircle(CD.founts[i], CD.founts[i + 1], 13);
+
+function push1(px, py, r, q, inside) {
+  const dx = q[0] - px, dy = q[1] - py, d = q[2];
+  if (inside) { if (d < 1e-6) return [r, 0]; return [dx / d * (d + r), dy / d * (d + r)]; }
+  if (d >= r || d < 1e-6) return null; return [-dx / d * (r - d), -dy / d * (r - d)];
+}
+export function pushOut(x, y, r) {
+  let ox = 0, oy = 0, hit = false;
+  const L = gAt(BG, x, y);
+  if (L) for (const id of L) { const b = BLD[id], px = x + ox, py = y + oy; if (px < b.x0 - r || px > b.x1 + r || py < b.y0 - r || py > b.y1 + r) continue;
+    const s = push1(px, py, r, nearEdge(b, px, py), inBuilding(b, px, py)); if (s) { ox += s[0]; oy += s[1]; hit = true; } }
+  { const px = x + ox, py = y + oy, q = EMBS.nearest(px, py); if (q) { const s = push1(px, py, r, q, EMBS.inside(px, py)); if (s) { ox += s[0]; oy += s[1]; hit = true; } } }
+  const C = gAt(CG, x, y);
+  if (C) for (const k of C) { const c = CIRC[k], dx = x + ox - c[0], dy = y + oy - c[1], d = Math.hypot(dx, dy), m = c[2] + r; if (d < m && d > 1e-4) { ox += dx / d * (m - d); oy += dy / d * (m - d); hit = true; } }
+  const lf = landFix(x + ox, y + oy, r); if (lf) { ox += lf[0]; oy += lf[1]; hit = true; }
+  return hit ? [ox, oy] : null;
+}
+export function landFix(x, y, r) {
+  const ax = clampv(x, PLAY.x0 + r, PLAY.x1 - r), ay = clampv(y, PLAY.y0 + r, PLAY.y1 - r);
+  return ax !== x || ay !== y ? [ax - x, ay - y] : null;
+}
+// is there something solid at this point and height (bullets, flying cars)
+export function solidAt3(x, y, h) {
+  const L = gAt(BG, x, y); if (L) for (const id of L) { const b = BLD[id]; if (h < b.top + 4 && inBuilding(b, x, y)) return true; }
+  if (h < EMB + KERB && EMBS.inside(x, y)) return true;
+  return false;
+}
+export const solidAt = (x, y) => solidAt3(x, y, 10) || !!pushOut(x, y, .5);
+
+/* ---------- traffic light controllers ---------- */
+const CYCLE = 32;
+export const CTRL = CD.ctrls.map(([x, y, ax], i) => ({ x, y, ax, off: (i * 7.37) % CYCLE }));
+// which of the two phases a heading belongs to at this junction
+export function ctrlGroup(c, heading) { const d = heading - CTRL[c].ax; return Math.abs(Math.cos(d)) >= Math.abs(Math.sin(d)) ? 0 : 1; }
+// 0 red, 1 amber, 2 green, 3 red and amber (about to turn green)
+export function lightState(c, grp, T) {
+  if (c < 0) return 2; const p = (T + CTRL[c].off) % CYCLE, q = grp ? (p + CYCLE / 2) % CYCLE : p;
+  return q < 12 ? 2 : q < 15 ? 1 : q >= 31 ? 3 : 0;
+}
+
+/* ---------- polylines ---------- */
+function prepLine(pts) { const n = pts.length / 2, cum = new Float32Array(n); for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); return cum; }
+// point at distance s along the line (a to b), moved off metres to the right; writes [x, y, heading]
+export function linePt(e, s, off, out) {
+  const P = e.pts, C = e.cum, n = C.length; s = clampv(s, 0, e.len); let i = 0; while (i < n - 2 && C[i + 1] < s) i++;
+  const x0 = P[i * 2], y0 = P[i * 2 + 1], x1 = P[i * 2 + 2], y1 = P[i * 2 + 3], L = C[i + 1] - C[i] || 1e-6, t = (s - C[i]) / L, dx = (x1 - x0) / L, dy = (y1 - y0) / L;
+  out = out || [0, 0, 0]; out[0] = x0 + (x1 - x0) * t - dy * off; out[1] = y0 + (y1 - y0) * t + dx * off; out[2] = Math.atan2(dy, dx); return out;
+}
+// closest point on the line: [s, lateral offset (+ right), squared distance]
+export function lineProj(e, x, y) {
+  const P = e.pts, C = e.cum, n = C.length; let bd = 1e18, bs = 0, bo = 0;
+  for (let i = 0; i < n - 1; i++) { const ax = P[i * 2], ay = P[i * 2 + 1], dx = P[i * 2 + 2] - ax, dy = P[i * 2 + 3] - ay, l2 = dx * dx + dy * dy || 1e-9, t = clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1), px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2;
+    if (d < bd) { bd = d; bs = C[i] + t * (C[i + 1] - C[i]); const l = Math.sqrt(l2); bo = ((x - ax) * -dy + (y - ay) * dx) / l; } }
+  return [bs, bo, bd];
+}
+function lineGrid(edges, cell) { const g = makeGrid(cell); edges.forEach((e, k) => { const P = e.pts; for (let i = 0; i < P.length / 2 - 1; i++) gAdd(g, Math.min(P[i * 2], P[i * 2 + 2]) - 8, Math.min(P[i * 2 + 1], P[i * 2 + 3]) - 8, Math.max(P[i * 2], P[i * 2 + 2]) + 8, Math.max(P[i * 2 + 1], P[i * 2 + 3]) + 8, k); }); for (let i = 0; i < g.c.length; i++) if (g.c[i]) g.c[i] = [...new Set(g.c[i])]; return g; }
+function nearestLine(g, edges, x, y, maxD, ok) {
+  let best = null, bd = maxD * maxD; const C = g.cell, R = Math.ceil(maxD / C);
+  const i0 = Math.floor(x / C), j0 = Math.floor(y / C);
+  for (let r = 0; r <= R; r++) {
+    for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) {
+      if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;
+      const L = g.c[j * g.nx + i]; if (!L) continue;
+      for (const k of L) { const e = edges[k]; if (ok && !ok(e)) continue; if (x < e.x0 - 40 - Math.sqrt(bd) || x > e.x1 + 40 + Math.sqrt(bd) || y < e.y0 - 40 - Math.sqrt(bd) || y > e.y1 + 40 + Math.sqrt(bd)) continue; const p = lineProj(e, x, y); if (p[2] < bd) { bd = p[2]; best = { e, s: p[0], off: p[1], d: Math.sqrt(p[2]) }; } }
+    }
+    if (best && best.d < (r - 0.5) * C) break;
+  }
+  return best;
+}
+const bbox = e => { const P = e.pts; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < P.length; i += 2) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); } e.x0 = x0; e.y0 = y0; e.x1 = x1; e.y1 = y1; };
+
+/* ---------- roads ---------- */
+// classes: 0 primary, 1 secondary, 2 tertiary, 3 residential, 4 living street, 5 service
+export const RN = CD.rn.map(([x, y, c], i) => ({ i, x, y, ctrl: c, out: [], all: [], deg: 0 }));
+export const RE = CD.roads.map((r, i) => {
+  const e = { i, a: r[0], b: r[1], cls: r[2], lf: r[3], lb: r[4], w: r[5], name: r[6] >= 0 ? NAMES[r[6]] : '', ow: !!(r[7] & 1), svc: !!(r[7] & 2), pts: r[8], sigs: r[9] };
+  e.cum = prepLine(e.pts); e.len = e.cum[e.cum.length - 1]; e.lanes = Math.max(1, e.lf + e.lb); e.lw = e.w / e.lanes; e.drive = e.cls <= 4 && !e.svc && e.len > 1; bbox(e); return e;
+});
+for (const e of RE) {
+  if (!e.drive) continue; RN[e.a].deg++; RN[e.b].deg++;
+  if (e.lf > 0) RN[e.a].out.push({ e, dir: 1 }); if (e.lb > 0) RN[e.b].out.push({ e, dir: -1 });
+  RN[e.a].all.push({ e, dir: 1 }); RN[e.b].all.push({ e, dir: -1 });
+}
+// lane centre offset (to the right of a to b) for lane k counted from the middle of the road
+export function laneOff(e, dir, k) { const lw = e.lw; return dir > 0 ? -e.w / 2 + (e.lb + Math.min(k, e.lf - 1) + .5) * lw : -e.w / 2 + (e.lb - Math.min(k, e.lb - 1) - .5) * lw; }
+export const lanesOn = (e, dir) => dir > 0 ? e.lf : e.lb;
+// a point on lane k at distance d travelled from the start of the edge in this direction
+export function lanePt(e, dir, k, d, out) { const s = dir > 0 ? d : e.len - d; linePt(e, s, laneOff(e, dir, k), out); if (dir < 0) out[2] += Math.PI; return out; }
+// stop lines: where traffic in each direction must wait for the lights
+for (const e of RE) {
+  e.stops = { 1: [], '-1': [] }; if (!e.drive) continue;
+  for (const [idx, c] of e.sigs) {
+    const s = e.cum[idx], last = idx === e.cum.length - 1, first = idx === 0, C = CTRL[c];
+    for (const dir of [1, -1]) {
+      if (!lanesOn(e, dir)) continue;
+      const tmp = linePt(e, s, 0, []), hd = tmp[2] + (dir < 0 ? Math.PI : 0), towards = (C.x - tmp[0]) * Math.cos(hd) + (C.y - tmp[1]) * Math.sin(hd);
+      if ((first && dir > 0) || (last && dir < 0)) continue;   // leaving the junction
+      if (!first && !last && towards < -6 * K) continue;
+      // at the junction node itself, stop before the crossing road
+      let back = 1.2 * K; if (first || last) { const n = RN[first ? e.a : e.b]; let w = 0; for (const o of n.all) if (o.e !== e) w = Math.max(w, o.e.w); back = w / 2 + 2.2 * K; }
+      const d = (dir > 0 ? s : e.len - s) - back; if (d < 2) continue;
+      e.stops[dir].push({ d, c, g: ctrlGroup(c, hd), x: tmp[0], y: tmp[1], hd });
+    }
+  }
+  e.stops[1].sort((a, b) => a.d - b.d); e.stops[-1].sort((a, b) => a.d - b.d);
+}
+const RG = lineGrid(RE, 160);
+export function nearestRoad(x, y, maxD, ok) { return nearestLine(RG, RE, x, y, maxD || 400, ok || (e => e.drive)); }
+export const roadName = e => e.name;
+
+/* ---------- footpaths ---------- */
+// kinds: 0 pavement, 1 pedestrian street, 2 crossing, 3 steps, 4 path, 5 living street
+export const WN = CD.wn.map(([x, y], i) => ({ i, x, y, adj: [] }));
+export const WE = CD.walk.map((r, i) => { const e = { i, a: r[0], b: r[1], kind: r[2], w: r[3], ctrl: r[4], pts: r[5] }; e.cum = prepLine(e.pts); e.len = e.cum[e.cum.length - 1]; e.hw = Math.max(1.5, e.w / 2 - 2.5); bbox(e); return e; });
+// paths that run through solid buildings (station halls, pavements squeezed against walls) are left out
+{ const t = [0, 0, 0]; for (const e of WE) { let ins = 0, tot = 0, run = 0, mx = 0; for (let s = 0; s <= e.len; s += 1 * K) { tot++; linePt(e, s, 0, t); if (buildingAt(t[0], t[1])) { ins++; run++; mx = Math.max(mx, run); } else run = 0; } e.blocked = ins / Math.max(1, tot) > .15 || mx >= 4; } }
+for (const e of WE) { if (e.len < .5 || e.blocked) continue; WN[e.a].adj.push({ e, dir: 1 }); WN[e.b].adj.push({ e, dir: -1 }); }
+// the main footpath network (people only start out on it, so nobody gets stuck on a little island of paths)
+{ const comp = new Int32Array(WN.length).fill(-1); let best = -1, bestN = 0, c = 0;
+  for (let i = 0; i < WN.length; i++) { if (comp[i] >= 0 || !WN[i].adj.length) continue; let n = 0; const st = [i]; comp[i] = c; while (st.length) { const v = st.pop(); n++; for (const o of WN[v].adj) { const u = o.dir > 0 ? o.e.b : o.e.a; if (comp[u] < 0) { comp[u] = c; st.push(u); } } } if (n > bestN) { bestN = n; best = c; } c++; }
+  for (const e of WE) e.main = !e.blocked && comp[e.a] === best && comp[e.b] === best; }
+for (const e of WE) if (e.kind === 2 && e.ctrl >= 0) { const P = e.pts, n = P.length / 2; e.grp = ctrlGroup(e.ctrl, Math.atan2(P[n * 2 - 1] - P[1], P[n * 2 - 2] - P[0])); }
+const WG = lineGrid(WE, 128);
+export function nearestWalk(x, y, maxD, ok) { const f = ok || (e => e.kind !== 2 && e.len > 4); return nearestLine(WG, WE, x, y, maxD || 300, e => !e.blocked && f(e)); }
+// can people step onto this crossing now
+export const walkGreen = (e, T) => !(e.kind === 2 && e.ctrl >= 0) || lightState(e.ctrl, e.grp, T) === 2;
+
+/* ---------- places ---------- */
+export const STOPS = CD.stops.map(([x, y, k, n]) => ({ x, y, k, name: n >= 0 ? NAMES[n] : '' }));
+export const POIS = CD.pois.map(([x, y, kind, n]) => ({ x, y, kind, name: n >= 0 ? NAMES[n] : '' }));
+export const TREES = [], BENCHES = [], LAMPS = [], FOUNTS = [], ENTS = [];
+for (let i = 0; i < CD.trees.length; i += 2) if (!buildingAt(CD.trees[i], CD.trees[i + 1])) TREES.push([CD.trees[i], CD.trees[i + 1]]);
+for (let i = 0; i < CD.benches.length; i += 3) if (!buildingAt(CD.benches[i], CD.benches[i + 1])) BENCHES.push({ x: CD.benches[i], y: CD.benches[i + 1], a: CD.benches[i + 2] });
+for (let i = 0; i < CD.lamps.length; i += 2) if (!buildingAt(CD.lamps[i], CD.lamps[i + 1])) LAMPS.push([CD.lamps[i], CD.lamps[i + 1]]);
+for (let i = 0; i < CD.founts.length; i += 2) FOUNTS.push([CD.founts[i], CD.founts[i + 1]]);
+for (let i = 0; i < CD.ents.length; i += 2) ENTS.push([CD.ents[i], CD.ents[i + 1]]);
+for (const b of BENCHES) addCircle(b.x, b.y, 5.5);
+export const findBuilding = name => BLD.find(b => b.name === name) || BLD.find(b => b.name.includes(name)) || null;
+export const findStop = name => STOPS.find(s => s.name === name) || null;
+// metres east and south of the Reinoldikirche-ish map origin, to game units (for hand-placed spots)
+export const LAT0 = 51.5140, LON0 = 7.4635;
+export function geo(lat, lon) { const mx = (lon - LON0) * Math.cos(LAT0 * Math.PI / 180) * 111320, my = (LAT0 - lat) * 110540; return { x: (mx + 1147) * K, y: (my + 940) * K }; }
