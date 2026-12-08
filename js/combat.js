@@ -7,6 +7,7 @@ import { hurtPed, witness, aimedAt } from './people.js';
 import { dmg as carDmg } from './vehicles.js';
 import { sfx } from './audio.js';
 import { toast, keys, wasted, stopInputs } from './game.js';
+import { camTargets, destroyCam, heliTarget, hitHeli } from './crime.js';
 
 export const WEAPONS = [
   { id: 'fist', name: 'Fists', short: 'FISTS', dmg: 16, reach: 10, rate: .42, dur: .42, hit: .14, pose: 'punch', kind: 'melee' },
@@ -18,9 +19,10 @@ export const WEAPONS = [
 ];
 const SHOP_ITEMS = [
   { k: 'pistol', lab: 'Pistol ammo  ×24', price: 60 }, { k: 'smg', lab: 'SMG ammo  ×60', price: 90 },
-  { k: 'armor', lab: 'Body armour', price: 150 }, { k: 'health', lab: 'First aid (full health)', price: 40 },
+  { k: 'armor', lab: 'Body armour', price: 150 }, { k: 'kit', lab: 'First aid kit (carry up to 3)', price: 40 },
 ];
 const A = { held: false, press: false, cd: 0, t: 9, w: null, struck: true, tgt: null, lockT: 0, aimT: 0, shotT: 0, reloadT: 0, noiseT: 0, aimNoteT: 0, regenT: 0, hurt: 0, outT: 0, shopArm: true };
+export { A };
 export const curW = () => WEAPONS[G.wpn] || WEAPONS[0];
 const ammoOf = w => G.inv[w.id] || { ammo: 0, clip: 0 };
 const alive = t => t && !t.gone && !(t.mode === 'ko') && !t.dead;
@@ -54,7 +56,7 @@ const flTex = (() => { const c = document.createElement('canvas'); c.width = c.h
 const flGeo = new THREE.BufferGeometry(); flGeo.setAttribute('position', new THREE.BufferAttribute(flPos, 3)); flGeo.setAttribute('color', new THREE.BufferAttribute(flCol, 3));
 const flashes = new THREE.Points(flGeo, new THREE.PointsMaterial({ size: 9, map: flTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); flashes.frustumCulled = false; scene.add(flashes);
 const mLight = new THREE.PointLight(0xffc27a, 0, 90, 1.4); scene.add(mLight);
-function tracer(x0, y0, h0, x1, y1, h1) { const i = trI++ % TR, o = i * 6; trPos.set([x0, h0, y0, x1, h1, y1], o); trLife[i] = .07; }
+export function tracer(x0, y0, h0, x1, y1, h1) { const i = trI++ % TR, o = i * 6; trPos.set([x0, h0, y0, x1, h1, y1], o); trLife[i] = .07; }
 function flash(x, y, h) { const i = flI++ % FL; flPos.set([x, h, y], i * 3); flLife[i] = .06; mLight.position.set(x, h + 2, y); mLight.intensity = 55; }
 function fx(dt) {
   for (let i = 0; i < TR; i++) { trLife[i] = Math.max(0, trLife[i] - dt); const k = trLife[i] / .07; for (let j = 0; j < 2; j++) trCol.set(j ? [k * .8, k * .6, k * .25] : [k, k * .95, k * .7], i * 6 + j * 3); }
@@ -69,6 +71,8 @@ function pickTarget(w) {
   const ref = player.moving ? player.a : camS.yaw, R = w.gun ? w.range : w.reach + 12, cone = w.gun ? .6 : 1.05; let best = null, bs = 1e9;
   for (const p of G.peds) { if (!alive(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > R || d < .5) continue;
     const da = Math.abs(angDiff(Math.atan2(dy, dx), ref)); if (da > cone && d > 8) continue; const s = d * (1 + da * 2.2) * (p.cop && G.wanted > 0 ? .6 : 1) * (p === A.tgt ? .5 : 1) * (p.mode === 'fight' ? .4 : 1); if (s < bs) { bs = s; best = p; } }
+  if (w.gun) for (const c of camTargets(player.x, player.y, R)) { const dx = c.x - player.x, dy = c.y - player.y, d = Math.hypot(dx, dy); if (d > R || d < 10) continue; const da = Math.abs(angDiff(Math.atan2(dy, dx), ref)); if (da > cone * .6) continue; const s = d * (1 + da * 2.2) * 1.15; if (s < bs) { bs = s; best = c; } }
+  if (!best && w.gun) { const H = heliTarget(); if (H && Math.hypot(H.x - player.x, H.y - player.y) < 380) best = H; }
   if (!best && w.gun) for (const c of G.cars) { if (c.gone || c.dead || c === player.car) continue; const dx = c.x - player.x, dy = c.y - player.y, d = Math.hypot(dx, dy); if (d > R) continue; const da = Math.abs(angDiff(Math.atan2(dy, dx), ref)); if (da > cone * .7) continue; const s = d * (1 + da * 2.5) * 1.6; if (s < bs) { bs = s; best = c; } }
   return best;
 }
@@ -91,30 +95,41 @@ function fire(w) {
   const m = muzzle(); flash(m.x, m.y, m.h); sfx(w.id); G.shake = Math.max(G.shake || 0, w.id === 'smg' ? .5 : .9);
   if (t) {
     const d = dist(t.x, t.y, player.x, player.y), moving = (t.mv || Math.hypot(t.vx || 0, t.vy || 0)) > 60, hc = clamp(.96 - d / w.range * .5 - (moving ? .2 : 0) - (player.moving ? .12 : 0), .3, .96);
-    const th = t.l ? groundH(t.x, t.y) + 8 : groundH(t.x, t.y) + 14 * (t.sc || 1);
-    if (Math.random() < hc) { tracer(m.x, m.y, m.h, t.x, t.y, th); if (t.l) hitCar(t, w.dmg * .5, t.x, t.y, th); else { hurtPed(t, w.dmg * rnd(.85, 1.15), 'bullet', player.x, player.y); puff(t.x, t.y, th, [.55, .08, .08], 3); } }
+    const th = t.cam || t.heli ? t.h : t.l ? groundH(t.x, t.y) + 8 : groundH(t.x, t.y) + 14 * (t.sc || 1);
+    if (Math.random() < hc * (t.inCov && !t.aiming ? .25 : 1) * (t.heli ? .7 : 1)) { tracer(m.x, m.y, m.h, t.x, t.y, th); if (t.cam) destroyCam(t); else if (t.heli) hitHeli(w.dmg); else if (t.l) hitCar(t, w.dmg * .5, t.x, t.y, th); else { hurtPed(t, w.dmg * rnd(.85, 1.15), 'bullet', player.x, player.y); puff(t.x, t.y, th, [.55, .08, .08], 3); } }
     else { const off = rnd(4, 9) * (Math.random() < .5 ? -1 : 1), a = Math.atan2(t.y - m.y, t.x - m.x), ex = t.x - Math.sin(a) * off + Math.cos(a) * 30, ey = t.y + Math.cos(a) * off + Math.sin(a) * 30; tracer(m.x, m.y, m.h, ex, ey, th + rnd(-3, 3)); }
   } else {
     const ang = player.a + rnd(-w.spread, w.spread) * (player.moving ? 1.8 : 1), r = trace(m.x, m.y, ang, w.range); tracer(m.x, m.y, m.h, r.x, r.y, r.h);
+    { const L = Math.hypot(r.x - m.x, r.y - m.y) + 4; for (const c of camTargets(m.x, m.y, w.range)) { const vx = c.x - m.x, vy = c.y - m.y, tt = vx * Math.cos(ang) + vy * Math.sin(ang); if (tt > 0 && tt < L && Math.abs(-vx * Math.sin(ang) + vy * Math.cos(ang)) < 5) { destroyCam(c); break; } } }
     if (r.ped) { hurtPed(r.ped, w.dmg * rnd(.85, 1.15), 'bullet', player.x, player.y); puff(r.x, r.y, r.h, [.55, .08, .08], 3); } else if (r.car) hitCar(r.car, w.dmg * .5, r.x, r.y, r.h); else puff(r.x, r.y, groundH(r.x, r.y) + r.h, [.75, .72, .66], 3);
   }
   if (A.noiseT <= 0) { A.noiseT = .6; witness(player.x, player.y, 'gunshot'); }
   if (inv.clip <= 0 && inv.ammo > 0) startReload(w);
 }
 function startReload(w) { if (A.reloadT > 0) return; A.reloadT = w.reload; sfx('reload'); }
+const STAM = { fist: 11, bat: 20, crowbar: 18, knife: 9 };
 function startMelee(w) {
-  A.t = 0; A.w = w; A.struck = false; A.cd = w.rate; A.tgt = pickTarget(w); sfx('swing');
+  const cost = STAM[w.id] || 12; A.tired = G.stam < cost; G.stam = Math.max(0, G.stam - cost); A.restT = .7;
+  A.t = 0; A.w = w; A.struck = false; A.cd = w.rate * (A.tired ? 1.8 : 1); A.tgt = pickTarget(w); sfx('swing');
   if (A.tgt) player.a = Math.atan2(A.tgt.y - player.y, A.tgt.x - player.x);
 }
 function meleeStrike(w) {
   let hit = null, bd = 1e9; const fa = player.a;
   for (const p of G.peds) { if (!alive(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > w.reach + 3) continue; if (d > 5 && Math.abs(angDiff(Math.atan2(dy, dx), fa)) > 1.05) continue; if (d < bd) { bd = d; hit = p; } }
   const hx = player.x + Math.cos(fa) * 7, hy = player.y + Math.sin(fa) * 7, hh = groundH(player.x, player.y) + 15;
-  if (hit) { hurtPed(hit, w.dmg * rnd(.85, 1.15), w.kind, player.x, player.y); sfx(w.kind === 'heavy' ? 'thwack' : w.kind === 'blade' ? 'slash' : 'punch'); G.shake = Math.max(G.shake || 0, w.kind === 'heavy' ? 1.6 : .8); puff(hit.x, hit.y, hh, w.kind === 'blade' ? [.55, .08, .08] : [.85, .8, .7], 2); return; }
+  if (hit) { hurtPed(hit, w.dmg * rnd(.85, 1.15) * (A.tired ? .55 : 1), w.kind, player.x, player.y); sfx(w.kind === 'heavy' ? 'thwack' : w.kind === 'blade' ? 'slash' : 'punch'); G.shake = Math.max(G.shake || 0, w.kind === 'heavy' ? 1.6 : .8); puff(hit.x, hit.y, hh, w.kind === 'blade' ? [.55, .08, .08] : [.85, .8, .7], 2); return; }
   for (const c of G.cars) if (!c.gone && c !== player.car && inCar(c, hx, hy)) { hitCar(c, w.dmg * .3, hx, hy, hh - 6); sfx('thwack'); return; }
 }
 
 /* ---------- the player gets hurt ---------- */
+// an armed local shooting back: less accurate than the police
+export function npcFire(p) {
+  const q = ppos(), d = dist(p.x, p.y, q.x, q.y), ha = Math.atan2(q.y - p.y, q.x - p.x), mx = p.x + Math.cos(ha) * 7, my = p.y + Math.sin(ha) * 7, mh = groundH(p.x, p.y) + 18 * (p.sc || 1);
+  flash(mx, my, mh); sfx('copshot', clamp(1.15 - d / 500, .2, 1)); const run = player.mode === 'foot' && Math.hypot(player.vx, player.vy) > 100, th = groundH(q.x, q.y) + (player.mode === 'car' ? 8 : 15);
+  if (Math.random() < (player.mode === 'car' ? .3 : run ? .12 : .22) * clamp(1.2 - d / 280, .35, 1)) { tracer(mx, my, mh, q.x, q.y, th); hitPlayer(rnd(5, 9), p); }
+  else { const off = rnd(6, 14) * (Math.random() < .5 ? -1 : 1); tracer(mx, my, mh, q.x - Math.sin(ha) * off + Math.cos(ha) * 25, q.y + Math.cos(ha) * off + Math.sin(ha) * 25, th + rnd(-4, 4)); }
+}
+
 export function hitPlayer(d, src) {
   if (G.state !== 'play') return;
   if (player.mode === 'car' && player.car) { carDmg(player.car, d * .8); return; }
@@ -126,7 +141,7 @@ function copFire(p) {
   const q = ppos(), d = dist(p.x, p.y, q.x, q.y), ha = Math.atan2(q.y - p.y, q.x - p.x), mx = p.x + Math.cos(ha) * 7, my = p.y + Math.sin(ha) * 7, mh = groundH(p.x, p.y) + 18 * (p.sc || 1);
   flash(mx, my, mh); sfx('copshot', clamp(1.15 - d / 500, .2, 1));
   const run = player.mode === 'foot' && Math.hypot(player.vx, player.vy) > 100, hc = player.mode === 'car' ? .45 : run ? .2 : .32, th = groundH(q.x, q.y) + (player.mode === 'car' ? 8 : 15);
-  if (Math.random() < hc * clamp(1.2 - d / 300, .4, 1)) { tracer(mx, my, mh, q.x, q.y, th); hitPlayer(rnd(6, 10), p); }
+  if (Math.random() < hc * clamp(1.2 - d / 300, .4, 1) * (p.inCov ? .8 : 1)) { tracer(mx, my, mh, q.x, q.y, th); hitPlayer(p.swat ? rnd(9, 14) : rnd(6, 10), p); }
   else { const off = rnd(5, 12) * (Math.random() < .5 ? -1 : 1); tracer(mx, my, mh, q.x - Math.sin(ha) * off + Math.cos(ha) * 25, q.y + Math.cos(ha) * off + Math.sin(ha) * 25, th + rnd(-4, 4)); }
 }
 
@@ -157,13 +172,13 @@ function closeShop() { $('#shop').classList.add('hide'); G.state = 'play'; A.sho
 function renderShop() {
   $('#shopCash').textContent = `Cash $${Math.max(0, Math.round(G.cash)).toLocaleString()}  ·  Health ${Math.round(G.hp)}  ·  Armour ${Math.round(G.armor)}`;
   const L = $('#shopList'); L.textContent = '';
-  for (const it of SHOP_ITEMS) { const b = document.createElement('button'); b.className = 'go alt'; const full = (it.k === 'armor' && G.armor >= 100) || (it.k === 'health' && G.hp >= 100);
+  for (const it of SHOP_ITEMS) { const b = document.createElement('button'); b.className = 'go alt'; const full = (it.k === 'armor' && G.armor >= 100) || (it.k === 'kit' && G.items.kit >= 3);
     b.textContent = `${it.lab}  ·  $${it.price}${full ? '  (full)' : ''}`; b.disabled = full || G.cash < it.price; if (b.disabled) b.style.opacity = .45;
     b.addEventListener('click', () => buy(it)); L.appendChild(b); }
 }
 function buy(it) {
   if (G.cash < it.price) return; G.cash -= it.price;
-  if (it.k === 'pistol') G.inv.pistol.ammo += 24; else if (it.k === 'smg') G.inv.smg.ammo += 60; else if (it.k === 'armor') G.armor = 100; else G.hp = 100;
+  if (it.k === 'pistol') G.inv.pistol.ammo += 24; else if (it.k === 'smg') G.inv.smg.ammo += 60; else if (it.k === 'armor') G.armor = 100; else { G.items.kit++; toast('First aid kit. G or EAT to use it.', 2.5); }
   sfx('cash'); save(); renderShop();
 }
 { const b = $('#shopLeave'); if (b) b.addEventListener('click', e => { e.currentTarget.blur(); closeShop(); }); }
@@ -185,12 +200,13 @@ export function updateCombat(dt) {
       if (!A.struck && A.t >= mw.hit) { A.struck = true; meleeStrike(mw); } }
     // guns: keep facing the locked target; people at the wrong end of it react
     if (w.gun && alive(A.tgt) && (A.lockT > 0 || A.aimT > 0)) { player.a = Math.atan2(A.tgt.y - player.y, A.tgt.x - player.x);
-      if (!A.tgt.l && A.aimNoteT <= 0) { A.aimNoteT = 1; aimedAt(A.tgt); witness(player.x, player.y, 'gun'); } }
+      if (!A.tgt.l && !A.tgt.cam && !A.tgt.heli && A.aimNoteT <= 0) { A.aimNoteT = 1; aimedAt(A.tgt); witness(player.x, player.y, 'gun'); } }
   } else { A.held = A.held && foot; if (!foot) { A.tgt = null; A.reloadT = 0; } }
+  A.restT = (A.restT || 0) - dt; if (A.restT <= 0) G.stam = Math.min(100, G.stam + dt * (player.run && player.moving ? 6 : 30));
   // health comes back slowly to 60 when you stay out of trouble
   if (A.regenT <= 0 && G.hp < 60 && G.hp > 0) G.hp = Math.min(60, G.hp + dt * 4);
   // police fire
-  if (G.state === 'play' && G.wanted >= 3) for (const p of G.peds) { if (!p.cop || p.mode !== 'cop' || !p.aiming) continue; p.shootT = (p.shootT === undefined ? rnd(.5, 1.2) : p.shootT) - dt; if (p.shootT <= 0) { p.shootT = rnd(.9, 1.7); copFire(p); } }
+  if (G.state === 'play' && G.wanted >= 3 && !player.surr) for (const p of G.peds) { if (!p.cop || p.mode !== 'cop' || !p.aiming) continue; p.shootT = (p.shootT === undefined ? rnd(.5, 1.2) : p.shootT) - dt; if (p.shootT <= 0) { p.shootT = p.swat ? rnd(.4, .75) : rnd(.9, 1.7); copFire(p); } }
   pickups(dt);
   const ds = dist(player.x, player.y, SHOP.x, SHOP.y); if (ds > 24) A.shopArm = true; else if (G.state === 'play' && foot && A.shopArm && ds < 15) { A.shopArm = false; openShop(); }
   fx(dt);
@@ -198,6 +214,7 @@ export function updateCombat(dt) {
 // what the hero's arms are doing, for the renderer
 export function heroAct() {
   const w = curW(); if (player.mode !== 'foot' || G.state === 'dead') return null;
+  if (player.surr) return { pose: 'handsup', ph: 0, w: 1, wpn: null };
   if (w.gun) { const aiming = A.aimT > 0 || (alive(A.tgt) && A.lockT > 0) || A.held; return { pose: w.pose, ph: 0, w: aiming ? 1 : 0, wpn: w.id, gun: 1 }; }
   if (A.w === w && A.t < w.dur) { const ph = A.t / w.dur; return { pose: w.pose, ph, w: ph < .85 ? 1 : (1 - ph) / .15, wpn: w.id }; }
   return { pose: w.pose, ph: 0, w: 0, wpn: w.id };

@@ -229,8 +229,11 @@ export function toTraffic(c) {
   setRoute(c, r.e, dir, (Math.random() * lanesN(r.e, dir)) | 0);
 }
 export function copAI(c, dt) {
-  const ai = c.ai; if (G.wanted === 0) { toTraffic(c); return trafficAI(c, dt); }
+  const ai = c.ai; if (ai.block) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; if (G.wanted === 0) c.siren = false; return; }
+  if (G.wanted === 0) { toTraffic(c); return trafficAI(c, dt); }
   const seen = G.evade <= 0, tgt = ppos(), gx = seen ? tgt.x : lastSeen.x, gy = seen ? tgt.y : lastSeen.y, d = dist(c.x, c.y, gx, gy), sp = Math.hypot(c.vx, c.vy); let ax, ay, t = 1, b = 0;
+  if (d < (ai.bestD ?? 1e9) - 10) { ai.bestD = d; ai.noProg = 0; } else ai.noProg = (ai.noProg || 0) + dt;
+  if (!seen && G.rep && (d < 150 || (d < 520 && ai.noProg > 2.5)) && !ai.out) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; if (sp < 60) { ai.out = true; spawnOfficer(c); } return; }
   if (seen && player.mode === 'foot' && d < 160) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; if (!ai.out && sp < 60) { ai.out = true; spawnOfficer(c); } return; }
   if (seen && d < 320) { ax = gx + (tgt.vx || 0) * .3; ay = gy + (tgt.vy || 0) * .3; ai.e = null; }
   else {
@@ -244,7 +247,9 @@ export function copAI(c, dt) {
   if (ai.rev > 0) { ai.rev -= dt; t = 0; b = 1; s = -s; } else if (sp < 25) { ai.stuck += dt; if (ai.stuck > 1.1) { ai.rev = .9; ai.stuck = 0; } } else ai.stuck = Math.max(0, ai.stuck - dt);
   c.inp.t = t; c.inp.b = b; c.inp.s = s; c.inp.h = 0;
 }
-function spawnOfficer(c) { const fx = Math.cos(c.a), fy = Math.sin(c.a); const p = makePed(c.x + fy * (c.w / 2 + 9), c.y - fx * (c.w / 2 + 9), { cop: true, mode: 'cop', shirt: '#22305a', pants: '#1a2140', hair: '#141826', long: false }); say(p, pick(['Halt! Polizei!', 'Hands up!', 'Stop right there!'])); G.peds.push(p); }
+function spawnOfficer(c) { const fx = Math.cos(c.a), fy = Math.sin(c.a);
+  if (c.swat) { for (let k = 0; k < 3; k++) { const p = makePed(c.x + fy * (c.w / 2 + 9) - fx * (k - 1) * 12, c.y - fx * (c.w / 2 + 9) - fy * (k - 1) * 12, { cop: true, swat: true, mode: 'cop', shirt: '#1b1f24', pants: '#1b1f24', hair: '#0c0d10', long: false, hp: 240 }); p.hp = 240; if (!k) say(p, pick(['SWAT! On the ground!', 'Go, go, go!', 'Target in sight!'])); G.peds.push(p); } return; }
+  const p = makePed(c.x + fy * (c.w / 2 + 9), c.y - fx * (c.w / 2 + 9), { cop: true, mode: 'cop', shirt: '#22305a', pants: '#1a2140', hair: '#141826', long: false }); say(p, pick(['Halt! Polizei!', 'Hands up!', 'Stop right there!'])); G.peds.push(p); }
 
 /* ---------- spawning ---------- */
 // in view of the camera: close by, or ahead and not hidden behind a building
@@ -272,9 +277,9 @@ export function spawnTraffic(f, force) {
   const c = makeCar(pickW(TT), s.x, s.y, s.a); c.driver = 'npc'; c.ai = { kind: 'traffic', e: null, dir: 1, k: 0, d: 0, nx: null, cruise: rnd(105, 150), wait: 0, ig: 0 }; setRoute(c, s.e, s.dir, s.k);
   const v = c.ai.cruise * .7; c.vx = Math.cos(s.a) * v; c.vy = Math.sin(s.a) * v; G.cars.push(c); return true;
 }
-export function spawnCop(f) {
+export function spawnCop(f, kind) {
   const s = roadSpot(f, 600, 1150, e => e.drive && e.cls <= 3); if (!s || seenByCam(s.x, s.y, -600)) return;
-  const c = makeCar('police', s.x, s.y, s.a); c.driver = 'cop'; c.siren = true; c.ai = { kind: 'cop', e: null, dir: 1, k: 0, d: 0, nx: null, stuck: 0, rev: 0, out: false }; setRoute(c, s.e, s.dir, s.k); G.cars.push(c);
+  const c = makeCar(kind === 'swat' ? 'van' : 'police', s.x, s.y, s.a); if (kind === 'swat') { c.swat = true; c.name = 'SWAT'; repaint(c, '#161b24'); } c.driver = 'cop'; c.siren = true; c.ai = { kind: 'cop', e: null, dir: 1, k: 0, d: 0, nx: null, stuck: 0, rev: 0, out: false }; setRoute(c, s.e, s.dir, s.k); G.cars.push(c);
 }
 // parked cars: each bay decides whether it is taken when it comes into range, so the streets stay full but not packed
 export function fillSpots(force, f) {
@@ -326,7 +331,7 @@ export function syncCars(dt) {
       if (night > .15) { beam(c.x + fx * c.l * .5, top + .3, c.y + fy * c.l * .5, c.a); for (const s of [-1, 1]) glow(c.x + fx * (c.l / 2 + .5) + rx * s * (c.w / 2 - 3), top + c.mesh.geometry.boundingSphere.radius * 0 + 7.6, c.y + fy * (c.l / 2 + .5) + ry * s * (c.w / 2 - 3), 1, .9, .7, false); }
       const brake = c.inp.b > 0 && c.vf > 5; if (night > .15 || brake) for (const s of [-1, 1]) glow(c.x - fx * (c.l / 2 + .5) + rx * s * (c.w / 2 - 3), top + 7.6, c.y - fy * (c.l / 2 + .5) + ry * s * (c.w / 2 - 3), brake ? 1.2 : .45, .05, .03, brake);
     }
-    if (c.type === 'police' && li < 98) { const on = c.siren && !c.dead, t = CT.police.top + 1.2;
+    if ((c.type === 'police' || c.swat) && li < 98) { const on = c.siren && !c.dead, t = CT[c.type].top + 1.2;
       for (const s of [-1, 1]) { const lz = s * 2.4; vL.set(0, t, lz); vL.applyMatrix4(c.mesh.matrix); dummyPos(LBAR, li, vL, c.a); LBAR.setColorAt(li, _lc.setRGB(...(s < 0 ? (on && ph ? [6, .3, .2] : [.35, .05, .05]) : (on && !ph ? [.4, 1, 7] : [.05, .08, .35])))); li++;
         if (on && ((s < 0) === !!ph)) glow(vL.x, vL.y + 1, vL.z, s < 0 ? 1.4 : .2, s < 0 ? .1 : .3, s < 0 ? .08 : 1.6, true); } }
   }

@@ -1,12 +1,13 @@
 // Port Solana: pedestrians with personalities, awareness, routines and graded reactions, plus the two 3D leads.
 import * as THREE from 'three';
-import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY } from './core.js';
+import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen } from './core.js';
 import { K, WE, WN, linePt, lineProj, nearestWalk, walkGreen, buildingAt } from './city.js';
 import { scene, camera, instanced, blob, bubbles, mergeGeometries, tint } from './gfx.js';
 import { seenByCam, carCircles } from './vehicles.js';
 import { raiseWanted, pedHit, getLine, subtitle, toast, report } from './game.js';
 import { sfx } from './audio.js';
-import { hitPlayer } from './combat.js';
+import { hitPlayer, npcFire } from './combat.js';
+import { crimeAt, findCover, startHoldup } from './crime.js';
 
 const SHIRT = ['#ff5f57', '#2f80ed', '#ffd23f', '#27ae60', '#ffffff', '#ff7eb6', '#9b51e0', '#56ccf2', '#f2994a', '#1f9e8f', '#222831', '#e9e2d0', '#c0392b', '#f4c7c3'];
 const PANTS = ['#2e3a59', '#3b3b3b', '#c2a27a', '#1b4d6b', '#e8e2d0', '#5a3e2b', '#6b7a8f', '#1d1d22'];
@@ -28,7 +29,8 @@ export function makePed(x, y, o) {
     pers: pk, brave: j(T[1]), curious: j(T[2]), hurry, rude: j(T[4]),
     sf: 1, sfT: 1, slowT: 0, hurryT: 0, txt: 0, browseCd: rnd(6, 30), lk: null, lyaw: 0, lpitch: 0, lw: 0, think: Math.random() * .4, glanceCd: rnd(0, 3), sirenCd: 0, bumpCd: 0,
     stare: 0, staredCd: 0, annoy: 0, rx: null, lvl: 0, lvlT: 0, after: null, rp: null, rgen: 0, mv: 0, mvx: 0, mvy: 0, hp: pk === 'tough' ? 120 : 100 }, o || {});
-  if (p.cop) p.hp = Math.max(p.hp, 130); p.ha = p.a; p.lane = p.offT = p.off; p.px = p.x; p.py = p.y; return p;
+  if (p.cop) p.hp = Math.max(p.hp, G.wanted >= 5 ? 170 : 130); else if (pk === 'tough' ? Math.random() < (G.night > .5 ? .38 : .2) : pk === 'showoff' && Math.random() < .05) p.gun = true;
+  p.ha = p.a; p.lane = p.offT = p.off; p.px = p.x; p.py = p.y; return p;
 }
 let subAt = -9;
 export function say(p, t, loud) { if (!t) return; p.say = t; p.sayT = 2.2; if (G.state === 'play' && dist(p.x, p.y, ppos().x, ppos().y) < 140 && (loud || G.T - subAt > 1.8)) { subAt = G.T; subtitle(p.cop ? 'Officer' : p.role || 'Passer-by', t); } }
@@ -108,16 +110,17 @@ function groupTalk(p, dt) {
 /* ---------- awareness: events ripple outward ---------- */
 // [panic radius, alert radius, notice radius, heard from any direction]
 const ZONE = { boom: [170, 420, 700, 1], hit: [60, 210, 320, 1], carjack: [45, 180, 280, 1], crash: [26, 150, 300, 1], horn: [0, 34, 120, 1], panic: [0, 60, 120, 0], dance: [0, 0, 130, 0], shout: [0, 0, 70, 1],
-  assault: [24, 140, 240, 1], gunshot: [130, 340, 640, 1], gun: [0, 80, 150, 0] };
-const CRIME = new Set(['hit', 'carjack', 'assault', 'gunshot', 'gun']), WATCH = new Set(['crash', 'dance', 'carjack', 'hit', 'boom']);
+  assault: [24, 140, 240, 1], gunshot: [130, 340, 640, 1], gun: [0, 80, 150, 0], holdup: [40, 170, 280, 0], mug: [24, 120, 200, 0], mask: [0, 34, 100, 0] };
+const CRIME = new Set(['hit', 'carjack', 'assault', 'gunshot', 'gun', 'holdup', 'mug']), WATCH = new Set(['crash', 'dance', 'carjack', 'hit', 'boom']);
 let callerActive = 0;
 export function witness(x, y, kind, src, gen) {
   if (G.state !== 'play') return; const Z = ZONE[kind]; if (!Z) return; gen = gen || 0;
+  const civ = !!(src && src.shooter && !src.cop); if (CRIME.has(kind) && !civ) crimeAt(x, y, kind, src);
   const heat = kind === 'gunshot' ? (G.wanted >= 2 ? 3 : 2) : 1, why = kind === 'gunshot' ? 'Shots fired!' : 'A cop saw that!';
-  if (CRIME.has(kind)) { for (const c of G.cars) if (c.driver === 'cop' && c.type === 'police' && !c.dead && dist(c.x, c.y, x, y) < (kind === 'gunshot' ? 480 : 260)) { raiseWanted(Math.max(heat, G.wanted), why); break; } }
+  if (CRIME.has(kind) && !civ) { for (const c of G.cars) if (c.driver === 'cop' && c.type === 'police' && !c.dead && dist(c.x, c.y, x, y) < (kind === 'gunshot' ? 480 : 260)) { raiseWanted(Math.max(heat, G.wanted), why); break; } }
   for (const p of G.peds) {
     if (p.gone || p.mode === 'down' || p.mode === 'ko' || p === src) continue; const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); if (d > Z[2]) continue;
-    if (p.cop) { if (CRIME.has(kind) && d < (kind === 'gunshot' ? 480 : 260)) raiseWanted(Math.max(heat, G.wanted), kind === 'gunshot' ? why : 'An officer saw that!'); continue; }
+    if (p.cop) { if (CRIME.has(kind) && !civ && d < (kind === 'gunshot' ? 480 : 260)) raiseWanted(Math.max(heat, G.wanted), kind === 'gunshot' ? why : 'An officer saw that!'); continue; }
     if (p.mode === 'fight' || p.mode === 'handsup') continue;
     if (p.mode === 'argue') continue;
     let lvl = d < Z[0] ? 3 : d < Z[1] ? 2 : 1; const behind = Math.abs(angDiff(Math.atan2(dy, dx), p.ha)) > 1.9;
@@ -130,7 +133,8 @@ export function witness(x, y, kind, src, gen) {
   }
 }
 function react(p, r) {
-  if (p.gone || p.cop || p.mode === 'down' || p.mode === 'ko' || p.mode === 'argue' || p.mode === 'fight' || p.mode === 'handsup') return;
+  if (p.mode === 'shoot') { if (r.crime && r.lvl >= 2 && r.src !== p) { p.warn = 0; p.provoked = true; } return; }
+  if (p.gone || p.cop || p.mode === 'holdup' || p.mode === 'down' || p.mode === 'ko' || p.mode === 'argue' || p.mode === 'fight' || p.mode === 'handsup') return;
   const pc = p.pers, d = dist(p.x, p.y, r.x, r.y), ang = Math.atan2(r.y - p.y, r.x - p.x), src = r.src && r.src !== p && r.src.x !== undefined ? r.src : null, was = p.mode;
   const look = dur => lookAt(p, r.x, r.y, 8, dur, src);
   p.rp = { x: r.x, y: r.y };
@@ -144,6 +148,7 @@ function react(p, r) {
   else if ((r.kind === 'gunshot' || r.kind === 'gun') && r.lvl >= 2) {
     // guns empty a street: most people run, a few freeze and duck, the boldest watch from a distance
     p.lvl = 3; p.lvlT = 8; look(rnd(1.5, 3));
+    if (p.gun && pc === 'tough' && d < 320 && r.kind === 'gunshot' && !(r.src && r.src.shooter) && Math.random() < .55 && G.state === 'play') { draw(p, .5, true); return; }
     if (p.mode === 'vendor') cower(p, ang, rnd(3, 5), null);
     else { freeSlot(p); if (Math.random() < .45) say(p, getLine(r.kind === 'gun' ? 'scared' : 'shots'));
       if (r.kind === 'gun' && pc !== 'nervous' && d > 40) edge(p, r.x, r.y, rnd(3, 5));
@@ -153,6 +158,7 @@ function react(p, r) {
   }
   else {
     p.lvl = r.lvl; p.lvlT = r.lvl === 3 ? 7 : r.lvl === 2 ? 4.5 : 2;
+    if (r.crime && r.lvl >= 2 && p.gun && pc === 'tough' && d < 230 && player.mode === 'foot' && Math.random() < .45) { draw(p, 3, false); return; }
     if (r.lvl === 1) {
       look(rnd(2, 4.5));
       if (free(p) && p.curious > .68 && WATCH.has(r.kind) && Math.random() < p.curious) { freeSlot(p); if (pc === 'showoff') film(p, ang, rnd(3, 6)); else watch(p, r.x, r.y, rnd(2.5, 5)); }
@@ -191,6 +197,64 @@ function watch(p, x, y, t, ref) { p.mode = 'watch'; p.timer = t; p.wx = x; p.wy 
 function film(p, ang, t, ref) { p.mode = 'film'; p.timer = t; p.a = ang; p.fref = ref || null; if (Math.random() < .5) say(p, getLine('film')); }
 function cower(p, ang, t, after) { p.mode = 'cower'; p.timer = t; p.a = ang; p.after = after; }
 function call(p, ang) { p.mode = 'call'; p.timer = 4.2; p.a = ang; callerActive = 1; say(p, getLine('call'), true); }
+/* ---------- fighting back: armed locals, cover, friends who step in, people who notice they are followed ---------- */
+function draw(p, warn, provoked) {
+  freeSlot(p); leaveGroup(p); p.partner = null; p.mode = 'shoot'; p.st = rnd(16, 26); p.warn = warn || 0; p.provoked = !!provoked; p.shooter = true;
+  p.inCov = false; p.peek = false; p.pk = rnd(.4, .9); p.shootT = rnd(.5, 1.1); p.moving = false; const q = ppos(); p.cov = findCover(p.x, p.y, q.x, q.y); say(p, getLine(warn ? 'warn' : 'draw'), true);
+}
+function shootStep(p, dt) {
+  p.st -= dt; const q = ppos(), dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+  if (G.state !== 'play' || d > 480 || p.st <= 0 || p.hp < 30 || player.surr) { p.aiming = false; p.cov = null; p.inCov = false; p.moving = false; p.shooter = false;
+    if (p.hp < 30 && d < 480) { fleeFrom(p, q.x, q.y, rnd(3, 5)); say(p, getLine('scared')); } else p.mode = 'return'; return; }
+  p.a = Math.atan2(dy, dx); if (!p.lk || G.T > p.lk.T) lookAt(p, 0, 0, 0, 1, 'player');
+  if (p.warn > 0) { p.aiming = true; p.moving = false; p.warn -= dt; if (d < 26) p.provoked = true;
+    if (p.warn <= 0 && !p.provoked) { if (d < 140 && G.gunOut) p.provoked = true; else { say(p, pick(['Yeah. Keep walking.', 'Smart choice.', 'Not today.']), true); p.aiming = false; p.shooter = false; p.mode = 'return'; } } return; }
+  // get behind something first, then pop up, shoot and duck
+  if (p.cov && !p.inCov) { const cx = p.cov.x - p.x, cy = p.cov.y - p.y, cd = Math.hypot(cx, cy);
+    if (cd > 3) { const st = Math.min(108 * dt, cd); p.x += cx / cd * st; p.y += cy / cd * st; p.a = Math.atan2(cy, cx); p.ph += dt * 16; p.aiming = false; p.moving = true; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; } return; }
+    p.inCov = true; }
+  p.moving = false; if (p.inCov && d < 38) { p.cov = null; p.inCov = false; }
+  p.pk -= dt; if (p.pk <= 0) { if (p.inCov) { p.peek = !p.peek; p.pk = p.peek ? rnd(1, 1.7) : rnd(.9, 1.8); } else { p.peek = true; p.pk = 9; } }
+  p.aiming = !!p.peek;
+  if (p.peek) { p.shootT -= dt; if (p.shootT <= 0) { p.shootT = rnd(.55, 1.05); npcFire(p); if (Math.random() < .5) witness(p.x, p.y, 'gunshot', p); } }
+}
+function copStep(p, dt) {
+  if (G.wanted === 0) { p.mode = 'return'; p.aiming = false; p.cov = null; p.inCov = false; return; }
+  const tg = ppos(), dx = tg.x - p.x, dy = tg.y - p.y, d = Math.hypot(dx, dy); if (d > 700) { p.mode = 'return'; p.aiming = false; p.cov = null; return; }
+  const surr = !!player.surr, s = surr ? 62 : player.mode === 'car' ? 135 : 114;
+  // not sure who they are looking for yet, or lost sight of you: search around where you were last seen
+  if ((G.rep || G.evade > 0) && !surr) { p.aiming = false; p.cov = null; p.inCov = false; p.srT = (p.srT || 0) - dt;
+    if (p.srT <= 0 || p.sx === undefined || dist(p.x, p.y, p.sx, p.sy) < 8) { p.srT = rnd(4, 7); const an = Math.random() * TAU, R = rnd(20, 130); p.sx = lastSeen.x + Math.cos(an) * R; p.sy = lastSeen.y + Math.sin(an) * R; }
+    const sx = p.sx - p.x, sy = p.sy - p.y, sd = Math.hypot(sx, sy); if (sd > 4) { const st = Math.min(80 * dt, sd); p.x += sx / sd * st; p.y += sy / sd * st; p.a = Math.atan2(sy, sx); p.ph += dt * 11; } else p.a += dt * .8;
+    const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } return; }
+  p.a = Math.atan2(dy, dx);
+  // a gunfight on foot: officers take cover and pop up to shoot
+  const gunfight = G.wanted >= 3 && player.mode === 'foot' && G.gunOut && !surr && d < 300;
+  if (gunfight) { p.covT = (p.covT || 0) - dt; if (!p.cov && p.covT <= 0) { p.covT = 4; p.cov = findCover(p.x, p.y, tg.x, tg.y); p.inCov = false; } } else if (p.cov) { p.cov = null; p.inCov = false; }
+  if (p.cov) { const cx = p.cov.x - p.x, cy = p.cov.y - p.y, cd = Math.hypot(cx, cy);
+    if (!p.inCov && cd > 3) { const st = Math.min(118 * dt, cd); p.x += cx / cd * st; p.y += cy / cd * st; p.a = Math.atan2(cy, cx); p.ph += dt * 16; p.aiming = false; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } return; }
+    p.inCov = true; if (d < 40) { p.cov = null; p.inCov = false; return; }
+    p.pk = (p.pk || 0) - dt; if (p.pk <= 0) { p.peek = !p.peek; p.pk = p.peek ? rnd(1.1, 1.8) : rnd(.8, 1.5); } p.aiming = !!p.peek; return; }
+  p.aiming = (G.wanted >= 3 || surr) && d < 240 && d > 26;   // at three stars officers stop and draw; a surrender is covered at gunpoint
+  if (d > (surr ? 14 : 8) && !(p.aiming && d < 120 && !surr)) { p.x += dx / d * s * dt; p.y += dy / d * s * dt; p.ph += dt * 16; } const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; }
+}
+// friends walking with someone you hurt step in (or run)
+function allies(v, grp) {
+  for (const q of grp) { if (q === v || q.gone || q.cop || q.mode === 'ko' || q.mode === 'down' || q.mode === 'fight' || q.mode === 'shoot') continue; if (dist(q.x, q.y, v.x, v.y) > 90) continue;
+    if (q.gun && q.pers !== 'nervous') draw(q, 0, true);
+    else if ((q.pers === 'tough' || q.brave > .65) && player.mode === 'foot' && !G.gunOut && q.hp > 30) { leaveGroup(q); freeSlot(q); q.mode = 'fight'; q.timer = rnd(8, 14); q.punchT = .5; say(q, pick(['Get off them!', 'Hey! That is my friend!', 'Leave them alone!']), true); }
+    else { fleeFrom(q, player.x, player.y, rnd(3, 5)); say(q, getLine('scared')); } }
+}
+// someone who notices you have been right behind them for a while
+function followCheck(p, dt) {
+  const dx = player.x - p.x, dy = player.y - p.y; if (Math.abs(dx) > 50 || Math.abs(dy) > 50) { if (p.fol > 0) p.fol = Math.max(0, p.fol - dt); else if (p.fol < 0) p.fol += dt; return; }
+  if ((p.fol || 0) < 0) { p.fol += dt; return; }
+  const d = Math.hypot(dx, dy), behind = Math.abs(angDiff(Math.atan2(dy, dx), p.a)) > 2.2, same = Math.abs(angDiff(player.a, p.a)) < .9, mv = Math.hypot(player.vx, player.vy) > 8;
+  if (d < 46 && d > 6 && behind && same && mv) p.fol = (p.fol || 0) + dt; else p.fol = Math.max(0, (p.fol || 0) - dt * .4);
+  if (p.fol > 7 + p.brave * 4) { p.fol = -40; lookAt(p, 0, 0, 0, 3, 'player'); say(p, getLine('followed'), true);
+    if (p.pers === 'nervous') fleeFrom(p, player.x, player.y, rnd(3, 5)); else if (p.pers === 'tough') { freeSlot(p); confront(p); } else { freeSlot(p); watch(p, player.x, player.y, rnd(2.5, 4), 'player'); } }
+}
+
 function confront(p) { leaveGroup(p); p.mode = 'confront'; p.timer = rnd(5, 8); say(p, getLine('tough'), true); }
 // walk away briskly, along the pavement if there is one, glancing back
 function edge(p, x, y, t) {
@@ -210,6 +274,7 @@ function after(p) {
   else if (a === 'edge' && r) edge(p, r.x, r.y, rnd(2, 3.5));
   else if (a === 'flee' && r) flee(p, r.x, r.y, rnd(2.5, 4), 1);
   else if (a === 'confront' && onFootNear(p, 120)) confront(p);
+  else if (a === 'call' && G.wanted === 0) { freeSlot(p); call(p, Math.atan2(player.y - p.y, player.x - p.x)); }
   else if (p.slot && p.mode === 'cower') p.mode = p.slot.kind;
   else p.mode = p.lead ? 'tag' : 'return';
 }
@@ -253,10 +318,13 @@ function afterBump(p) {
 /* ---------- getting hurt, knocked out, fighting back ---------- */
 export function hurtPed(p, d, kind, sx, sy) {
   if (p.gone || p.mode === 'ko') return false;
+  const grp = p.grp || (p.lead && p.lead.grp) || null;
   p.hp -= d; freeSlot(p); leaveGroup(p); p.partner = null; p.rx = null; const ang = Math.atan2(p.y - sy, p.x - sx);
+  if (!p.cop && grp) allies(p, grp);
   if (p.cop && G.state === 'play') raiseWanted(Math.max(Math.min(5, G.wanted + 1), p.hp <= 0 ? 3 : 2), p.hp <= 0 ? 'Officer down!' : 'You attacked an officer!');
   if (p.thief) caught(p); else witness(p.x, p.y, kind === 'bullet' ? 'gunshot' : 'assault', p);
-  if (p.hp <= 0) { ko(p, ang, Math.cos(ang) * (kind === 'bullet' ? 40 : 90), Math.sin(ang) * (kind === 'bullet' ? 40 : 90)); return true; }
+  if (p.hp <= 0) { ko(p, ang, Math.cos(ang) * (kind === 'bullet' ? 40 : 90), Math.sin(ang) * (kind === 'bullet' ? 40 : 90)); p.koT = kind === 'bullet' || kind === 'blade' ? 0 : rnd(14, 26); p.aiming = false; p.cov = null; p.inCov = false;
+    p.loot = p.swat ? { smg: 30 } : p.cop ? { pistol: (12 + Math.random() * 12) | 0 } : p.gun ? { pistol: 12, cash: (rnd(10, 60)) | 0 } : Math.random() < .55 ? { cash: (rnd(4, 48)) | 0, snack: Math.random() < .15 } : null; return true; }
   say(p, getLine('hurt')); p.hitBy = kind; p.annoy += 2; p.lvl = 3; p.lvlT = 6; p.rp = { x: sx, y: sy };
   if (kind === 'heavy' || (kind === 'bullet' && Math.random() < .35)) { knock(p, Math.cos(ang) * 120, Math.sin(ang) * 120); p.hitBy = kind; }
   else { p.mode = 'stumble'; p.timer = .35; const f = kind === 'bullet' ? 35 : 80; p.vx = Math.cos(ang) * f; p.vy = Math.sin(ang) * f; }
@@ -267,6 +335,7 @@ function ko(p, ang, vx, vy) { freeSlot(p); leaveGroup(p); p.mode = 'ko'; p.a = p
 function afterHit(p) {
   const kind = p.hitBy; p.hitBy = null; const q = ppos();
   if (p.cop) { p.mode = G.wanted > 0 ? 'cop' : 'return'; return; }
+  if (p.gun && (p.pers === 'tough' || p.brave > .6) && p.hp > 25 && G.state === 'play') { draw(p, 0, true); return; }
   const armed = G.gunOut && G.state === 'play';
   if (!armed && player.mode === 'foot' && (p.pers === 'tough' || (p.brave > .7 && Math.random() < .5)) && p.hp > 25) { p.mode = 'fight'; p.timer = rnd(10, 16); p.punchT = .6; say(p, getLine('fight'), true); return; }
   fleeFrom(p, q.x, q.y, rnd(3.5, 6)); if (Math.random() < .5) say(p, getLine(kind === 'bullet' ? 'scared' : 'angry'));
@@ -282,9 +351,15 @@ function fightStep(p, dt) {
 }
 // someone points a gun at you
 export function aimedAt(p) {
+  if (p.cam || p.heli) return;
+  if (p.mode === 'shoot') { p.warn = 0; p.provoked = true; return; }
+  if (p.mode === 'holdup') return;
+  if (p.mode === 'vendor' && p.slot && !p.gone) { startHoldup(p); return; }
+  if (p.gun && p.pers === 'tough' && !p.gone && p.mode !== 'ko' && p.mode !== 'down' && Math.random() < .7) { draw(p, 0, true); say(p, pick(['You pulling on me?!', 'Bad idea!', 'Two can play that game!']), true); return; }
   if (p.gone || p.cop || p.mode === 'ko' || p.mode === 'down' || p.mode === 'run' || p.mode === 'stumble') return;
   if (p.mode === 'handsup') { p.timer = Math.max(p.timer, 1.4); return; }
   freeSlot(p); leaveGroup(p); p.partner = null; lookAt(p, 0, 0, 0, 2, 'player'); const q = ppos();
+  if (p.pers === 'tough' && p.mode !== 'fight' && Math.random() < .35) { watch(p, q.x, q.y, rnd(2.5, 4), 'player'); say(p, pick(["You won't shoot.", 'Go on then.', 'I see your hands shaking.']), true); return; }
   if (p.mode !== 'fight' && (p.pers === 'nervous' || p.pers === 'calm') && Math.random() < .7 && dist(p.x, p.y, q.x, q.y) < 110) { p.mode = 'handsup'; p.timer = rnd(2.5, 4); say(p, getLine('handsup'), true); }
   else { fleeFrom(p, q.x, q.y, rnd(3, 5)); say(p, getLine('scared')); }
 }
@@ -322,10 +397,11 @@ if (clubQueue.length) { const q0 = clubQueue[clubQueue.length - 1], q1 = clubQue
 const SHELTER_SPOTS = [...leanSlots, ...busSlots];
 const towelSlots = [];
 const cartSlots = carts.map(c => ({ x: c.x - Math.cos(c.a) * 14, y: c.y - Math.sin(c.a) * 14, a: c.a, occ: null, kind: 'vendor', cart: c }));
+const kioskSlots = awnings.filter(a => a.kind === 'kiosk' || a.kind === 'convenience').map(a => ({ x: a.x + a.nx * 1.25 * K, y: a.y + a.ny * 1.25 * K, a: Math.atan2(a.ny, a.nx), occ: null, kind: 'vendor', kiosk: a })).filter(s => !buildingAt(s.x, s.y));
 const custSlots = carts.map(c => ({ x: c.x + Math.cos(c.a) * 17, y: c.y + Math.sin(c.a) * 17 + 3, a: c.a + Math.PI, occ: null, kind: 'customer' }));
 const photoSlots = photoSpots.map(s => ({ ...s, occ: null, kind: 'photo' }));
 const clubSlots = clubQueue.map(s => ({ ...s, occ: null, kind: 'club' }));
-const allSlots = [...benchSlots, ...towelSlots, ...cartSlots, ...custSlots, ...photoSlots, ...clubSlots, ...leanSlots, ...busSlots, ...buskSlots, ...audSlots, ...partySlots];
+const allSlots = [...benchSlots, ...towelSlots, ...cartSlots, ...kioskSlots, ...custSlots, ...photoSlots, ...clubSlots, ...leanSlots, ...busSlots, ...buskSlots, ...audSlots, ...partySlots];
 const CLAIM = new Set(['sit', 'lean', 'busstop', 'audience']);   // spots people walk up to by themselves
 const STAY = { sit: [25, 70], lean: [15, 45], busstop: [20, 50], audience: [15, 35], customer: [6, 14] };
 function slotWanted(s) {
@@ -333,7 +409,7 @@ function slotWanted(s) {
   switch (s.kind) {
     case 'sit': return rain ? 0 : day ? .55 : h > 19 && h < 23 ? .3 : .06;
     case 'sunbathe': return !rain && h > 9 && h < 18 ? .7 : 0;
-    case 'vendor': return !rain && h > 9.5 && h < 22.5 ? 1 : 0;
+    case 'vendor': return s.kiosk ? (h > 6.5 || h < 1.5 ? .95 : 0) : !rain && h > 9.5 && h < 22.5 ? 1 : 0;
     case 'customer': return !rain && h > 10 && h < 22 ? .45 : 0;
     case 'photo': return rain ? 0 : h > 16.5 && h < 20.5 ? .9 : day ? .25 : .05;
     case 'club': return h > 21 || h < 4 ? .95 : 0;
@@ -345,11 +421,11 @@ function slotWanted(s) {
   }
   return 0;
 }
-const POSE_OF = { sit: 'sit', sunbathe: 'lie', vendor: 'vendor', customer: 'idle', photo: 'film', club: 'dance', busstop: 'wait', audience: 'idle', busk: 'dance', party: 'dance', shelter: 'wait', goto: 'walk', rise: 'idle', question: 'idle', thief: 'run', chase: 'run', copchase: 'run' };
+const POSE_OF = { holdup: 'handsup', post: 'idle', sit: 'sit', sunbathe: 'lie', vendor: 'vendor', customer: 'idle', photo: 'film', club: 'dance', busstop: 'wait', audience: 'idle', busk: 'dance', party: 'dance', shelter: 'wait', goto: 'walk', rise: 'idle', question: 'idle', thief: 'run', chase: 'run', copchase: 'run' };
 function fillSlot(s, force) {
   const p = makePed(s.x, s.y, { mode: s.kind, a: s.a, slot: s });
   if (s.kind === 'sunbathe') { p.shirt = pick(['#ff6f91', '#4cc9ff', '#ffd23f', '#ffffff']); p.pants = p.shirt; p.shorts = true; p.sleeves = false; p.beach = true; }
-  if (s.kind === 'vendor') { p.shirt = '#ffffff'; p.role = 'Vendor'; }
+  if (s.kind === 'vendor') { p.shirt = s.kiosk ? pick(['#2b4f8c', '#c0392b', '#1f6b5a', '#3a3f45']) : '#ffffff'; p.role = s.kiosk ? 'Clerk' : 'Vendor'; p.gun = false; }
   if (s.kind === 'club') { p.shirt = pick(['#111111', '#ff4dc4', '#7c3fd1', '#e8e2d0', '#c0392b']); p.role = 'Clubber'; }
   if (s.kind === 'photo') p.role = 'Tourist';
   if (STAY[s.kind]) p.timer = rnd(...STAY[s.kind]); if (s.kind === 'lean') { p.leanFold = Math.random() < .5; if (!p.leanFold) p.txt = 999; }
@@ -644,7 +720,7 @@ export function updatePeds(dt) {
     if (p.lvlT > 0) { p.lvlT -= dt; if (p.lvlT <= 0) p.lvl = 0; }
     if (p.rx) { p.rx.d -= dt; if (p.rx.d <= 0) { const r = p.rx; p.rx = null; react(p, r); } }
     if (p.cop && G.wanted > 0 && p.mode !== 'cop' && p.mode !== 'ko' && p.mode !== 'down' && p.mode !== 'stumble' && G.state === 'play' && dist(p.x, p.y, ppos().x, ppos().y) < 420) { p.mode = 'cop'; p.sus = null; }   // patrol officers join the chase
-    if (onFoot) stareCheck(p, dt);
+    if (onFoot) { stareCheck(p, dt); if (p.mode === 'walk' && !p.grp) followCheck(p, dt); }
     p.think -= dt; if (p.think <= 0) think(p);
     switch (p.mode) {
       case 'walk': walkStep(p, dt, fast); break;
@@ -663,12 +739,14 @@ export function updatePeds(dt) {
       case 'stumble': { const k = Math.max(0, 1 - 6 * dt); p.vx *= k; p.vy *= k; p.x += p.vx * dt; p.y += p.vy * dt; p.ph += dt * 10; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } p.timer -= dt; if (p.timer <= 0) { if (p.hitBy) afterHit(p); else afterBump(p); } break; }
       case 'down': { p.x += p.vx * dt; p.y += p.vy * dt; const k = Math.max(0, 1 - 5 * dt); p.vx *= k; p.vy *= k; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } p.timer -= dt;
         if (p.timer <= 0) { const q = ppos(); if (p.hitBy) afterHit(p); else if (p.cop && G.wanted > 0) p.mode = 'cop'; else if (p.pers === 'tough' && onFootNear(p, 80)) { confront(p); say(p, getLine('angry'), true); } else { fleeFrom(p, q.x, q.y, 2.2); if (Math.random() < .5) say(p, getLine('angry')); } } break; }
-      case 'ko': { p.x += p.vx * dt; p.y += p.vy * dt; const k = Math.max(0, 1 - 5 * dt); p.vx *= k; p.vy *= k; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } break; }
+      case 'ko': { p.x += p.vx * dt; p.y += p.vy * dt; const k = Math.max(0, 1 - 5 * dt); p.vx *= k; p.vy *= k; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; }
+        if (p.koT > 0) { p.koT -= dt; if (p.koT <= 0) { p.hp = 35; p.loot = null; p.mode = 'stumble'; p.timer = .7; p.vx = p.vy = 0; p.hitBy = 'rise'; say(p, getLine('angry'), true); } } break; }
       case 'fight': fightStep(p, dt); break;
       case 'handsup': { p.timer -= dt; const q = ppos(); p.a = Math.atan2(q.y - p.y, q.x - p.x); if (!p.lk || G.T > p.lk.T) lookAt(p, 0, 0, 0, 1, 'player'); if (p.timer <= 0) { fleeFrom(p, q.x, q.y, rnd(3, 5)); if (Math.random() < .5) say(p, getLine('scared')); } break; }
-      case 'cop': { if (G.wanted === 0) { p.mode = 'return'; p.aiming = false; break; } const tg = ppos(), dx = tg.x - p.x, dy = tg.y - p.y, d = Math.hypot(dx, dy); if (d > 700) { p.mode = 'return'; p.aiming = false; break; } const s = player.mode === 'car' ? 135 : 114;
-        p.aiming = G.wanted >= 3 && d < 240 && d > 26; p.a = Math.atan2(dy, dx);   // at three stars officers stop and draw
-        if (d > 8 && !(p.aiming && d < 120)) { p.x += dx / d * s * dt; p.y += dy / d * s * dt; p.ph += dt * 16; } const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } break; }
+      case 'cop': copStep(p, dt); break;
+      case 'shoot': shootStep(p, dt); break;
+      case 'holdup': { p.timer -= dt; const q = ppos(); p.a = Math.atan2(q.y - p.y, q.x - p.x); if (!p.lk || G.T > p.lk.T) lookAt(p, 0, 0, 0, 1, 'player'); if (Math.random() < dt * .3) say(p, pick(['Almost done...', 'Please hurry!', 'Here, here, take it!', 'Just go!'])); if (p.timer <= 0) { p.mode = 'cower'; p.timer = 3; p.after = null; } break; }
+      case 'post': { p.timer = (p.timer || 0) - dt; if (p.timer <= 0) { p.timer = rnd(2.5, 6); p.a += rnd(-.9, .9); } break; }
       case 'argue': { p.timer -= dt; const tg = ppos(), dx = tg.x - p.x, dy = tg.y - p.y, d = Math.hypot(dx, dy); p.a = Math.atan2(dy, dx);
         if (p.timer > 1 && d > 28 && d < 300) { p.x += dx / d * 55 * dt; p.y += dy / d * 55 * dt; p.ph += dt * 10; } if (p.timer > 0 && Math.random() < dt * .5) say(p, getLine('argue'));
         if (p.timer <= 0 || d > 400) { const c = p.car; if (c && !c.gone && !c.dead) { const cx = c.x - p.x, cy = c.y - p.y, cd = Math.hypot(cx, cy); if (cd > 14 && p.timer > -4) { p.x += cx / cd * 60 * dt; p.y += cy / cd * 60 * dt; p.a = Math.atan2(cy, cx); p.ph += dt * 10; break; } if (c.ai) c.ai.argueT = 0; } p.gone = true; }
@@ -736,6 +814,7 @@ export function pose(mode, ph, t, o) {
     case 'phone': o.arR = .25; o.elR = 2.55; o.abR = .25; o.lean = br; o.head = Math.sin(t * .7) * .25; o.thL = .06; break;
     case 'call': o.arR = .25; o.elR = 2.55; o.abR = .25; o.arL = .2; o.elL = .6; o.lean = .05; break;
     case 'film': case 'photo': o.arL = o.arR = 1.25; o.elL = o.elR = .55; o.abL = o.abR = -.18; o.lean = br; break;
+    case 'crouch': o.arR = 1.2; o.elR = .4; o.arL = 1; o.elL = .8; o.thL = o.thR = .9; o.knL = o.knR = -1.4; o.hipY = 7.2; o.lean = .25; break;
     case 'cower': o.arL = o.arR = 2.6; o.elL = o.elR = 2.1; o.abL = o.abR = .4; o.thL = o.thR = .35; o.knL = o.knR = -.7; o.hipY = 8.8; o.lean = .3; break;
     case 'chat': case 'talk': case 'vendor': o.arR = .35 + Math.max(0, Math.sin(t * 2.3 + ph)) * .7; o.elR = .9 + Math.sin(t * 3.1 + ph) * .5; o.arL = .1 + Math.max(0, Math.sin(t * 1.7 + ph + 2)) * .5; o.elL = .5; o.head = Math.sin(t * .9 + ph) * .2; o.lean = br; break;
     case 'argue': o.arR = .9 + Math.sin(t * 6) * .6; o.elR = 1.2; o.arL = .6 + Math.sin(t * 5 + 1) * .5; o.elL = 1.2; o.abL = o.abR = .3; o.lean = .12; break;
@@ -770,7 +849,8 @@ function modePose(p) {
     case 'question': return p.sus && dist(p.x, p.y, p.sus.x, p.sus.y) > 10.5 ? 'walk' : 'idle';
     case 'handsup': return 'handsup';
     case 'fight': return p.swingT > 0 ? 'punch' : dist(p.x, p.y, player.x, player.y) < 14 ? 'guard' : 'run';
-    case 'cop': return p.aiming && p.mv < 20 ? 'aim' : 'cop';
+    case 'cop': return (G.rep || G.evade > 0) && !player.surr ? 'walk' : p.cov && !p.inCov ? 'cop' : p.inCov && !p.aiming ? 'crouch' : p.aiming && p.mv < 20 ? 'aim' : p.inCov ? 'aim' : 'cop';
+    case 'shoot': return p.moving ? 'run' : p.inCov && !p.aiming ? 'crouch' : 'aim';
   }
   return POSE_OF[p.mode] || p.mode;
 }

@@ -30,9 +30,14 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #hud.cutting #tl,#hud.cutting #tr,#hud.cutting #obj{opacity:0;transition:opacity .4s}
 #tl{position:absolute;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 10px)}
 #cash{font:800 28px/1 Outfit,sans-serif;color:#c3f7cc;text-shadow:0 2px 0 #0b2a1a,0 0 10px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
-#stars{font-size:22px;letter-spacing:2px;color:rgba(255,255,255,.28);text-shadow:0 2px 0 rgba(0,0,0,.6);margin-top:3px;line-height:1}
-#stars b{color:var(--gold);font-weight:400}
-#stars.flash b{animation:fl .5s steps(2) infinite}@keyframes fl{50%{opacity:.25}}
+#stars{font-size:21px;letter-spacing:1px;color:rgba(255,255,255,.26);text-shadow:0 2px 0 rgba(0,0,0,.6);margin-top:3px;line-height:1;display:flex}
+#stars i{font-style:normal}#stars i.on{color:var(--gold)}#stars i.hol{color:rgba(0,0,0,.25);-webkit-text-stroke:1.6px var(--gold);text-shadow:none}#stars i.red{color:rgba(0,0,0,.2);-webkit-text-stroke:1.6px #ff5a5a;text-shadow:none}
+#stars.flash i.on{animation:fl .5s steps(2) infinite}@keyframes fl{50%{opacity:.25}}
+#evid{display:flex;gap:5px;margin-top:4px;min-height:0}#evid svg{width:17px;height:17px;fill:rgba(255,255,255,.35);filter:drop-shadow(0 1px 1px #000)}#evid svg.on{fill:#ff6b5b}#evid svg.new{animation:pop .4s ease-in-out 5 alternate}@keyframes pop{to{transform:scale(1.35)}}
+#items{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;font:800 10.5px Outfit,sans-serif;letter-spacing:.4px}#items span{background:rgba(0,0,0,.45);border-radius:6px;padding:2px 6px}#items span.on{background:#ff6b5b}
+.vb.st i{background:#ffd23f}
+#prog{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 330px);width:min(300px,80vw);text-align:center;font:800 13px Outfit,sans-serif;text-shadow:0 1px 2px #000}#prog .vb{height:9px;margin-top:5px}#prog .vb i{background:#c3f7cc;width:0;transition:none}
+@media (min-width:760px){#prog{bottom:calc(env(safe-area-inset-bottom) + 170px)}}
 #clock{font:600 13px Outfit,sans-serif;opacity:.9;margin-top:4px;text-shadow:0 1px 2px #000}
 #carhud{margin-top:6px;font:600 13px Outfit,sans-serif;text-shadow:0 1px 2px #000}
 #spd{font:800 22px Outfit,sans-serif;font-variant-numeric:tabular-nums}
@@ -64,8 +69,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media (min-width:760px){#obj{top:calc(env(safe-area-inset-top) + 14px)}#toast{top:calc(env(safe-area-inset-top) + 112px)}#subs{bottom:calc(env(safe-area-inset-bottom) + 60px)}#talk{bottom:calc(env(safe-area-inset-bottom) + 120px)}}
 </style>
 <div id="hud" class="hide">
- <div id="tl"><div id="cash">$0</div><div id="stars"></div><div id="clock">17:00</div>
-  <div id="vit" aria-label="Health and armour"><div class="vb"><i id="hpI"></i></div><div class="vb ar"><i id="arI"></i></div></div>
+ <div id="tl"><div id="cash">$0</div><div id="stars"></div><div id="evid" aria-label="What the police know"></div><div id="clock">17:00</div>
+  <div id="vit" aria-label="Health and armour"><div class="vb"><i id="hpI"></i></div><div class="vb ar"><i id="arI"></i></div><div class="vb st hide"><i id="stI"></i></div></div><div id="items"></div>
   <div id="wpn"><span id="wpnN">Fists</span><span id="wpnA"></span></div>
   <div id="carhud" class="hide"><span id="cname"></span><div><b id="spd">0</b> km/h</div><div id="hp"><i></i></div></div></div>
  <div id="street"></div><div id="tr"><canvas id="mini" aria-label="Minimap. Tap for the full map"></canvas><div class="hcol"><button class="hbtn" id="bPause" aria-label="Pause">II</button><button class="hbtn" id="bRadio" aria-label="Change radio station">FM</button><button class="hbtn" id="bCam" aria-label="Reset camera">CAM</button></div></div>
@@ -74,6 +79,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <div id="toast"></div>
  <div id="subs"></div>
  <button id="talk" class="hide">Talk</button>
+ <div id="prog" class="hide"><div id="progL"></div><div class="vb"><i id="progI"></i></div></div>
 </div>
 <div id="hurt"></div>
 <div id="cuttap" class="hide"></div>
@@ -90,10 +96,17 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #bEnter{background:rgba(23,163,181,.72)}#bEnter.hot{background:rgba(255,210,63,.9);color:#10171c}
 #tc.foot #bHorn,#tc.foot #bDrift,#tc.foot #bBrake,#tc:not(.foot) #bWpn,#tc:not(.foot) #bAtk{display:none}
 #bAtk{grid-column:span 2;width:auto;border-radius:35px;background:rgba(255,95,87,.72);font-size:16px;letter-spacing:.5px}#bAtk.on{background:rgba(255,95,87,1)}#bWpn{font-size:10.5px}
+#xbtns{position:absolute;right:calc(env(safe-area-inset-right) + 178px);bottom:calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column-reverse;gap:10px;pointer-events:auto}
+.xb{width:54px;height:54px;font-size:9px;letter-spacing:.2px;line-height:1.1}
+@media (max-height:520px){#xbtns{display:grid;grid-template-columns:repeat(2,54px);grid-auto-flow:row;direction:rtl;align-content:end}}
+@media (max-width:640px){#talk{bottom:calc(env(safe-area-inset-bottom) + 300px)}}
+.xb.on{background:rgba(255,95,87,.85)}
+#tc:not(.foot) #bMask,#tc:not(.foot) #bOutfit,#tc:not(.foot) #bHands{display:none}
 #lookhint{position:absolute;right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 190px);font:600 11px Outfit,sans-serif;opacity:.65;text-align:right}
 </style>
 <div id="tc" class="hide"><div id="joy"><div id="joyhint">steer and go</div><div id="knob"></div></div><div id="lookhint">drag here to look around</div>
- <div id="btns"><button class="tb" id="bHorn">HORN</button><button class="tb" id="bEnter">GET IN</button><button class="tb" id="bDrift">DRIFT</button><button class="tb" id="bBrake">BRAKE</button><button class="tb" id="bWpn" aria-label="Switch equipment">FISTS</button><button class="tb" id="bAtk" aria-label="Attack">HIT</button></div></div>
+ <div id="btns"><button class="tb" id="bHorn">HORN</button><button class="tb" id="bEnter">GET IN</button><button class="tb" id="bDrift">DRIFT</button><button class="tb" id="bBrake">BRAKE</button><button class="tb" id="bWpn" aria-label="Switch equipment">FISTS</button><button class="tb" id="bAtk" aria-label="Attack">HIT</button></div>
+ <div id="xbtns"><button class="tb xb hide" id="bHands" aria-label="Hold to surrender">HANDS UP</button><button class="tb xb hide" id="bHeal" aria-label="Eat or use first aid">EAT</button><button class="tb xb hide" id="bMask" aria-label="Mask on or off">MASK</button><button class="tb xb hide" id="bOutfit" aria-label="Change into your spare outfit">CHANGE</button></div></div>
 
 <style>
 .ov{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);background:rgba(6,18,24,.72);overflow:auto;touch-action:pan-y;z-index:8}
@@ -127,7 +140,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 <div id="loading">Building Port Solana from the streets of Dortmund…</div>
 <div id="start" class="ov"><div class="sw">
  <div class="logo">PORT SOLANA</div>
- <div class="tag">Brick, trams and a five-star wanted level. Dortmund's real streets, made just for Mae.</div>
+ <div class="tag">Brick, trams and a six-star wanted level. Dortmund's real streets, made just for Mae.</div>
  <div class="cards">
   <div class="card"><img class="pt" src="assets/portrait_nova.webp" alt="Nova Sterling"><h3>NOVA STERLING</h3><p>Getaway driver. Never misses a turn, never misses a party.</p><button class="go" data-c="0">Play as Nova</button></div>
   <div class="card"><img class="pt" src="assets/portrait_dex.webp" alt="Dex Rivera"><h3>DEX RIVERA</h3><p>Smooth talker, smoother drifter. Owns nine pairs of sunglasses.</p><button class="go" data-c="1">Play as Dex</button></div>
@@ -165,12 +178,19 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <button class="go" id="shopLeave">Leave</button>
 </div></div>
 
+<div id="store" class="ov hide"><div class="panel">
+ <div class="logo" style="font-size:38px" id="storeT">BOUTIQUE</div>
+ <div class="keys" id="storeC"></div>
+ <div id="storeL" style="display:grid;gap:9px"></div>
+ <button class="go" id="storeLeave">Leave</button>
+</div></div>
+
 <div id="bigmap" class="ov hide"><div><canvas id="mapc"></canvas>
- <div class="legend"><span><i style="background:#ffd23f"></i>Story</span><span><i style="background:#5be37d"></i>Side job</span><span><i style="background:#ff7eb6"></i>Paint shop</span><span><i style="background:#ff9f1c"></i>Stunt ramp</span><span><i style="background:#fff"></i>Safehouse</span><span><i style="background:#ff5f57"></i>Tidewater Arms</span></div>
+ <div class="legend"><span><i style="background:#ffd23f"></i>Story</span><span><i style="background:#5be37d"></i>Side job</span><span><i style="background:#ff7eb6"></i>Paint shop</span><span><i style="background:#ff9f1c"></i>Stunt ramp</span><span><i style="background:#fff"></i>Safehouse</span><span><i style="background:#ff5f57"></i>Tidewater Arms</span><span><i style="background:#c99bff"></i>Clothes</span><span><i style="background:#7fe0d0"></i>Salon</span><span><i style="background:rgba(255,80,80,.6)"></i>Police search</span></div>
  <div class="keys">Tap anywhere to close  ·  Map data © OpenStreetMap contributors, ODbL</div></div></div>
 
 <script>
-{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around.';
+{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map. Extra buttons appear when you need them: HANDS UP to surrender, EAT to heal, MASK and CHANGE to shake a description.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around. Hold H on foot to surrender, G to eat or use first aid, V mask on or off, O change into a spare outfit, E to shop, buy food or take a wallet.';
 window.addEventListener('error',e=>{const el=document.getElementById('loaderr');if(el&&!el.textContent)el.textContent='Something failed to load. Reopen the page to try again.';});}
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>

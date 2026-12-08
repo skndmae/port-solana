@@ -35,6 +35,9 @@ const POSES = {
   // crouched, arms shielding the head
   cower: { hip: [0, -.38, -.1], dirs: { LeftUpLeg: V(.15, -.45, .88), RightUpLeg: V(-.15, -.45, .88), LeftLeg: V(.03, -.8, -.6), RightLeg: V(-.03, -.8, -.6),
     Spine: V(0, .92, .4), Spine1: V(0, .85, .53), Spine2: V(0, .8, .6), LeftArm: V(.3, .2, .93), RightArm: V(-.3, .2, .93), LeftForeArm: V(-.7, .55, .45), RightForeArm: V(.7, .6, .4), LeftHand: V(-.5, .6, .6), RightHand: V(.5, .6, .6) } },
+  // crouched behind cover, gun held low
+  crouch: { hip: [0, -.36, -.08], dirs: { LeftUpLeg: V(.15, -.45, .88), RightUpLeg: V(-.15, -.45, .88), LeftLeg: V(.03, -.8, -.6), RightLeg: V(-.03, -.8, -.6),
+    Spine: V(0, .95, .3), Spine1: V(0, .92, .38), Spine2: V(0, .9, .42), LeftArm: V(.3, -.55, .78), RightArm: V(-.3, -.55, .78), LeftForeArm: V(-.2, .2, .96), RightForeArm: V(.2, .2, .96) } },
   // fists up, a right jab, hands raised, a two-handed pistol aim
   guard: { dirs: { LeftArm: V(.3, -.6, .7), RightArm: V(-.3, -.6, .7), LeftForeArm: V(-.25, .85, .45), RightForeArm: V(.25, .85, .45) } },
   punch: { dirs: { LeftArm: V(.3, -.6, .7), LeftForeArm: V(-.25, .85, .45), RightArm: V(-.08, .06, 1), RightForeArm: V(0, .06, 1) } },
@@ -220,6 +223,7 @@ export function updateCrowd(raw) {
       case 'phone': case 'call': pose = 'phone'; break;
       case 'film': case 'photo': pose = 'film'; break;
       case 'cower': pose = 'cower'; break;
+      case 'crouch': pose = 'crouch'; break;
       case 'fold': pose = 'fold'; break;
       case 'guard': pose = 'guard'; break;
       case 'punch': pose = 'punch'; break;
@@ -246,7 +250,7 @@ export function updateCrowd(raw) {
       const st = new THREE.Mesh(new THREE.CylinderGeometry(.16, .16, 12, 5).translate(0, 5.5, 0), new THREE.MeshStandardMaterial({ color: '#2a2a2a', roughness: .5 })); g.add(can, st); a.umb = g; scene.add(g); }
     if (a.umb) { a.umb.visible = umb; if (umb) { const h = a.bones.Bip01_R_Hand; if (h) h.getWorldPosition(a.umb.position); } }
     // officers carry a pistol once they draw
-    const armed = p.cop && p.aiming && !lie; if (armed && !a.gun) { a.gun = makeArm('pistol'); scene.add(a.gun); }
+    const armed = (p.cop || p.gun) && (p.aiming || (p.inCov && p.mode !== 'ko')) && !lie; if (armed && !a.gun) { a.gun = makeArm('pistol'); scene.add(a.gun); }
     if (a.gun) { a.gun.visible = armed; if (armed) { const h = a.bones.Bip01_R_Hand; if (h) { h.getWorldPosition(a.gun.position); a.gun.scale.setScalar(1); const ha = p.ha ?? p.a; a.gun.lookAt(a.gun.position.x + Math.cos(ha), a.gun.position.y, a.gun.position.z + Math.sin(ha)); } } }
   }
 }

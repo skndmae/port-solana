@@ -67,6 +67,12 @@ export function sfx(n, v) {
   else if (n === 'reload') { noise(t, .04, .2, 'bandpass', 2500, SG); noise(t + .45, .05, .25, 'bandpass', 1800, SG); }
   else if (n === 'equip') noise(t, .05, .15, 'bandpass', 1600, SG);
   else if (n === 'pickup') { tone(880, t, .08, 'square', .06, 3000, SG); tone(1320, t + .07, .14, 'square', .06, 3000, SG); }
+  else if (n === 'alarm') { for (let i = 0; i < 6; i++) { tone(1480, t + i * .22, .11, 'square', .05 * v, 5000, SG); tone(1175, t + i * .22 + .11, .11, 'square', .05 * v, 5000, SG); } }
+  else if (n === 'rotor') noise(t, .07, .22 * v, 'lowpass', 160, SG);
+  else if (n === 'cuff') { noise(t, .04, .25, 'bandpass', 3200, SG); noise(t + .12, .04, .25, 'bandpass', 2800, SG); }
+  else if (n === 'glass') { noise(t, .25, .35, 'highpass', 3500, SG); tone(2600, t, .06, 'triangle', .08, 0, SG); }
+  else if (n === 'eat') { noise(t, .06, .15, 'bandpass', 1400, SG); noise(t + .15, .06, .15, 'bandpass', 1200, SG); noise(t + .3, .06, .12, 'bandpass', 1300, SG); }
+  else if (n === 'zip') noise(t, .35, .14, 'bandpass', 2200, SG);
   else if (n === 'hurt') { noise(t, .1, .35, 'lowpass', 300, SG); tone(70, t, .12, 'sine', .3, 0, SG); }
 }
 let stepPh = 0;

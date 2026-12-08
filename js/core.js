@@ -178,5 +178,5 @@ export const lastSeen = { x: 0, y: 0 };
 export const ppos = () => player.mode === 'car' && player.car ? player.car : player;
 
 const SKEY = 'port-solana-v2';
-export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn })); } catch (e) { } }
+export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items })); } catch (e) { } }
 export function load() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }

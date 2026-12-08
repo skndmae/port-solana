@@ -23,6 +23,7 @@ const KEYS = {
     [.5, { RightArm: PV(.35, -.05, .94), RightForeArm: PV(.75, -.3, .6), LeftArm: PV(.15, -.85, .45), LeftForeArm: PV(-.35, .2, .9) }], [1, HOLD]],
   stab: [[0, HOLD], [.25, { RightArm: PV(-.45, -.55, -.35), RightForeArm: PV(-.1, -.1, .99) }], [.45, { RightArm: PV(-.08, -.1, .99), RightForeArm: PV(0, 0, 1) }], [1, HOLD]],
   aimP: [[0, { RightArm: PV(-.1, .06, 1), RightForeArm: PV(-.02, .06, 1), RightHand: PV(0, .08, 1), LeftArm: PV(.32, -.05, .95), LeftForeArm: PV(-.62, .05, .78) }]],
+  handsup: [[0, { RightArm: PV(-.5, .85, .12), RightForeArm: PV(-.08, 1, .06), LeftArm: PV(.5, .85, .12), LeftForeArm: PV(.08, 1, .06) }]],
   aimS: [[0, { RightArm: PV(-.32, -.38, .86), RightForeArm: PV(.3, .18, .94), RightHand: PV(.1, .1, 1), LeftArm: PV(.3, -.3, .9), LeftForeArm: PV(-.12, .12, .99) }]],
 };
 const ORDER = ['RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm'];
@@ -82,13 +83,13 @@ async function loadModel(url) {
 async function loadOne(i) {
   const [g, clipsRaw] = await Promise.all([loadModel(FILES[i][0]), fetch(FILES[i][1]).then(r => { if (!r.ok) throw new Error('anim ' + r.status); return r.json(); })]);
   const model = g.scene, root = new THREE.Group(), body = new THREE.Group(); body.add(model); root.add(body); root.scale.setScalar(SCALE); root.visible = false;
-  const faces = [];
+  const faces = [], hue = { h: { value: 0 }, s: { value: 1 } }, outMats = [];
   model.traverse(o => {
     if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
     const m = o.material, n = m.name || '';
     if (/AvatarHead|AvatarBody/.test(n)) { m.roughness = .58; m.metalness = 0; }
     else if (/Eyeball/.test(n)) { m.roughness = .08; }
-    else if (/outfit/.test(n)) { m.roughness = .88; }
+    else if (/outfit/.test(n)) { m.roughness = .88; outfitMat(m, hue); outMats.push(m); }
     else if (/Teeth/.test(n)) { m.roughness = .35; }
     if (o.morphTargetDictionary) faces.push(o);
   });
@@ -98,7 +99,8 @@ async function loadOne(i) {
   const add = {}; for (const k of ['agree', 'headShake']) { const c = THREE.AnimationUtils.makeClipAdditive(clips[k].clone()); add[k] = mixer.clipAction(c); add[k].blendMode = THREE.AdditiveAnimationBlendMode; add[k].setLoop(THREE.LoopOnce); add[k].clampWhenFinished = false; }
   act.idle.play();
   const rig = buildRig(model);
-  return { root, body, model, mixer, act, add, rig, arms: {}, cur: 'idle', faces, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
+  const mask = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.5, 1.0, 20, 1, true, -1.85, 3.7), new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: .92, side: THREE.DoubleSide })); mask.visible = false; mask.castShadow = false; scene.add(mask);
+  return { root, body, model, mixer, act, add, rig, arms: {}, cur: 'idle', faces, hue, outMats, mask, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
 }
 
 export async function loadAvatars() {
@@ -109,7 +111,7 @@ export async function loadAvatars() {
 function setMorph(a, name, v) { for (const f of a.faces) { const k = f.morphTargetDictionary[name]; if (k !== undefined) f.morphTargetInfluences[k] = v; } }
 function fade(a, to, dur) { if (a.cur === to) return; const from = a.act[a.cur], nx = a.act[to]; nx.reset(); nx.setEffectiveWeight(1); nx.play(); if (from) nx.crossFadeFrom(from, dur, false); a.cur = to; }
 
-export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = false; for (const id in a.arms) if (a.arms[id]) a.arms[id].visible = false; } }
+export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = false; a.mask.visible = false; for (const id in a.arms) if (a.arms[id]) a.arms[id].visible = false; } }
 // i: 0 nova, 1 dex. mode: idle, walk, run, talk, down, dance. speed in units/s (for stride sync)
 export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   const a = AV[i]; if (!a) return; const now = performance.now(), dt = Math.min(.1, (now - a.lastT) / 1000); a.lastT = now;
@@ -132,5 +134,42 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   if (i === G.ci || G.state === 'cut') { const dx = camera.position.x - x, dz = camera.position.z - y, d = Math.hypot(dx, dz) || 1; fillL.position.set(x + dx / d * 14, gy + 24, y + dz / d * 14); fillL.intensity = ((G.night || 0) * 1.1 + (G.rain || 0) * .3) * 20; }
   a.mixer.update(dt * (G.ts || 1));
   if (fight && !down) applyAct(a, fight); holdArm(a, down ? null : fight, ang);
+  const L = G.looks && G.looks[i], O = OUTFITS[(L && L.o) || 0]; a.hue.h.value = O.h; a.hue.s.value = O.s;
+  const masked = i === G.ci && G.mask && G.state !== 'cut'; a.mask.visible = masked; if (masked) placeMask(a, ang);
   if (!down) blob(x, y, gy, 11, 11, 0);
+}
+
+/* ---------- outfits: the same clothes in other colours, and what to call them ---------- */
+export const OUTFITS = [{ h: 0, s: 1 }, { h: 2.3, s: 1.05 }, { h: -2.0, s: 1.05 }, { h: 1.05, s: 1.1 }, { h: -0.95, s: 1.05 }, { h: 3.14, s: .95 }, { h: 0, s: .08 }];
+function outfitMat(m, hue) {
+  m.onBeforeCompile = sh => { sh.uniforms.uHue = hue.h; sh.uniforms.uSat = hue.s;
+    sh.fragmentShader = 'uniform float uHue;\nuniform float uSat;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    { vec3 c = diffuseColor.rgb; float Y = dot(c, vec3(.299, .587, .114)), I = dot(c, vec3(.596, -.274, -.322)), Q = dot(c, vec3(.211, -.523, .312)), cs = cos(uHue), sn = sin(uHue);
+      float I2 = (I * cs - Q * sn) * uSat, Q2 = (I * sn + Q * cs) * uSat; diffuseColor.rgb = max(vec3(0.), vec3(Y + .956 * I2 + .621 * Q2, Y - .272 * I2 - .647 * Q2, Y - 1.106 * I2 + 1.703 * Q2)); }`); };
+  m.customProgramCacheKey = () => 'outfit-hue';
+}
+// the dominant colour of the clothes texture (the strongly coloured pixels), so names match what you see
+function baseColour(a, i) {
+  if (a && a.base) return a.base; let c = i === 0 ? [.3, .58, .36] : [.55, .85, .7];
+  try { const m = a && a.outMats[0], img = m && m.map && m.map.image; if (img) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 64, 64); const d = g.getImageData(0, 0, 64, 64).data; let r = 0, gg = 0, b = 0, n = 0;
+    for (let k = 0; k < d.length; k += 4) { const R = d[k] / 255, G2 = d[k + 1] / 255, B = d[k + 2] / 255, mx = Math.max(R, G2, B), mn = Math.min(R, G2, B); if (d[k + 3] < 128 || mx - mn < .18 || mx < .15) continue; r += R; gg += G2; b += B; n++; }
+    if (n > 30) c = [r / n, gg / n, b / n]; } } catch (e) { }
+  if (a) a.base = c; return c;
+}
+const NAMES = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+export function outfitName(i, o) {
+  const O = OUTFITS[o] || OUTFITS[0], c = baseColour(AV[i], i), Y = .299 * c[0] + .587 * c[1] + .114 * c[2];
+  if (O.s < .3) return Y > .6 ? 'white' : Y < .3 ? 'black' : 'grey';
+  const I = .596 * c[0] - .274 * c[1] - .322 * c[2], Q = .211 * c[0] - .523 * c[1] + .312 * c[2], cs = Math.cos(O.h), sn = Math.sin(O.h), I2 = (I * cs - Q * sn) * O.s, Q2 = (I * sn + Q * cs) * O.s;
+  const col = new THREE.Color(Math.max(0, Y + .956 * I2 + .621 * Q2), Math.max(0, Y - .272 * I2 - .647 * Q2), Math.max(0, Y - 1.106 * I2 + 1.703 * Q2)), h = {}; col.getHSL(h);
+  if (h.s < .15) return h.l > .65 ? 'white' : h.l < .25 ? 'black' : 'grey'; const d = h.h * 360;
+  return d < 15 || d >= 340 ? 'red' : d < 42 ? 'orange' : d < 68 ? 'yellow' : d < 160 ? 'green' : d < 195 ? 'teal' : d < 255 ? 'blue' : d < 295 ? 'purple' : 'pink';
+}
+// a bandana over the nose and mouth, following the head
+const _h = new THREE.Vector3(), _t = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _mm = new THREE.Matrix4();
+function placeMask(a, ang) {
+  const hb = a.rig.bones.Head, tb = a.rig.bones.HeadTop_End; if (!hb) { a.mask.visible = false; return; }
+  hb.getWorldPosition(_h); if (tb) tb.getWorldPosition(_t); else _t.copy(_h).y += 2.6; _u.subVectors(_t, _h); const L = _u.length(); _u.normalize();
+  _f.set(Math.cos(ang), 0, Math.sin(ang)); _f.addScaledVector(_u, -_f.dot(_u)).normalize(); _r.crossVectors(_u, _f);
+  _mm.makeBasis(_r, _u, _f); a.mask.quaternion.setFromRotationMatrix(_mm); a.mask.position.copy(_h).addScaledVector(_u, -L * .1).addScaledVector(_f, L * .1);
 }
