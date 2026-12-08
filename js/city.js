@@ -68,6 +68,8 @@ CD.blds.forEach((b, id) => {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
   let top = b[4]; if (tops) for (const t of tops) top = Math.max(top, b[4] + t); if (b[11]) for (let i = 2; i < b[11].length; i += 3) top = Math.max(top, b[11][i]);
   const o = { id, style: b[0], wall: b[1], roof: b[2], base: b[3], eave: b[4], rt: b[5], flags: b[6], name: b[7] >= 0 ? NAMES[b[7]] : '', ring, holes, tops, tris: b[11] || null, x0, y0, x1, y1, top, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  // the Dortmunder U: the map only has its outline and a low height, so give it its real bulk (about 46 m)
+  if (/Dortmunder U/.test(o.name)) { o.eave = 46 * HK; o.top = Math.max(o.top, o.eave); }
   BLD.push(o);
   if ((o.flags & 2) && o.base < 22) gAdd(BG, x0 - 34, y0 - 34, x1 + 34, y1 + 34, id);
 });
