@@ -86,7 +86,7 @@ function trace(x0, y0, ang, R) {
   return { x: x0 + cx * R, y: y0 + cy * R, h: 12 };
 }
 function muzzle() { const a = player.a; return { x: player.x + Math.cos(a) * 9 - Math.sin(a) * 1.6, y: player.y + Math.sin(a) * 9 + Math.cos(a) * 1.6, h: groundH(player.x, player.y) + 18.5 }; }
-function hitCar(c, d, x, y, h) { carDmg(c, d); puff(x, y, h, [1, .82, .45], 4); }
+export function hitCar(c, d, x, y, h) { carDmg(c, d); puff(x, y, h, [1, .82, .45], 4); }
 function fire(w) {
   const inv = ammoOf(w); if (A.reloadT > 0) return;
   if (inv.clip <= 0) { if (inv.ammo > 0) return startReload(w); sfx('empty'); A.cd = .35; if (A.outT <= 0) { A.outT = 6; toast('Out of ammo. Tidewater Arms sells more, or look for pickups.'); } return; }

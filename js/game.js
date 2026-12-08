@@ -9,6 +9,7 @@ import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
 import { avatarsReady, poseAvatar, hideAvatars } from './avatars.js';
 import { sfx, STATIONS, setMuted } from './audio.js';
 import { updateCombat, heroAct, combatHud } from './combat.js';
+import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, swapHeroes } from './love.js';
 import { policeTick, reported, crimeHud, crimeAction, actionLabel, mapDraw, copSaw, clearEvidence } from './crime.js';
 
 const $ = s => document.querySelector(s);
@@ -94,7 +95,7 @@ addEventListener('keydown', e => {
   if (G.state === 'map') { if (['KeyM', 'Escape', 'Enter'].includes(e.code)) closeMap(); return; }
   if (G.state === 'pause') { if (e.code === 'Escape' || e.code === 'KeyP') resume(); return; }
   if (G.state !== 'play') return;
-  if (e.code === 'KeyE' || e.code === 'KeyF') action(); else if (e.code === 'KeyM') openMap(); else if (e.code === 'Escape' || e.code === 'KeyP') pauseGame(); else if (e.code === 'KeyR') cycleRadio(); else if (e.code === 'KeyC') camS.lookT = 0;
+  if (e.code === 'KeyT' && nearPartner()) talkToPartner(); else if (e.code === 'KeyE' || e.code === 'KeyF') action(); else if (e.code === 'KeyM') openMap(); else if (e.code === 'Escape' || e.code === 'KeyP') pauseGame(); else if (e.code === 'KeyR') cycleRadio(); else if (e.code === 'KeyC') camS.lookT = 0;
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 export function stopInputs() { for (const k in keys) keys[k] = false; touch.jx = touch.jy = 0; touch.jid = null; touch.brake = touch.drift = touch.horn = false; drag.id = null; knobAt(0, 0); document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
@@ -119,7 +120,7 @@ function readI() { const k = keys; return { up: k.KeyW || k.ArrowUp, dn: k.KeyS 
 
 /* ---------- player ---------- */
 function nearestEnterable() { let best = null, bd = 48; for (const c of G.cars) { if (c.dead || c.hp <= 0 || c.gone || c.air) continue; const d = dist(c.x, c.y, player.x, player.y); if (d < bd) { bd = d; best = c; } } return best; }
-function action() { if (G.state !== 'play') return; if (nearPartner()) { talkToPartner(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; const c = nearestEnterable(); if (c) enterCar(c); else crimeAction(); } else exitCar(); }
+function action() { if (G.state !== 'play') return; if (nearPartner() && !COMP.on) { talkToPartner(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; const c = nearestEnterable(); if (c) enterCar(c); else crimeAction(); } else exitCar(); }
 function enterCar(c) {
   if (c.driver === 'npc' || c.driver === 'cop') { const wasCop = c.driver === 'cop' || c.type === 'police'; const p = ejectDriver(c); say(p, pick(['Hey! My car!', 'Seriously?!', 'Not again!', 'Somebody stop them!'])); witness(c.x, c.y, 'carjack'); logEvent(`${me().name} stole a ${c.name}`);
     if (wasCop) raiseWanted(Math.max(2, G.wanted), 'Grand theft cruiser!'); }
@@ -140,7 +141,7 @@ function updatePlayer(dt, I) {
   if (player.downT > 0) { player.downT -= dt; player.x += player.vx * dt; player.y += player.vy * dt; player.vx *= Math.max(0, 1 - 4 * dt); player.vy *= Math.max(0, 1 - 4 * dt); const r = pushOut(player.x, player.y, 7); if (r) { player.x += r[0]; player.y += r[1]; } player.moving = false; return; }
   let f = 0, r = 0; if (I.up) f += 1; if (I.dn) f -= 1; if (I.rt) r += 1; if (I.lf) r -= 1; if (Math.hypot(I.jx, I.jy) > .14) { f = -I.jy; r = I.jx; }
   let m = Math.hypot(f, r); if (m > 1) { f /= m; r /= m; m = 1; } const cy = Math.cos(camS.yaw), sy = Math.sin(camS.yaw), mx = f * cy - r * sy, my = f * sy + r * cy;
-  const run = I.run || (m > .96 && isTouch), spd = (run ? 150 : 72) * m; player.run = run; player.vx = m > .05 ? mx / m * spd : 0; player.vy = m > .05 ? my / m * spd : 0; player.moving = m > .05; player.fwd = f;
+  const run = I.run || (m > .96 && isTouch), spd = (run ? 150 : stroll() ? 40 : 72) * m; player.run = run; player.vx = m > .05 ? mx / m * spd : 0; player.vy = m > .05 ? my / m * spd : 0; player.moving = m > .05; player.fwd = f;
   if (player.moving) { player.a = Math.atan2(my, mx); player.ph += dt * spd * (run ? .14 : .21); }
   player.x += player.vx * dt; player.y += player.vy * dt; const q = pushOut(player.x, player.y, 7); if (q) { player.x += q[0]; player.y += q[1]; }
   for (const c of G.cars) { if (c.gone || Math.abs(c.x - player.x) > 40 || Math.abs(c.y - player.y) > 40) continue; for (const p of carCircles(c)) { const dx = player.x - p[0], dy = player.y - p[1], d = Math.hypot(dx, dy), mm = c.w / 2 + 7; if (d < mm && d > .001) { player.x += dx / d * (mm - d); player.y += dy / d * (mm - d); } } }
@@ -168,7 +169,7 @@ const COLN = [[0, 'red'], [22, 'orange'], [48, 'yellow'], [75, 'lime'], [140, 'g
 function colorName(hex) { const c = new THREE.Color(hex), h = {}; c.getHSL(h); if (h.l > .82) return 'white'; if (h.l < .14) return 'black'; if (h.s < .18) return h.l > .55 ? 'silver' : 'grey'; const d = h.h * 360; let n = 'red'; for (const [a, nm] of COLN) if (d >= a) n = nm; return n; }
 export function report() { reported(); logEvent(`a witness reported ${me().name} to the police`); }
 export function wasted() { if (G.state !== 'play') return; const fee = Math.min(G.cash, 100); G.cash -= fee; G.state = 'dead'; deadT = 3.4; G.tsTarget = .35; big('WASTED', `-$${fee} hospital bill`, '#ff5f57'); sfx('fail'); if (G.mission) failMission('', true); deadKind = 'wasted'; logEvent(`${me().name} ended up in hospital`); save(); }
-function afterDeath() { G.tsTarget = 1; clearWanted(); clearEvidence(); G.hot.length = 0; G.mask = false; player.surr = false; G.hp = 100; for (const c of G.cars) if (c.driver === 'cop') toTraffic(c); for (const p of G.peds) if (p.cop) p.mode = 'return'; if (player.car) { player.car.driver = null; player.car = null; } const sp = deadKind === 'busted' ? POLICE_SP : HOSP_SP; respawn(sp.x, sp.y, sp.a !== undefined ? sp.a : -Math.PI / 2); G.state = 'play'; }
+function afterDeath() { loveDeath(); COMP.pend = 0; G.tsTarget = 1; clearWanted(); clearEvidence(); G.hot.length = 0; G.mask = false; player.surr = false; G.hp = 100; for (const c of G.cars) if (c.driver === 'cop') toTraffic(c); for (const p of G.peds) if (p.cop) p.mode = 'return'; if (player.car) { player.car.driver = null; player.car = null; } const sp = deadKind === 'busted' ? POLICE_SP : HOSP_SP; respawn(sp.x, sp.y, sp.a !== undefined ? sp.a : -Math.PI / 2); G.state = 'play'; }
 export function respawn(x, y, a) { player.mode = 'foot'; player.car = null; player.x = x; player.y = y; player.a = a; player.vx = player.vy = 0; player.downT = 0; camS.yaw = a; camS.x = x - Math.cos(a) * 40; camS.z = y - Math.sin(a) * 40; camS.y = groundH(x, y) + 30; G.needPopulate = true; }
 
 /* ---------- story and missions ---------- */
@@ -218,8 +219,9 @@ function genJob() {
   return { t: 'Street Race', b: pick(RACETXT), r: Math.round((tot / 8 + 200) / 10) * 10, side: 1, st: raceSteps(pts, Math.round(tot / 230 + 14)) };
 }
 let pending = null, pendingStart = null, declined = null;
-function nearPartner() { if (G.mission || G.story >= STORY.length || G.state !== 'play') return false; const s = STORY[G.story].s, q = ppos(); return dist(q.x, q.y, s.x + 14, s.y - 12) < (player.mode === 'car' ? 50 : 34); }
-function talkToPartner() { if (!nearPartner()) return; const def = STORY[G.story]; if (player.mode === 'car') exitCar(); startCut(def.intro, def.s.x + 14, def.s.y - 12, () => { if (def.night) { G.hour = 22.3; toast('Later that night...'); } startMission(def); refreshChatter(); }); }
+function partnerSpot() { const c = compPos(); if (c) return c; if (COMP.on || COMP.arrive > 0) return null; const s = STORY[G.story].s; return { x: s.x + 14, y: s.y - 12 }; }
+function nearPartner() { if (G.mission || G.story >= STORY.length || G.state !== 'play') return false; const p = partnerSpot(), q = ppos(); return !!p && (!COMP.on || !player.moving) && dist(q.x, q.y, p.x, p.y) < (player.mode === 'car' ? 50 : 34); }
+function talkToPartner() { if (!nearPartner()) return; const def = STORY[G.story], ps = partnerSpot(); if (player.mode === 'car') exitCar(); startCut(def.intro, ps.x, ps.y, () => { if (def.night) { G.hour = 22.3; toast('Later that night...'); } startMission(def); refreshChatter(); }); }
 function startsCheck() {
   if (G.mission) return; const q = ppos(), sp = Math.hypot(q.vx || 0, q.vy || 0);
   if (declined && dist(q.x, q.y, declined.x, declined.y) > 90) declined = null;
@@ -239,17 +241,17 @@ function nextStep() { G.mission.si++; sfx('chime'); if (G.mission.si >= G.missio
 function passMission() {
   const d = G.mission.def; G.cash += d.r; big('MISSION PASSED', `+$${d.r.toLocaleString()}`, '#ffd23f'); sfx('pass'); logEvent(`${me().name} completed ${d.t}`);
   const last = G.mission.def.st[G.mission.def.st.length - 1]; G.mission = null;
-  if (!d.side) { G.story++; if (d.outro && d.outroMeet) { if (player.mode === 'car') { player.car.vx *= .2; player.car.vy *= .2; } setTimeout(() => { if (G.state === 'play') { if (player.mode === 'car') exitCar(); startCut(d.outro, last.x, last.y, null); } }, 1600); }
+  if (!d.side) { G.story++; COMP.pend = G.T + 2.4; loveEvent('mission'); if (d.outro && d.outroMeet) { if (player.mode === 'car') { player.car.vx *= .2; player.car.vy *= .2; } setTimeout(() => { if (G.state === 'play') { if (player.mode === 'car') exitCar(); startCut(d.outro, last.x, last.y, null); } }, 1600); }
     else if (d.phone) phoneCall(d.phone, 2.5); if (G.story === STORY.length) setTimeout(() => toast(`${pal().name}: Green $ markers keep paying. The city is ours.`, 5), 9000); }
   save(); refreshChatter();
 }
-function failMission(why, quiet) { G.mission = null; if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
+function failMission(why, quiet) { if (G.mission && !G.mission.def.side) COMP.pend = G.T + .5; G.mission = null; if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
 function phoneCall(lines, delay) { let t = delay || 0; for (const [w, txt] of lines) { const who = w === 'P' ? pal().name : w === 'M' ? me().name : w; setTimeout(() => { sfx('text'); subtitle(who, fillT(txt), Math.max(3, txt.length * .065)); }, t * 1000); t += Math.max(3.2, txt.length * .065); } }
 export function targets() {
   const a = []; const M = G.mission;
   if (M) { const st = M.def.st[M.si]; if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
     if (st.k === 'jump') for (const r of ramps) a.push({ x: r.x, y: r.y, col: '#ff9f1c', lab: '^', r: 30 }); }
-  else { if (G.story < STORY.length) { const s = STORY[G.story].s; a.push({ x: s.x, y: s.y, col: '#ffd23f', lab: pal().name[0], r: 22 }); } for (const j of JOBS) a.push({ x: j.x, y: j.y, col: '#5be37d', lab: '$', r: 22 }); a.push({ x: SHOP.x, y: SHOP.y, col: '#ff5f57', lab: 'A', r: 14, shop: 1 }); }
+  else { if (G.story < STORY.length && !COMP.on && !(COMP.arrive > 0)) { const s = STORY[G.story].s; a.push({ x: s.x, y: s.y, col: '#ffd23f', lab: pal().name[0], r: 22 }); } for (const j of JOBS) a.push({ x: j.x, y: j.y, col: '#5be37d', lab: '$', r: 22 }); a.push({ x: SHOP.x, y: SHOP.y, col: '#ff5f57', lab: 'A', r: 14, shop: 1 }); }
   return a;
 }
 function mainTarget() { const t = targets().filter(x => !x.shop); if (!t.length) return null; if (G.mission) return t[0]; const q = ppos(); return t.slice().sort((a, b) => (a.col === '#ffd23f' ? -1e5 : 0) + dist(a.x, a.y, q.x, q.y) - ((b.col === '#ffd23f' ? -1e5 : 0) + dist(b.x, b.y, q.x, q.y)))[0]; }
@@ -296,10 +298,15 @@ export function syncHeroes() {
     let mode = player.downT > 0 ? 'down' : G.state === 'cut' ? (G.cut && G.cut.who === 'M' ? 'talk' : 'idle') : player.moving ? (player.run ? 'run' : 'walk') : 'idle';
     if (mode === 'idle' && G.state === 'play' && idleT > 3 && G.night > .5 && dist(player.x, player.y, clubSpot.x, clubSpot.y) < 260) mode = 'dance';
     G.dancing = mode === 'dance'; if (G.dancing && G.T - (syncHeroes.dT || -9) > 2.5) { syncHeroes.dT = G.T; witness(player.x, player.y, 'dance'); }
-    if (real) poseAvatar(G.ci, player.x, player.y, player.a, mode, Math.hypot(player.vx || 0, player.vy || 0), mode === 'down' ? null : heroAct());
+    let act = mode === 'down' ? null : heroAct(); if (act === null || act.w < .1) { if (mode !== 'down' && handHold()) act = { pose: 'holdR', ph: 0, w: 1 }; else if (mode !== 'down' && COMP.hi > 0) act = { pose: 'high5', ph: 0, w: 1 }; }
+    if (real) poseAvatar(G.ci, player.x, player.y, player.a, mode, Math.hypot(player.vx || 0, player.vy || 0), act);
     else { mine.visible = true; poseHero(mine, player.x, player.y, player.a, mode === 'dance' ? 'idle' : mode, player.ph); }
   }
-  let pp = null; if (G.state === 'cut' && G.cut) pp = { x: G.cut.px, y: G.cut.py }; else if (!G.mission && G.story < STORY.length) { const s = STORY[G.story].s; pp = { x: s.x + 14, y: s.y - 12 }; } else if (G.mission) { const st = G.mission.def.st[G.mission.si]; if (st.meet) pp = { x: st.x, y: st.y }; }
+  const cp = G.state !== 'cut' ? compPos() : null;
+  if (cp) { const act = COMP.aim ? { pose: 'aimP', ph: 0, w: 1, wpn: 'pistol', gun: 1 } : COMP.swing > 0 ? { pose: 'punch', ph: 1 - COMP.swing / .35, w: 1, wpn: 'fist' } : handHold() ? { pose: 'holdL', ph: 0, w: 1 } : COMP.hi > 0 ? { pose: 'high5', ph: 0, w: 1 } : null;
+    G.lastPP = { x: cp.x, y: cp.y }; if (real) poseAvatar(1 - G.ci, cp.x, cp.y, cp.a, cp.mode, cp.spd, act); else { other.visible = true; poseHero(other, cp.x, cp.y, cp.a, cp.mode === 'dance' ? 'idle' : cp.mode, G.T * 3); } return; }
+  let pp = null; if (G.state === 'cut' && G.cut) pp = { x: G.cut.px, y: G.cut.py }; else if (COMP.on && !COMP.hide) pp = null; else if (!G.mission && G.story < STORY.length && !(COMP.arrive > 0)) { const s = STORY[G.story].s; pp = { x: s.x + 14, y: s.y - 12 }; } else if (G.mission) { const st = G.mission.def.st[G.mission.si]; if (st.meet) pp = { x: st.x, y: st.y }; }
+  if (pp) G.lastPP = pp;
   if (pp && dist(pp.x, pp.y, camera.position.x, camera.position.z) < 1400) { const q = ppos(), near = dist(q.x, q.y, pp.x, pp.y) < 120, ang = Math.atan2(q.y - pp.y, q.x - pp.x);
     const mode = G.state === 'cut' ? (G.cut.who === 'P' ? 'talk' : 'idle') : near ? 'talk' : 'idle';
     if (real) poseAvatar(1 - G.ci, pp.x, pp.y, ang, mode, 0); else { other.visible = true; poseHero(other, pp.x, pp.y, ang, mode, G.T * .7); } }
@@ -358,7 +365,7 @@ $('#pQuality').addEventListener('click', () => { G.quality = QL[(QL.indexOf(G.qu
 $('#pChatter').addEventListener('click', () => { G.chatterOn = !G.chatterOn; if (G.chatterOn) { chatterOff = false; refreshChatter(true); } save(); refreshPause(); });
 $('#pSubs').addEventListener('click', () => { G.subsOn = !G.subsOn; refreshPause(); });
 $('#pSound').addEventListener('click', () => { setMuted(!G.muted); refreshPause(); });
-$('#pSwitch').addEventListener('click', () => { G.ci = 1 - G.ci; G.mask = false; save(); resume(); toast(`Now playing as ${me().full}`); });
+$('#pSwitch').addEventListener('click', () => { if (swapHeroes()) { resume(); return; } G.ci = 1 - G.ci; G.mask = false; save(); resume(); toast(`Now playing as ${me().full}`); });
 $('#pReset').addEventListener('click', e => { const b = e.currentTarget; if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = 'Tap again to erase progress'; setTimeout(() => { b.dataset.arm = ''; b.textContent = 'Start over'; }, 3000); return; } b.dataset.arm = ''; G.cash = 150; G.story = 0; G.shellsGot.clear(); G.mission = null; save(); resume(); if (player.car) player.car.driver = null; respawn(SPAWN.x, SPAWN.y, Math.PI); toast('Fresh start in Port Solana'); });
 $('#dlgYes').addEventListener('click', e => { e.currentTarget.blur(); closeDialog(true); }); $('#dlgNo').addEventListener('click', e => { e.currentTarget.blur(); closeDialog(false); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') pauseGame(); });
@@ -396,14 +403,14 @@ export function hud(dt) {
   const np = nearPartner(); E.talk.classList.toggle('hide', !np || G.state !== 'play'); if (np) E.talk.textContent = `Talk to ${pal().name}`;
   const ctx = inCar ? null : actionLabel(), lab = inCar ? 'GET OUT' : ctx && !nearestEnterable() ? ctx : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && (!!nearestEnterable() || !!ctx));
   let txt = '', tm = ''; const M = G.mission; if (M) { const st = M.def.st[M.si]; txt = st.l + (st.car && player.mode !== 'car' ? '. Get a car first' : ''); if (M.timer != null) { const s = Math.max(0, Math.ceil(M.timer)); tm = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }
-  else if (G.story < STORY.length) txt = `${pal().name} is waiting at the yellow marker`; else txt = 'Green $ markers have side jobs';
+  else if (G.story < STORY.length) txt = COMP.on ? `Talk to ${pal().name} (T) to start the next job` : `${pal().name} is waiting at the yellow marker`; else txt = 'Green $ markers have side jobs';
   if (G.state === 'dead' || G.state === 'cut') txt = ''; E.obj.classList.toggle('hide', !txt); setT('objt', txt); setT('timer', tm);
   const tg = mainTarget(); if (tg && G.state === 'play') { const q = ppos(), d = dist(q.x, q.y, tg.x, tg.y), rel = angDiff(Math.atan2(tg.y - q.y, tg.x - q.x), camS.yaw); E.gpsA.style.transform = `rotate(${rel}rad)`; setT('gpsD', Math.round(d * .12) + ' m'); E.gpsA.style.visibility = 'visible'; } else { setT('gpsD', ''); E.gpsA.style.visibility = 'hidden'; }
 }
 
 /* ---------- start and main update ---------- */
 export function startGame(ci) {
-  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = s.story || 0; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.own) G.own = s.own; if (s.items) G.items = s.items; } else G.cash = 150;
+  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = s.story || 0; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; } else G.cash = 150;
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');
   for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
@@ -414,7 +421,7 @@ export function startGame(ci) {
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
   const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
-  if (G.state === 'play') { policeTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); }
+  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;
 }

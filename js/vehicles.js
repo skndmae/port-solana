@@ -6,6 +6,7 @@ import { scene, camera, part, blob, beam, glow, instanced, tint, mergeGeometries
 import { makePed, fleeFrom, say, knock, witness, spawnArguer } from './people.js';
 import { sfx } from './audio.js';
 import { raiseWanted, bumpWanted, toast, big, wrecked, pedHit } from './game.js';
+import { loveEvent } from './love.js';
 
 export const CT = {
   compact: { l: 34, w: 18, bh: 9, cab: [-.82, .3], top: 16.5, max: 290, acc: 250, grip: 9, hp: 90, mass: 1, names: ['Pebble', 'Breeze', 'Kiwi'] },
@@ -138,7 +139,7 @@ export function checkRamps(c) {
   if (!on && !c.air) c.h = 0; c.onRamp = on;
 }
 function land(c) {
-  if (c === player.car) { G.shake = Math.max(G.shake || 0, 4); const air = c.airT; if (air > .55) { const bonus = Math.round((40 + air * 120) / 10) * 10; G.cash += bonus; big('STUNT!', `+$${bonus}  ·  ${air.toFixed(1)} s of air`, '#ffd23f', 1.8); sfx('cash'); G.jumpFlag = true; } sfx('crash', .6); }
+  if (c === player.car) { G.shake = Math.max(G.shake || 0, 4); const air = c.airT; if (air > .55) { const bonus = Math.round((40 + air * 120) / 10) * 10; G.cash += bonus; big('STUNT!', `+$${bonus}  ·  ${air.toFixed(1)} s of air`, '#ffd23f', 1.8); sfx('cash'); G.jumpFlag = true; loveEvent('jump'); } sfx('crash', .6); }
   c.airT = 0;
 }
 export function explode(c) {

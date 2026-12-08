@@ -34,7 +34,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #stars i{font-style:normal}#stars i.on{color:var(--gold)}#stars i.hol{color:rgba(0,0,0,.25);-webkit-text-stroke:1.6px var(--gold);text-shadow:none}#stars i.red{color:rgba(0,0,0,.2);-webkit-text-stroke:1.6px #ff5a5a;text-shadow:none}
 #stars.flash i.on{animation:fl .5s steps(2) infinite}@keyframes fl{50%{opacity:.25}}
 #evid{display:flex;gap:5px;margin-top:4px;min-height:0}#evid svg{width:17px;height:17px;fill:rgba(255,255,255,.35);filter:drop-shadow(0 1px 1px #000)}#evid svg.on{fill:#ff6b5b}#evid svg.new{animation:pop .4s ease-in-out 5 alternate}@keyframes pop{to{transform:scale(1.35)}}
-#items{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;font:800 10.5px Outfit,sans-serif;letter-spacing:.4px}#items span{background:rgba(0,0,0,.45);border-radius:6px;padding:2px 6px}#items span.on{background:#ff6b5b}
+#items{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;font:800 10.5px Outfit,sans-serif;letter-spacing:.4px}#items span{background:rgba(0,0,0,.45);border-radius:6px;padding:2px 6px}#items span.on{background:#ff6b5b}#items .hrt{color:#ff8fb3}#items .hrt.on{background:rgba(255,95,140,.55);color:#fff}#items .hrt.new{animation:pop .35s ease-in-out 6 alternate}
 .vb.st i{background:#ffd23f}
 #prog{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 330px);width:min(300px,80vw);text-align:center;font:800 13px Outfit,sans-serif;text-shadow:0 1px 2px #000}#prog .vb{height:9px;margin-top:5px}#prog .vb i{background:#c3f7cc;width:0;transition:none}
 @media (min-width:760px){#prog{bottom:calc(env(safe-area-inset-bottom) + 170px)}}
@@ -73,7 +73,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <div id="vit" aria-label="Health and armour"><div class="vb"><i id="hpI"></i></div><div class="vb ar"><i id="arI"></i></div><div class="vb st hide"><i id="stI"></i></div></div><div id="items"></div>
   <div id="wpn"><span id="wpnN">Fists</span><span id="wpnA"></span></div>
   <div id="carhud" class="hide"><span id="cname"></span><div><b id="spd">0</b> km/h</div><div id="hp"><i></i></div></div></div>
- <div id="street"></div><div id="tr"><canvas id="mini" aria-label="Minimap. Tap for the full map"></canvas><div class="hcol"><button class="hbtn" id="bPause" aria-label="Pause">II</button><button class="hbtn" id="bRadio" aria-label="Change radio station">FM</button><button class="hbtn" id="bCam" aria-label="Reset camera">CAM</button></div></div>
+ <div id="street"></div><div id="tr"><canvas id="mini" aria-label="Minimap. Tap for the full map"></canvas><div class="hcol"><button class="hbtn" id="bPause" aria-label="Pause">II</button><button class="hbtn" id="bRadio" aria-label="Change radio station">FM</button><button class="hbtn" id="bCam" aria-label="Reset camera">CAM</button><button class="hbtn" id="bLove" aria-label="Love profile" style="color:#ff8fb3;font-size:18px">♥</button></div></div>
  <div id="obj" class="hide"><div id="objt"></div><div id="timer"></div><div id="gps"><i id="gpsA"></i><span id="gpsD"></span></div></div>
  <div id="big"></div>
  <div id="toast"></div>
@@ -161,6 +161,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <div class="logo">PAUSED</div>
  <button class="go" id="pResume">Resume</button>
  <button class="go alt" id="pSwitch">Switch to Dex</button>
+ <button class="go alt" id="pLove">Love profile ♥</button>
  <button class="go alt" id="pRadio">Radio</button>
  <button class="go alt" id="pQuality">Graphics</button>
  <button class="go alt" id="pChatter">Claude writes NPC lines</button>
@@ -185,12 +186,32 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <button class="go" id="storeLeave">Leave</button>
 </div></div>
 
+<style>
+#txt{position:fixed;left:50%;top:34%;transform:translateX(-50%);width:min(340px,88vw);background:rgba(15,24,32,.94);border:2px solid #2a3a44;border-radius:20px;padding:12px;z-index:4;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#txt .who img{width:42px;height:50px}#txt .msg{margin:10px 0;font-size:14.5px}#txt .row{grid-template-columns:1.4fr 1fr}#txt .go{min-height:40px;font-size:14px}
+.hbar{height:12px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}.hbar i{display:block;height:100%;background:linear-gradient(90deg,#ff7eb6,#ff4d7a)}
+.lvlog{display:grid;gap:4px;font-size:13px;max-height:150px;overflow:auto;opacity:.92}.lvlog b.up{color:#7ee08a}.lvlog b.dn{color:#ff7a6b}
+</style>
+<div id="txt" class="hide"><div class="who"><img id="txtImg" src="assets/portrait_dex.webp" alt=""><div><div class="from" id="txtFrom">Dex</div><div class="keys" style="margin:0">New message · Y or N to reply</div></div></div><p class="msg" id="txtMsg"></p><div class="row"><button class="go" id="txtW">On my way</button><button class="go alt" id="txtC">Later</button></div></div>
+
+<div id="rom" class="ov hide"><div class="phone"><div class="who"><img id="romImg" src="assets/portrait_dex.webp" alt=""><div><div class="from" id="romName">Dex</div><div class="mt">A MOMENT</div></div></div><p class="msg" id="romText"></p><div style="display:grid;gap:9px"><button class="go" id="romYes">Lean in for a kiss ♥</button><button class="go alt" id="romFr">Best friends, always</button><button class="go alt" id="romNo">Not now</button></div></div></div>
+
+<div id="lovep" class="ov hide"><div class="panel">
+ <div class="logo" style="font-size:38px">LOVE PROFILE</div>
+ <div class="who"><img id="lvImg" src="assets/portrait_dex.webp" alt=""><div><div class="from" id="lvName">Dex</div><div class="keys" style="margin:2px 0 0;text-align:left" id="lvTier"></div></div><div style="margin-left:auto;font:800 20px Outfit,sans-serif;color:#ff8fb3" id="lvNum"></div></div>
+ <div class="hbar"><i id="lvBar"></i></div>
+ <div id="lvLog" class="lvlog"></div>
+ <button class="go" id="lvCall">Call Dex over</button>
+ <button class="go alt hide" id="lvUs">Talk about us again</button>
+ <button class="go alt" id="lvClose">Close</button>
+</div></div>
+
 <div id="bigmap" class="ov hide"><div><canvas id="mapc"></canvas>
  <div class="legend"><span><i style="background:#ffd23f"></i>Story</span><span><i style="background:#5be37d"></i>Side job</span><span><i style="background:#ff7eb6"></i>Paint shop</span><span><i style="background:#ff9f1c"></i>Stunt ramp</span><span><i style="background:#fff"></i>Safehouse</span><span><i style="background:#ff5f57"></i>Tidewater Arms</span><span><i style="background:#c99bff"></i>Clothes</span><span><i style="background:#7fe0d0"></i>Salon</span><span><i style="background:rgba(255,80,80,.6)"></i>Police search</span></div>
  <div class="keys">Tap anywhere to close  ·  Map data © OpenStreetMap contributors, ODbL</div></div></div>
 
 <script>
-{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map. Extra buttons appear when you need them: HANDS UP to surrender, EAT to heal, MASK and CHANGE to shake a description.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around. Hold H on foot to surrender, G to eat or use first aid, V mask on or off, O change into a spare outfit, E to shop, buy food or take a wallet.';
+{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map. Extra buttons appear when you need them: HANDS UP to surrender, EAT to heal, MASK and CHANGE to shake a description. The heart button opens the love profile.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around. Hold H on foot to surrender, G to eat or use first aid, V mask on or off, O change into a spare outfit, E to shop, buy food or take a wallet. L love profile, T talk to your partner, X switch hero while together, Y or N to answer texts.';
 window.addEventListener('error',e=>{const el=document.getElementById('loaderr');if(el&&!el.textContent)el.textContent='Something failed to load. Reopen the page to try again.';});}
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>

@@ -13,6 +13,7 @@ import { raiseWanted, clearWanted, toast, big, busted, me, keys } from './game.j
 import { sfx } from './audio.js';
 import { hitPlayer, tracer, A as CA } from './combat.js';
 import { outfitName, OUTFITS } from './avatars.js';
+import { together, loveEvent, heartChip, C as COMP } from './love.js';
 
 const $ = s => document.querySelector(s);
 const HK = 11.152;                                   // vertical units per metre
@@ -36,11 +37,12 @@ export function logEvidence(src, cam, snap) {
     if (s.mask) { if (!P.masked) { P.masked = true; add.push('mask'); } } else if (!P.face) { P.face = true; add.push('face'); }
   } else if (P.car !== s.car) { P.car = s.car; add.push('car'); }
   if (cam && !P.cams.has(cam)) { P.cams.add(cam); add.push('cam'); }
+  if (together() && !P.duo) { P.duo = true; add.push('duo'); }
   for (const k of add) NEW[k] = 2.4;
   return add;
 }
 export function clearEvidence(msg) { const had = hasEvidence(); G.prof = fresh(); if (had && msg) toast(msg); }
-const hasEvidence = () => { const P = G.prof; return P.cams.size > 0 || P.outfit !== null || P.face || P.masked || !!P.car; };
+const hasEvidence = () => { const P = G.prof; return P.cams.size > 0 || P.outfit !== null || P.face || P.masked || !!P.car || !!P.duo; };
 // how close an officer has to be to recognise you from each clue (0 = that clue does not fit you right now)
 function recogRange() {
   const P = G.prof, mine = P.who === G.ci, foot = player.mode === 'foot', cam = P.cams.size ? 1.25 : 1; let r = 0;
@@ -48,6 +50,7 @@ function recogRange() {
   if (mine && P.outfit !== null && P.outfit === look().o) r = Math.max(r, (foot ? 170 : 60) * cam);
   if (mine && P.face && !G.mask) r = Math.max(r, (foot ? 90 : 45) * cam);
   if (mine && P.masked && G.mask) r = Math.max(r, foot ? 230 : 70);
+  if (P.duo && together()) r = Math.max(r * 1.35, foot ? 110 : 50);   // two people who fit the description, together
   return r;
 }
 export function describe() {
@@ -55,6 +58,7 @@ export function describe() {
   if (P.who === G.ci && P.outfit !== null) bits.push(`${outfitName(G.ci, P.outfit)} clothes`);
   if (P.who === G.ci && P.masked) bits.push('a mask');
   if (P.car && !P.car.gone) bits.push(`driving a ${colourName(P.car.col)} ${P.car.name}`);
+  if (P.duo) bits.push('two of them'); 
   return bits.join(', ');
 }
 function colourName(hex) { const c = new THREE.Color(hex), h = {}; c.getHSL(h); if (h.s < .18) return h.l > .7 ? 'white' : h.l < .25 ? 'black' : 'grey'; const d = h.h * 360; return d < 15 || d >= 340 ? 'red' : d < 45 ? 'orange' : d < 70 ? 'yellow' : d < 160 ? 'green' : d < 200 ? 'teal' : d < 255 ? 'blue' : d < 290 ? 'purple' : 'pink'; }
@@ -95,6 +99,7 @@ export function policeTick(dt) {
     if (z) { patrolT -= dt; if (patrolT <= 0) { patrolT = 6; let n = 0; for (const c of G.cars) if (c.type === 'police' && !c.dead && !c.gone && dist(c.x, c.y, q.x, q.y) < 1400) n++; if (n < (z.lvl >= 3 ? 2 : 1)) spawnCop(q); } }
     return;
   }
+  if (G.wanted >= 2) G.chaseT = G.T;
   if (tracked && trackNote <= 0) { trackNote = 1; toast('Police cars have trackers. They can see exactly where you are.', 4); }
   // patrol cars nearby join in
   for (const c of G.cars) if (c.type === 'police' && c.driver === 'npc' && !c.dead && dist(c.x, c.y, q.x, q.y) < 800) { c.driver = 'cop'; c.siren = true; c.ai = { kind: 'cop', e: null, dir: 1, k: 0, d: 0, nx: null, stuck: 0, rev: 0, out: false }; }
@@ -105,7 +110,7 @@ export function policeTick(dt) {
   } else { G.evade += dt; if (G.evade > (G.rep ? 18 + G.wanted * 5 : 5 + G.wanted * 2.6)) escaped(); }
   copSpawnT -= dt; if (copSpawnT <= 0) { copSpawnT = 1.2; const want = [0, 2, 3, 5, 6, 8, 9][G.wanted]; let have = 0; for (const c of G.cars) if (c.driver === 'cop' && !c.swat && !(c.ai && c.ai.block)) have++; if (have < want) spawnCop(G.rep ? lastSeen : q); }
 }
-function escaped() { const lvl = G.wanted; addZone(lastSeen.x, lastSeen.y, lvl); clearWanted(hasEvidence() ? 'You lost them. They are still searching the area.' : 'You lost them'); }
+function escaped() { const lvl = G.wanted; loveEvent('escape', lvl); addZone(lastSeen.x, lastSeen.y, lvl); clearWanted(hasEvidence() ? 'You lost them. They are still searching the area.' : 'You lost them'); }
 
 /* ---------- reports from witnesses and alarms ---------- */
 export function reported(o) {
@@ -126,7 +131,7 @@ export const zoneAt = (x, y) => G.hot.find(z => dist(z.x, z.y, x, y) < z.r);
 function zonesTick(dt) {
   for (let i = G.hot.length - 1; i >= 0; i--) { G.hot[i].t -= dt; if (G.hot[i].t <= 0) G.hot.splice(i, 1); }
   if (!G.hot.length && G.wanted === 0 && hasEvidence() && !G.prof.cams.size) clearEvidence('The heat died down. Police dropped your description.');
-  if (!G.hot.length && G.wanted === 0 && G.prof.cams.size) { G.prof.outfit = null; G.prof.face = false; G.prof.masked = false; G.prof.car = null; }
+  if (!G.hot.length && G.wanted === 0 && G.prof.cams.size) { G.prof.outfit = null; G.prof.face = false; G.prof.masked = false; G.prof.car = null; G.prof.duo = false; }
 }
 
 /* ---------- CCTV ---------- */
@@ -203,7 +208,7 @@ function renderStore() {
   }
 }
 function setOutfit(o, shop) {
-  look().o = o; sfx('zip'); for (let k = 0; k < 14; k++) part(player.x + rnd(-6, 6), player.y + rnd(-6, 6), groundH(player.x, player.y) + rnd(4, 22), rnd(-15, 15), rnd(-15, 15), rnd(0, 15), rnd(.3, .7), [1, 1, 1], 0);
+  look().o = o; if (shop) loveEvent('shop'); sfx('zip'); for (let k = 0; k < 14; k++) part(player.x + rnd(-6, 6), player.y + rnd(-6, 6), groundH(player.x, player.y) + rnd(4, 22), rnd(-15, 15), rnd(-15, 15), rnd(0, 15), rnd(.3, .7), [1, 1, 1], 0);
   if (G.prof.who === G.ci && G.prof.outfit !== null && G.prof.outfit !== o) { G.prof.outfit = null; toast(shop ? 'New clothes. The outfit in your description is gone.' : 'Changed. Your outfit no longer matches the description.'); }
   else if (!shop) toast(`Changed into ${outfitName(G.ci, o)}.`);
   save();
@@ -327,7 +332,7 @@ function holdTick(dt) {
   if (p.gone || p.mode !== 'holdup' || p.hp <= 0) { end(false); return; }
   if (aiming && d < 80) { H.prog += dt; H.away = 0; if (!H.alarm && Math.random() < dt * .05) alarm(); }
   else { H.away += dt; if (!H.alarm && Math.random() < dt * .35) alarm(); if (H.away > 3 || d > 150) { say(p, 'Help! Police!', true); end(false); return; } }
-  if (H.prog >= H.need) { G.cash += H.cash; big(`+$${H.cash}`, 'Now get out of here', '#c3f7cc', 2); sfx('cash'); end(true); }
+  if (H.prog >= H.need) { G.cash += H.cash; loveEvent('holdup'); big(`+$${H.cash}`, 'Now get out of here', '#c3f7cc', 2); sfx('cash'); end(true); }
   function alarm() { H.alarm = true; sfx('alarm'); reported({ lvl: 2, alarm: true, x: p.x, y: p.y }); }
   function end(ok) { hold = null; p.robbed = G.T + 600; if (p.mode === 'holdup') { p.mode = 'cower'; p.timer = rnd(4, 6); p.after = null; } addZone(p.x, p.y, H.alarm ? 2 : 1); perims.push({ x: p.x, y: p.y, t: 200, car: null, cop: null });
     if (!H.alarm) calls.push({ t: ok ? rnd(5, 8) : .5, lvl: ok ? 2 : 1, x: p.x, y: p.y, snap: snapshot(), who: p }); }
@@ -346,7 +351,7 @@ function perimTick(dt) {
 export function robNear() { if (player.mode !== 'foot') return null; let best = null, bd = 24; for (const p of G.peds) { if (p.mode !== 'handsup' || p.gone || p.robbed > G.T) continue; const d = dist(p.x, p.y, player.x, player.y); if (d < bd) { bd = d; best = p; } } return best; }
 export function rob(p) { const amt = Math.round(rnd(12, 95)); p.robbed = G.T + 999; G.cash += amt; sfx('cash'); say(p, pick(['Take it, just take it!', "That's all I have!", 'Here! Please go!']), true); toast(`Took their wallet: +$${amt}`, 2); p.timer = .6; witness(p.x, p.y, 'mug', player); save(); }
 export function vendorNear() { if (player.mode !== 'foot') return null; for (const p of G.peds) if (p.mode === 'vendor' && !p.gone && dist(p.x, p.y, player.x, player.y) < 30) return p; return null; }
-export function buySnack(p) { if (G.items.snack >= 4) { toast('Your pockets are full of snacks.'); return; } if (G.cash < 6) { toast('A snack costs $6.'); return; } G.cash -= 6; G.items.snack++; sfx('cash'); say(p, pick(['Enjoy!', 'Extra sauce, on the house.', 'Guten Appetit!', 'Come again!']), true); toast(`Bought a snack ($6). You have ${G.items.snack}. G or EAT to use.`, 3); save(); }
+export function buySnack(p) { if (G.items.snack >= 4) { toast('Your pockets are full of snacks.'); return; } if (G.cash < 6) { toast('A snack costs $6.'); return; } G.cash -= 6; G.items.snack++; sfx('cash'); loveEvent('snack'); say(p, pick(['Enjoy!', 'Extra sauce, on the house.', 'Guten Appetit!', 'Come again!']), true); toast(`Bought a snack ($6). You have ${G.items.snack}. G or EAT to use.`, 3); save(); }
 function lootTick() {
   if (player.mode !== 'foot') return;
   for (const p of G.peds) { if (!p.loot || p.mode !== 'ko' || p.gone) continue; if (Math.abs(p.x - player.x) > 11 || Math.abs(p.y - player.y) > 11) { if (dist(p.x, p.y, player.x, player.y) < 300 && G.night > .3) glow(p.x, groundH(p.x, p.y) + 2, p.y, .9, .8, .3); continue; }
@@ -369,6 +374,7 @@ const ICON = {
   outfit: '<path d="M8 3a1.6 1.6 0 1 1 1.6 1.6c-.6 0-1 .4-1 .9v.6l6 4.2c.5.4.2 1.2-.4 1.2H1.8c-.6 0-.9-.8-.4-1.2l6-4.2"/>',
   face: '<circle cx="8" cy="5.5" r="3.4"/><path d="M1.5 15c.6-3.4 3.3-5.2 6.5-5.2s5.9 1.8 6.5 5.2z"/>',
   mask: '<circle cx="8" cy="6" r="4.2"/><rect x="3.4" y="4.6" width="9.2" height="2.3" rx="1" fill="#10171c"/><path d="M1.5 15c.6-3.4 3.3-5 6.5-5s5.9 1.6 6.5 5z"/>',
+  duo: '<circle cx="5" cy="5" r="2.6"/><circle cx="11" cy="5" r="2.6"/><path d="M.5 14c.4-2.8 2.2-4.4 4.5-4.4 1.2 0 2.2.4 3 1.1.8-.7 1.8-1.1 3-1.1 2.3 0 4.1 1.6 4.5 4.4z"/>',
   car: '<path d="M2 10l1.6-4.2c.3-.7.9-1.1 1.6-1.1h5.6c.7 0 1.3.4 1.6 1.1L14 10v3h-2v-1.2H4V13H2z"/><circle cx="4.8" cy="10" r=".9" fill="#10171c"/><circle cx="11.2" cy="10" r=".9" fill="#10171c"/>',
 };
 const hc = { s: '', e: '', i: '', x: '' };
@@ -379,11 +385,11 @@ export function crimeHud() {
   const n = G.wanted || (z && hasEvidence() ? z.lvl : 0), cls = G.wanted ? (G.rep ? 'hol' : 'on') : 'red', flash = G.wanted > 0 && !G.rep && G.evade > 0;
   const sk = n + cls + flash; if (hc.s !== sk) { hc.s = sk; let h = ''; for (let i = 0; i < 6; i++) h += `<i class="${i < n ? cls : ''}">★</i>`; $('#stars').innerHTML = h; $('#stars').classList.toggle('flash', flash); }
   // what the police know about you
-  const ev = []; if (P.cams.size) ev.push(['cam', 1]); if (mine && P.outfit !== null) ev.push(['outfit', P.outfit === look().o ? 1 : 0]); if (mine && P.face) ev.push(['face', G.mask ? 0 : 1]); if (mine && P.masked) ev.push(['mask', G.mask ? 1 : 0]); if (P.car && !P.car.gone) ev.push(['car', player.car === P.car ? 1 : 0]);
+  const ev = []; if (P.cams.size) ev.push(['cam', 1]); if (mine && P.outfit !== null) ev.push(['outfit', P.outfit === look().o ? 1 : 0]); if (mine && P.face) ev.push(['face', G.mask ? 0 : 1]); if (mine && P.masked) ev.push(['mask', G.mask ? 1 : 0]); if (P.car && !P.car.gone) ev.push(['car', player.car === P.car ? 1 : 0]); if (P.duo) ev.push(['duo', together() ? 1 : 0]);
   const ek = ev.map(e => e[0] + e[1] + (NEW[e[0]] > 0 ? 'n' : '')).join(); if (hc.e !== ek) { hc.e = ek; $('#evid').innerHTML = ev.map(([k, on]) => `<svg viewBox="0 0 16 16" class="${on ? 'on' : ''}${NEW[k] > 0 ? ' new' : ''}" aria-label="${k}">${ICON[k]}</svg>`).join(''); }
   // stamina and pockets
   const st = $('#stI'); if (st) { st.style.width = Math.round(G.stam) + '%'; st.parentNode.classList.toggle('hide', G.stam > 99 || player.mode !== 'foot'); }
-  const it = `${G.items.snack ? `<span>FOOD ${G.items.snack}</span>` : ''}${G.items.kit ? `<span>AID ${G.items.kit}</span>` : ''}${G.items.spare ? `<span>OUTFIT ${G.items.spare}</span>` : ''}${G.own.mask ? `<span class="${G.mask ? 'on' : ''}">MASK</span>` : ''}`;
+  const it = `${heartChip()}${G.items.snack ? `<span>FOOD ${G.items.snack}</span>` : ''}${G.items.kit ? `<span>AID ${G.items.kit}</span>` : ''}${G.items.spare ? `<span>OUTFIT ${G.items.spare}</span>` : ''}${G.own.mask ? `<span class="${G.mask ? 'on' : ''}">MASK</span>` : ''}`;
   if (hc.i !== it) { hc.i = it; $('#items').innerHTML = it; }
   // holdup progress
   const H = holdState(), pr = $('#prog'); pr.classList.toggle('hide', !H); if (H) { $('#progI').style.width = Math.round(H.f * 100) + '%'; $('#progL').textContent = H.alarm ? 'Alarm! Grab what you can' : 'Emptying the till. Keep your aim on them'; }

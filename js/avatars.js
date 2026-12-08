@@ -24,6 +24,9 @@ const KEYS = {
   stab: [[0, HOLD], [.25, { RightArm: PV(-.45, -.55, -.35), RightForeArm: PV(-.1, -.1, .99) }], [.45, { RightArm: PV(-.08, -.1, .99), RightForeArm: PV(0, 0, 1) }], [1, HOLD]],
   aimP: [[0, { RightArm: PV(-.1, .06, 1), RightForeArm: PV(-.02, .06, 1), RightHand: PV(0, .08, 1), LeftArm: PV(.32, -.05, .95), LeftForeArm: PV(-.62, .05, .78) }]],
   handsup: [[0, { RightArm: PV(-.5, .85, .12), RightForeArm: PV(-.08, 1, .06), LeftArm: PV(.5, .85, .12), LeftForeArm: PV(.08, 1, .06) }]],
+  holdR: [[0, { RightArm: PV(-.28, -.93, .2), RightForeArm: PV(-.3, -.86, .42) }]],
+  holdL: [[0, { LeftArm: PV(.28, -.93, .2), LeftForeArm: PV(.3, -.86, .42) }]],
+  high5: [[0, { RightArm: PV(-.35, .9, .25), RightForeArm: PV(-.05, 1, .1) }]],
   aimS: [[0, { RightArm: PV(-.32, -.38, .86), RightForeArm: PV(.3, .18, .94), RightHand: PV(.1, .1, 1), LeftArm: PV(.3, -.3, .9), LeftForeArm: PV(-.12, .12, .99) }]],
 };
 const ORDER = ['RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm'];

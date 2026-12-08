@@ -18,6 +18,13 @@ Play it here: https://skndmae.github.io/port-solana/
 - Up to six stars: roadblocks from four, SWAT vans and a helicopter from five. Police cars have trackers. You can surrender up to four stars and keep your gear.
 - Locals fight back. Some carry guns, take cover and shoot. Kiosks and food carts can be held up, but clerks hit silent alarms.
 
+## Love profile
+
+- Whoever you are not playing (Nova or Dex) can hang out with you. They walk beside you, ride along, shoot from the passenger seat in a chase and back you up in fights. Call them over from the love profile (L, or the heart button).
+- The heart meter grows with time together: street food, sunsets at the U, dancing at the Coral Club, jobs, getting away from the police together. It drops when you ignore their texts (Y or N to answer) or drive off without them.
+- Romance is optional. In a quiet moment you choose: a kiss, best friends, or not now. Romance adds holding hands and warmer texts. It never changes how hard the game is.
+- While together, X switches who you play. Talk to them (T) to start the next story job. Police remember if the two of you were seen together.
+
 ## Credits
 
 - Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). The city data in `js/citydata.js` is derived from OpenStreetMap and is shared under the same licence: https://www.openstreetmap.org/copyright
