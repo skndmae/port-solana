@@ -1,6 +1,6 @@
 // Port Solana: boot and main loop.
 import { G, ppos, clamp, lerp, rnd, M as MET } from './core.js';
-import { initGfx, applyQuality, resizeGfx, renderFrame, updateEnv, beginFx, endFx, GQ, setLetterbox } from './gfx.js';
+import { initGfx, applyQuality, resizeGfx, renderFrame, updateEnv, beginFx, endFx, GQ, setLetterbox, streamCity, streamStats } from './gfx.js';
 import { updateCars, syncCars, carSpawnTick, fillSpots, spawnTraffic } from './vehicles.js';
 import { updatePeds, syncPeds, carPed, pedSpawnTick, witness, streetDebug } from './people.js';
 import { updateGame, updateCamera, hud, drawMini, resizeMini, syncHeroes, targets, startGame, setOnQuality, hornOn, isTouch, debug } from './game.js';
@@ -21,8 +21,9 @@ addEventListener('resize', () => { resizeGfx(); resizeMini(); }); resizeMini();
 loadAvatars(); initCrowd();
 const focus = () => G.state === 'title' ? MET(140, 20) : ppos();
 fillSpots(true, focus());
-function populate() { const f = focus(); fillSpots(true, f); for (let i = 0; i < 14; i++) spawnTraffic(f, true); pedSpawnTick(f, true); }
+function populate() { const f = focus(); streamCity(f.x, f.y, true); fillSpots(true, f); for (let i = 0; i < 14; i++) spawnTraffic(f, true); pedSpawnTick(f, true); }
 populate();
+streamCity(focus().x, focus().y, true);
 if (saved && (saved.story || saved.cash)) $('#cont').textContent = `Saved game: $${(saved.cash || 0).toLocaleString()} and ${saved.story || 0} of 8 story missions done. Pick anyone to continue.`;
 document.querySelectorAll('#start .go').forEach(b => b.addEventListener('click', e => { e.currentTarget.blur(); initAudio(); startGame(+e.currentTarget.dataset.c); }));
 
@@ -52,4 +53,4 @@ requestAnimationFrame(frame);
 // sim(seconds): steps the game logic without drawing (used by automated tests on slow machines)
 const sim = sec => { let st = 0; for (let t = 0; t < sec; t += 1 / 30) { updateGame(1 / 30, 1 / 30); updateCars(1 / 30); carPed(); updatePeds(1 / 30); st -= 1 / 30; if (st <= 0) { st = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); } } };
 const tp = (x, y, yaw) => { if (player.car) { player.car.x = x; player.car.y = y; } player.x = x; player.y = y; if (yaw !== undefined) { camS.yaw = yaw; player.a = yaw; } camS.x = x - Math.cos(camS.yaw) * 50; camS.z = y - Math.sin(camS.yaw) * 50; camS.y = groundH(x, y) + 30; };
-window.__ps = { G, startGame, tp, M: MET, camS, debug, neon, player, crowdStats, witness, sim, ev: streetDebug, combat: combatDebug, setAttack, selectWeapon, info: () => { const r = document.querySelector('#c'); return window.__ri ? window.__ri() : null; } };
+window.__ps = { streamStats, streamCity, G, startGame, tp, M: MET, camS, debug, neon, player, crowdStats, witness, sim, ev: streetDebug, combat: combatDebug, setAttack, selectWeapon, info: () => { const r = document.querySelector('#c'); return window.__ri ? window.__ri() : null; } };

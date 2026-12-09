@@ -12,6 +12,7 @@ import { subtitle, toast, me, pal, CHARS } from './game.js';
 import { sfx } from './audio.js';
 import { tracer, hitCar } from './combat.js';
 import { sight } from './crime.js';
+import { palTick, palStop, resetBody } from './body.js';
 
 const $ = s => document.querySelector(s);
 G.love = G.love || { bond: 25, rom: null, ask: 45, log: [], once: {} };
@@ -43,7 +44,7 @@ export function join(x, y) {
   const q = ppos(); C.on = true; C.hide = false; C.inCar = false; C.car = null; C.arrive = 0;
   C.x = x ?? q.x + 12; C.y = y ?? q.y + 8; const r = pushOut(C.x, C.y, 6); if (r) { C.x += r[0]; C.y += r[1]; } C.a = player.a; C.aim = null;
 }
-export function leave(msg) { C.on = false; C.inCar = false; C.car = null; C.aim = null; if (msg) toast(msg, 3); }
+export function leave(msg) { palStop(); C.on = false; C.inCar = false; C.car = null; C.aim = null; if (msg) toast(msg, 3); }
 export function callOver() {
   if (C.on) { toast(`${pal().name} is already with you.`); return; } if (C.arrive > 0) { toast(`${pal().name} is on the way.`); return; }
   if (G.mission && !G.mission.def.side) { toast('Not during a story job.'); return; }
@@ -75,7 +76,8 @@ export const handHold = () => stroll() && !C.flip && !player.run && dist(C.x, C.
 
 function footTick(dt) {
   if (C.inCar) { const c = C.car; C.inCar = false; C.car = null; if (c && !c.gone) { const fx = Math.cos(c.a), fy = Math.sin(c.a); C.x = c.x - fy * (c.w / 2 + 10); C.y = c.y + fx * (c.w / 2 + 10); const r = pushOut(C.x, C.y, 7); if (r) { C.x += r[0]; C.y += r[1]; } C.a = c.a; } else { C.x = player.x + 10; C.y = player.y; } }
-  if (combat(dt)) return;
+  if (combat(dt)) { if (C.body || C.emo) palStop(); return; }
+  if (palTick(dt)) return;   // sitting beside you, lying next to you, or posing for a selfie
   const fx = Math.cos(player.a), fy = Math.sin(player.a), rx = -fy, ry = fx, hand = G.love.rom === 'yes' && !player.run && G.wanted === 0, side = hand ? 6.4 : 10, back = hand ? 0 : 7;
   let tx = player.x + rx * side - fx * back, ty = player.y + ry * side - fy * back; C.flip = false;
   if (buildingAt(tx, ty) || pushOut(tx, ty, 4)) { tx = player.x - rx * side - fx * back; ty = player.y - ry * side - fy * back; C.flip = true; }
@@ -87,7 +89,7 @@ function footTick(dt) {
   const r = pushOut(C.x, C.y, 5); if (r) { C.x += r[0]; C.y += r[1]; }
   const mv = Math.hypot(C.x - x0, C.y - y0) / Math.max(dt, 1e-3); C.spd += (mv - C.spd) * Math.min(1, dt * 8);
   const want = C.spd > 6 ? (d > 4 ? Math.atan2(dy, dx) : player.a) : (player.moving ? player.a : C.a); C.a += angDiff(want, C.a) * Math.min(1, dt * 8);
-  C.mode = G.dancing && dist(player.x, player.y, CLUB.x, CLUB.y) < 300 ? 'dance' : C.spd > 48 ? 'run' : C.spd > 4 ? 'walk' : 'idle';
+  C.mode = (G.dancing && dist(player.x, player.y, CLUB.x, CLUB.y) < 300) || C.emo === 'dance' ? 'dance' : C.spd > 48 ? 'run' : C.spd > 4 ? 'walk' : 'idle';
 }
 
 function carTick(dt) {
@@ -198,6 +200,7 @@ function reply(k) {
 /* ---------- switching who you play, while together ---------- */
 export function swapHeroes() {
   if (!C.on || C.hide) return false;
+  resetBody();
   if (!C.inCar) { const px = player.x, py = player.y, pa = player.a; player.x = C.x; player.y = C.y; player.a = C.a; C.x = px; C.y = py; C.a = pa; }
   G.ci = 1 - G.ci; G.mask = false; save(); toast(`Now playing as ${me().full}`, 2); return true;
 }

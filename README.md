@@ -10,6 +10,11 @@ Play it here: https://skndmae.github.io/port-solana/
 - On foot: hold H to surrender, G to eat or use first aid, V to put a mask on or off, O to change into a spare outfit.
 - Phone and tablet: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
 
+## Moves
+
+- B (or the MOVES button on a phone) opens your moves: sit, lie down, wave, cheer, clap, dance, cross your arms, shrug, a phone call and a selfie. Walking stops a move.
+- Next to a bench, E (or SIT) sits you down and E again stands you up. If your partner is with you, they take the other seat, lie down next to you, dance and cheer with you, and get in your selfies.
+
 ## The police
 
 - Police only know what someone saw or a camera recorded: your outfit, your face (or your mask), your car, and CCTV footage. The icons under the stars show what they have.

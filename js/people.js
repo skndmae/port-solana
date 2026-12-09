@@ -1,7 +1,7 @@
 // Port Solana: pedestrians with personalities, awareness, routines and graded reactions, plus the two 3D leads.
 import * as THREE from 'three';
 import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen } from './core.js';
-import { K, WE, WN, linePt, lineProj, nearestWalk, walkGreen, buildingAt } from './city.js';
+import { K, WE, WN, linePt, lineProj, nearestWalk, walkGreen, buildingAt, onEmbankment } from './city.js';
 import { scene, camera, instanced, blob, bubbles, mergeGeometries, tint } from './gfx.js';
 import { seenByCam, carCircles } from './vehicles.js';
 import { raiseWanted, pedHit, getLine, subtitle, toast, report } from './game.js';
@@ -383,7 +383,13 @@ function playerContact() {
 }
 
 /* ---------- activities ---------- */
-const benchSlots = benches.flatMap(b => [-1, 1].map(k => ({ x: b.x + Math.sin(b.a) * 3.6 * k, y: b.y - Math.cos(b.a) * 3.6 * k, a: b.a, occ: null, kind: 'sit' })));   // two seats per bench
+// two seats per bench, facing away from the backrest (which is on the +a side), a little back from the seat's middle
+const benchSlots = benches.flatMap(b => [-1, 1].map(k => ({ x: b.x + Math.sin(b.a) * 3.6 * k + Math.cos(b.a) * .6, y: b.y - Math.cos(b.a) * 3.6 * k + Math.sin(b.a) * .6, a: b.a + Math.PI, occ: null, kind: 'sit', bench: b })));
+// bench seats for the heroes: the nearest seat, whether it is free, and the other seat on the same bench
+// (benches up on the station platforms are for the crowd only: you cannot get up there)
+export function seatNear(x, y, R) { let best = null, bd = R; for (const s of benchSlots) { if (Math.abs(s.x - x) > R || Math.abs(s.y - y) > R) continue; if (s.hero === undefined) s.hero = !onEmbankment(s.x, s.y); if (!s.hero) continue; const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } } return best; }
+export const seatFree = s => !!s && (!s.occ || s.occ.gone);
+export const seatPair = s => benchSlots[benchSlots.indexOf(s) ^ 1];
 // leaning by shop fronts, waiting at bus shelters, street performers with a little crowd, a party outside the club
 const leanSlots = [], busSlots = [], buskSlots = [], audSlots = [], partySlots = [];
 awnings.forEach((sh, i) => { if (i % 2) return; const o = (i % 4 ? 1 : -1) * sh.w * .3; leanSlots.push({ x: sh.x + sh.nx * 3.4 - sh.ny * o, y: sh.y + sh.ny * 3.4 + sh.nx * o, a: Math.atan2(sh.ny, sh.nx), occ: null, kind: 'lean' }); });

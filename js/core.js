@@ -28,7 +28,8 @@ export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); r
 export const W = WX;
 export const MID = { x: (PLAY.x0 + PLAY.x1) / 2, y: (PLAY.y0 + PLAY.y1) / 2 };
 // real metres east and south of the map origin (the converter's frame) to game units
-export const M = (mx, my) => ({ x: (mx + 1147) * K, y: (my + 940) * K });
+const MX0 = CD.X0 ?? -1147, MY0 = CD.Y0 ?? -940;   // the corner of the mapped area, in metres
+export const M = (mx, my) => ({ x: (mx - MX0) * K, y: (my - MY0) * K });
 
 // a wall of building b that faces the street, as close as possible to (px, py)
 function ringSign(r) { let a = 0; const n = r.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; } return a >= 0 ? 1 : -1; }
@@ -64,6 +65,16 @@ const bldOf = (x, y) => buildingAt(x, y) || BLD.filter(b => (b.flags & 2) && b.b
 /* ---------- shared lists that other modules fill or read ---------- */
 export const ramps = [], spots = [], SPRAYS = [], signs = [], neon = [], carts = [], awnings = [], photoSpots = [], clubQueue = [];
 export const benches = BENCHES;
+// OSM rarely says which way a bench faces, so the backrest (on the +a side) goes against the nearest wall,
+// otherwise away from the nearest path or road. When OSM does say (a compass bearing, where a seated person looks), use it.
+for (const b of BENCHES) {
+  if (b.a) { b.a += Math.PI / 2; continue; }
+  let sx = 0, sy = 0;
+  for (let r = 8; r <= 48 && !sx && !sy; r += 8) for (let i = 0; i < 16; i++) { const t = i / 16 * Math.PI * 2, c = Math.cos(t), s = Math.sin(t); if (buildingAt(b.x + c * r, b.y + s * r)) { sx += c; sy += s; } }
+  if (sx || sy) { b.a = Math.atan2(sy, sx); continue; }
+  const w = nearestWalk(b.x, b.y, 900) || nearestRoad(b.x, b.y, 900); if (!w) continue;
+  const q = linePt(w.e, w.s, 0, []), d = Math.hypot(b.x - q[0], b.y - q[1]); b.a = d > .5 ? Math.atan2(b.y - q[1], b.x - q[0]) : q[2] + Math.PI / 2;
+}
 
 /* ---------- the places in the story ---------- */
 // home: a flat in a quiet street of the Kaiserstrassenviertel, east of the Wallring
@@ -78,13 +89,16 @@ export const HBF = clear(outside0(hbfF, 7 * K)); HBF.a = Math.atan2(hbfF.ny, hbf
 export const SPAWN = { x: HBF.x, y: HBF.y, a: HBF.a };
 { const k = kerbPark(HBF.x + hbfF.nx * 30 * K, HBF.y + hbfF.ny * 30 * K); spots.push({ x: k.x, y: k.y, a: k.a, type: 'sports', car: null, col: '#ff4d4f' }); }
 // police: the city station east of the Reinoldikirche
+// the entrance and the respawn point go on the street side, never in a closed courtyard
+const streetPt = (x, y) => { const w = nearestWalk(x, y, 4000, e => e.main && e.kind === 0); return w ? linePt(w.e, w.s, 0, []) : null; };
+const toStreet = p => { const q = streetPt(p.x, p.y); if (q && (Math.hypot(q[0] - p.x, q[1] - p.y) > 40 || buildingAt(p.x, p.y))) { p.x = q[0]; p.y = q[1]; } return p; };
 const polP = poi('police', 'Citywache') || poi('police'), polB = bldOf(polP.x, polP.y), polF = facade(polB, polP.x, polP.y);
-export const POLICE_SP = outside(polF, 4 * K); POLICE_SP.a = polF.a;
+export const POLICE_SP = outside(polF, 4 * K); POLICE_SP.a = polF.a; toStreet(POLICE_SP);
 signs.push({ t: 'POLIZEI', x: polF.x + polF.nx * .6, y: KERB + 4.2 * HK, z: polF.y + polF.ny * .6, a: polF.a, w: 9 * K, h: 1.6 * K, bg: '#1d6b4a', fg: '#ffffff' });
 for (let k = 0; k < 3; k++) { const q = kerbPark(POLICE_SP.x + polF.ny * (k - 1) * 7 * K, POLICE_SP.y - polF.nx * (k - 1) * 7 * K); spots.push({ x: q.x, y: q.y, a: q.a, type: 'police', car: null }); }
 // hospital: Klinikum Dortmund, south-west of the centre
-const hosP = poi('hospital', 'Klinikzentrum Mitte') || poi('hospital'), hosB = bldOf(hosP.x, hosP.y), hosF = facade(hosB, hosP.x, hosP.y);
-export const HOSP_SP = outside(hosF, 4 * K); HOSP_SP.a = hosF.a;
+const hosP = poi('hospital', 'Klinikzentrum Mitte') || poi('hospital'), hosB = bldOf(hosP.x, hosP.y), hosS = streetPt(hosB.cx, hosB.cy), hosF = facade(hosB, hosS ? hosS[0] : hosP.x, hosS ? hosS[1] : hosP.y);
+export const HOSP_SP = toStreet(outside(hosF, 4 * K)); HOSP_SP.a = hosF.a;
 signs.push({ t: '+ KLINIKUM', x: hosF.x + hosF.nx * .6, y: KERB + 5 * HK, z: hosF.y + hosF.ny * .6, a: hosF.a, w: 12 * K, h: 1.7 * K, bg: '#ffffff', fg: '#d0202e' });
 // the Coral Club, in the bar streets north of the Reinoldikirche
 const clubP = poi('nightclub', 'Tanzcafe Oma Doris') || M(241, -182), clubB = bldOf(clubP.x, clubP.y), clubF = facade(clubB, clubP.x, clubP.y);

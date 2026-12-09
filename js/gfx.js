@@ -351,34 +351,9 @@ function buildStatic() {
   const KB = KERB, gMap = new Map(), C = h => col3(h);
   // far ground outside the mapped area
   { const g = GB(); flat(g, -30000, WX + 30000, -30000, WY + 30000, -.6, '#8b8a7c'); const m = new THREE.Mesh(toGeo(g), M.ground); m.receiveShadow = true; scene.add(m); }
-  // carriageways and car parks
-  { const rm = new Map(); for (const p of CD.low) { const r = p[0]; flatPoly(tileGeo(rm, r[0], r[1]), p, ROADY, [1, 1, 1], 160); }
-    for (const g of rm.values()) { const m = addMesh(g, M.road); } }
-  // kerbs: an upright face toward the road and a light kerbstone along the edge
-  const kerbF = C('#a59f95'), kerbT = C('#d6d0c4');
-  for (const p of CD.low) p.forEach((r, ri) => {
-    const g = tileGeo(gMap, r[0], r[1]), n = r.length / 2, sg = ringArea(r) >= 0 ? 1 : -1, side = ri === 0 ? -1 : 1;
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], bx = r[j * 2], bz = r[j * 2 + 1], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < .05) continue;
-      const nx = dz / l * sg * side, nz = -dx / l * sg * side;
-      wallQ(g, ax, az, bx, bz, ROADY - .2, KB, ROADY - .2, KB, nx, nz, kerbF, ax / 55, bx / 55, 0, .03, 0, .03);
-      const ox = -nx * 1.5, oz = -nz * 1.5; quadUp(g, [[ax, az], [bx, bz], [bx + ox, bz + oz], [ax + ox, az + oz]], KB + .02, kerbT, 55);
-    }
-  });
-  // pavements, courtyards, parks, squares
-  const PAVE = C('#8f897e'), YARD = C('#767b62');
-  for (const p of CD.pave) flatPoly(tileGeo(gMap, p[0][0], p[0][1]), p, KB, PAVE, 55);
-  for (const p of CD.yard) flatPoly(tileGeo(gMap, p[0][0], p[0][1]), p, KB, YARD, 55);
-  const AREA = { green: ['#6d9a4e', .14], wood: ['#557c3c', .2], plaza: ['#978d79', .08], pitch: ['#5d9a48', .24], dirt: ['#a28d6a', .1] };
   const waterG = GB();
-  for (const a of CD.areas) { const kd = a[0], rings = a.slice(1); if (kd === 'water') { flatPoly(waterG, rings, KB + .3, [1, 1, 1], 300); continue; } const s = AREA[kd]; if (!s) continue; flatPoly(tileGeo(gMap, rings[0][0], rings[0][1]), rings, KB + s[1], C(s[0]), 55); }
-  // park paths on top of the grass
-  const PATH = C('#cbbd9c');
-  for (const e of WE) { if (e.kind !== 4) continue; const g = tileGeo(gMap, e.pts[0], e.pts[1]), hw = Math.max(1.2, e.w / 2) * 1; const P = e.pts;
-    for (let i = 0; i < P.length / 2 - 1; i++) { const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < .1) continue; const nx = -dz / l * hw, nz = dx / l * hw, y = KB + .28;
-      quadUp(g, [[ax - nx, az - nz], [bx - nx, bz - nz], [bx + nx, bz + nz], [ax + nx, az + nz]], y, PATH, 55); } }
-  // railway: ballast beds, the embankment with its retaining walls and bridges, and the tracks
+  for (const a of CD.areas) if (a[0] === 'water') flatPoly(waterG, a.slice(1), KB + .3, [1, 1, 1], 300);
   const BAL = C('#6f675d');
-  for (const p of CD.rail) flatPoly(tileGeo(gMap, p[0][0], p[0][1]), p, KB + (onEmbankment(p[0][0], p[0][1]) ? EMB + .05 : .05), BAL, 55);
   const embG = GB(), EW = C('#8a7d6c'), EWT = C('#9a8c79');
   for (const p of CD.emb) { flatPoly(embG, p, KB + EMB, BAL, 55); p.forEach((r, ri) => ringWalls(embG, r, 0, () => KB + EMB, EW, ri === 0 ? 1 : -1, 120, 140, .7, 0)); }
   for (const p of CD.deck) { flatPoly(embG, p, KB + EMB, C('#5d6166'), 0); flatPoly(embG, p, KB + EMB - 1.6 * HK, C('#3f4347'), 0, true); p.forEach((r, ri) => ringWalls(embG, r, KB + EMB - 1.6 * HK, () => KB + EMB + .6, C('#585c61'), ri === 0 ? 1 : -1, 0, 0)); }
@@ -390,43 +365,9 @@ function buildStatic() {
         const s = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]), o = s < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]; for (const k of o) vtx(tg, q[k][0], q[k][1], q[k][2], 0, 1, 0, c, .005, .005); };
       strip(-1.3 * K, 1.3 * K, 0, SLP); strip(-.78 * K, -.68 * K, 1.3, RAIL); strip(.68 * K, .78 * K, 1.3, RAIL); }
     addMesh(tg, M.plain, false); }
-  for (const g of gMap.values()) addMesh(g, M.ground);
   waterMat = new THREE.MeshPhysicalMaterial({ color: 0x2c5b66, roughness: .12, metalness: 0, clearcoat: 1, clearcoatRoughness: .08 });
   { const wn = new THREE.TextureLoader().load('assets/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; }); wn.wrapS = wn.wrapT = THREE.RepeatWrapping; waterMat.normalMap = wn; waterMat.normalScale = new THREE.Vector2(.35, .35); }
   addMesh(waterG, waterMat);
-
-  // buildings
-  const bA = new Map(), bB = new Map(), bC = new Map(), bR = new Map(), bP = new Map(), bF = new Map();
-  for (const b of BLD) {
-    if (!(b.flags & 1)) continue;
-    const st = b.style, mapW = st === 2 ? bB : st === 1 ? bC : bA, gW = tileGeo(mapW, b.cx, b.cy), wc = rgbOf(b.wall), rc = rgbOf(b.roof), noWin = st === 5;
-    const base = b.base > 2 ? KB + b.base : KB - 3, eave = KB + b.eave, rings = [b.ring, ...b.holes];
-    if (b.flags & 4) { // canopy: a slab on posts
-      const g = tileGeo(bP, b.cx, b.cy), t = eave - .45 * HK; flatPoly(g, rings, eave, rc, 0); flatPoly(g, rings, t, rgbOf(b.wall), 0, true); rings.forEach((r, ri) => ringWalls(g, r, t, () => eave, rc, ri === 0 ? 1 : -1, 0, 0));
-      continue; }
-    const tops = b.tops, rh = i => eave + (tops ? tops[i] : 0);
-    const hh = Math.sin(b.id * 12.9898) * 43758.5453, hf = hh - Math.floor(hh), uw = UW * (.82 + hf * .4);
-    ringWalls(gW, b.ring, base, rh, wc, 1, noWin ? 0 : uw, UH, .62, KB);
-    for (const h of b.holes) ringWalls(gW, h, base, () => eave, wc, -1, noWin ? 0 : uw, UH, .62, KB);
-    if (b.tris) { const g = tileGeo(bR, b.cx, b.cy), T = b.tris;
-      for (let i = 0; i < T.length; i += 9) { let ax = T[i], az = T[i + 1], ay = KB + T[i + 2], bx = T[i + 3], bz = T[i + 4], by = KB + T[i + 5], cx = T[i + 6], cz = T[i + 7], cy = KB + T[i + 8];
-        let ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az, nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        if (ny < 0) { let t = bx; bx = cx; cx = t; t = by; by = cy; cy = t; t = bz; bz = cz; cz = t; nx = -nx; ny = -ny; nz = -nz; }
-        const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
-        const uv = (x, y, z) => [(x * .7 + z * .7) / 22, (y * 1.4 + (z - x) * .3) / 22];
-        for (const [x, y, z] of [[ax, ay, az], [bx, by, bz], [cx, cy, cz]]) { const q = uv(x, y, z); vtx(g, x, y, z, nx, ny, nz, rc, q[0], q[1]); } } }
-    else { const gF = tileGeo(bF, b.cx, b.cy); flatPoly(gF, rings, eave, rc, 40);
-      if (b.eave > 7.5 * HK && st !== 2) ringWalls(gW, b.ring, eave, () => eave + .9 * HK, wc, 1, 0, 0);
-      // rooftop plant: air handlers and stair housings on the bigger flat roofs
-      const bw = b.x1 - b.x0, bd = b.y1 - b.y0;
-      if (b.eave > 6 * HK && bw * bd > 220 * K * K) { const r = b.ring; let la = 0, ll = 0; for (let i = 0; i < r.length / 2; i++) { const j = (i + 1) % (r.length / 2), l = Math.hypot(r[j * 2] - r[i * 2], r[j * 2 + 1] - r[i * 2 + 1]); if (l > ll) { ll = l; la = Math.atan2(r[j * 2 + 1] - r[i * 2 + 1], r[j * 2] - r[i * 2]); } }
-        const n = 1 + (hf * 3 | 0); for (let k = 0; k < n; k++) { const h1 = Math.sin((b.id + k * 7.1) * 78.233) * 43758.5453, f1 = h1 - Math.floor(h1), h2 = Math.sin((b.id + k * 3.3) * 39.346) * 12543.12, f2 = h2 - Math.floor(h2);
-          const x = b.x0 + bw * (.2 + .6 * f1), z = b.y0 + bd * (.2 + .6 * f2), stair = k === 0 && hf > .5, w = (stair ? 3.4 : 1.6 + f1 * 1.8) * K, d = (stair ? 4.2 : 1.4 + f2 * 1.6) * K, hgt = (stair ? 2.6 : 1 + f2 * 1.1) * HK;
-          if (!inBuilding(b, x, z) || !inBuilding(b, x + w / 2, z + d / 2) || !inBuilding(b, x - w / 2, z - d / 2) || !inBuilding(b, x + w / 2, z - d / 2) || !inBuilding(b, x - w / 2, z + d / 2)) continue;
-          rbox(gF, x, z, w, d, eave, eave + hgt, la, stair ? wc : col3('#a9adb1'), stair ? rc : col3('#8e9296')); } } }
-    if (b.base > 2) flatPoly(gW, rings, base, wc, 0, true);
-  }
-  for (const [map, mat] of [[bA, M.bldA], [bB, M.bldB], [bC, M.bldC], [bR, M.roof], [bP, M.plain], [bF, M.flat]]) for (const g of map.values()) addMesh(g, mat, true);
 
   // shop fronts: awnings and name boards from one texture atlas
   const names = [...new Set(awnings.map(a => a.name))], CW = 512, CH = 72, cols = 2, rows = Math.ceil(names.length / cols);
@@ -564,6 +505,98 @@ function buildStatic() {
   skyline = new THREE.Mesh(new THREE.CylinderGeometry(6000, 6000, 2400, 64, 1, true).translate(0, 200, 0), new THREE.MeshBasicMaterial({ map: skylineTex(), transparent: true, side: THREE.BackSide, fog: false, depthWrite: false }));
   skyline.renderOrder = -2; scene.add(skyline);
 }
+
+/* ---------- the city streams in by tiles: ground, roads and buildings are built only near the camera ---------- */
+let BK = null;   // the map data sorted into tiles, once
+function buckets() {
+  if (BK) return BK; BK = new Map(); const add = (x, y, k, it) => { const t = tkey(x, y); let b = BK.get(t); if (!b) BK.set(t, b = { low: [], kerb: [], pave: [], yard: [], areas: [], paths: [], rail: [], bld: [] }); b[k].push(it); };
+  for (const p of CD.low) { add(p[0][0], p[0][1], 'low', p); p.forEach((r, ri) => add(r[0], r[1], 'kerb', [r, ri])); }
+  for (const p of CD.pave) add(p[0][0], p[0][1], 'pave', p);
+  for (const p of CD.yard) add(p[0][0], p[0][1], 'yard', p);
+  for (const a of CD.areas) if (a[0] !== 'water') add(a[1][0], a[1][1], 'areas', a);
+  for (const e of WE) if (e.kind === 4) add(e.pts[0], e.pts[1], 'paths', e);
+  for (const p of CD.rail) add(p[0][0], p[0][1], 'rail', p);
+  for (const b of BLD) if (b.flags & 1) add(b.cx, b.cy, 'bld', b);
+  return BK;
+}
+function buildTileGeo(key) {
+  const B = buckets().get(key); if (!B) return; const KB = KERB, gMap = new Map(), C = h => col3(h);
+  // carriageways and car parks
+  { const rm = new Map(); for (const p of B.low) { const r = p[0]; flatPoly(tileGeo(rm, r[0], r[1]), p, ROADY, [1, 1, 1], 160); }
+    for (const g of rm.values()) { const m = addMesh(g, M.road); } }
+  // kerbs: an upright face toward the road and a light kerbstone along the edge
+  const kerbF = C('#a59f95'), kerbT = C('#d6d0c4');
+  for (const [r, ri] of B.kerb) {
+    const g = tileGeo(gMap, r[0], r[1]), n = r.length / 2, sg = ringArea(r) >= 0 ? 1 : -1, side = ri === 0 ? -1 : 1;
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], bx = r[j * 2], bz = r[j * 2 + 1], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < .05) continue;
+      const nx = dz / l * sg * side, nz = -dx / l * sg * side;
+      wallQ(g, ax, az, bx, bz, ROADY - .2, KB, ROADY - .2, KB, nx, nz, kerbF, ax / 55, bx / 55, 0, .03, 0, .03);
+      const ox = -nx * 1.5, oz = -nz * 1.5; quadUp(g, [[ax, az], [bx, bz], [bx + ox, bz + oz], [ax + ox, az + oz]], KB + .02, kerbT, 55);
+    }
+  }
+  // pavements, courtyards, parks, squares
+  const PAVE = C('#8f897e'), YARD = C('#767b62');
+  for (const p of B.pave) flatPoly(tileGeo(gMap, p[0][0], p[0][1]), p, KB, PAVE, 55);
+  for (const p of B.yard) flatPoly(tileGeo(gMap, p[0][0], p[0][1]), p, KB, YARD, 55);
+  const AREA = { green: ['#6d9a4e', .14], wood: ['#557c3c', .2], plaza: ['#978d79', .08], pitch: ['#5d9a48', .24], dirt: ['#a28d6a', .1] };
+  for (const a of B.areas) { const kd = a[0], rings = a.slice(1); const s = AREA[kd]; if (!s) continue; flatPoly(tileGeo(gMap, rings[0][0], rings[0][1]), rings, KB + s[1], C(s[0]), 55); }
+  // park paths on top of the grass
+  const PATH = C('#cbbd9c');
+  for (const e of B.paths) { const g = tileGeo(gMap, e.pts[0], e.pts[1]), hw = Math.max(1.2, e.w / 2) * 1; const P = e.pts;
+    for (let i = 0; i < P.length / 2 - 1; i++) { const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < .1) continue; const nx = -dz / l * hw, nz = dx / l * hw, y = KB + .28;
+      quadUp(g, [[ax - nx, az - nz], [bx - nx, bz - nz], [bx + nx, bz + nz], [ax + nx, az + nz]], y, PATH, 55); } }
+  // railway: ballast beds, the embankment with its retaining walls and bridges, and the tracks
+  const BAL = C('#6f675d');
+  for (const p of B.rail) flatPoly(tileGeo(gMap, p[0][0], p[0][1]), p, KB + (onEmbankment(p[0][0], p[0][1]) ? EMB + .05 : .05), BAL, 55);
+  for (const g of gMap.values()) addMesh(g, M.ground);
+
+  // buildings
+  const bA = new Map(), bB = new Map(), bC = new Map(), bR = new Map(), bP = new Map(), bF = new Map();
+  for (const b of B.bld) {
+    const st = b.style, mapW = st === 2 ? bB : st === 1 ? bC : bA, gW = tileGeo(mapW, b.cx, b.cy), wc = rgbOf(b.wall), rc = rgbOf(b.roof), noWin = st === 5;
+    const base = b.base > 2 ? KB + b.base : KB - 3, eave = KB + b.eave, rings = [b.ring, ...b.holes];
+    if (b.flags & 4) { // canopy: a slab on posts
+      const g = tileGeo(bP, b.cx, b.cy), t = eave - .45 * HK; flatPoly(g, rings, eave, rc, 0); flatPoly(g, rings, t, rgbOf(b.wall), 0, true); rings.forEach((r, ri) => ringWalls(g, r, t, () => eave, rc, ri === 0 ? 1 : -1, 0, 0));
+      continue; }
+    const tops = b.tops, rh = i => eave + (tops ? tops[i] : 0);
+    const hh = Math.sin(b.id * 12.9898) * 43758.5453, hf = hh - Math.floor(hh), uw = UW * (.82 + hf * .4);
+    ringWalls(gW, b.ring, base, rh, wc, 1, noWin ? 0 : uw, UH, .62, KB);
+    for (const h of b.holes) ringWalls(gW, h, base, () => eave, wc, -1, noWin ? 0 : uw, UH, .62, KB);
+    if (b.tris) { const g = tileGeo(bR, b.cx, b.cy), T = b.tris;
+      for (let i = 0; i < T.length; i += 9) { let ax = T[i], az = T[i + 1], ay = KB + T[i + 2], bx = T[i + 3], bz = T[i + 4], by = KB + T[i + 5], cx = T[i + 6], cz = T[i + 7], cy = KB + T[i + 8];
+        let ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az, nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        if (ny < 0) { let t = bx; bx = cx; cx = t; t = by; by = cy; cy = t; t = bz; bz = cz; cz = t; nx = -nx; ny = -ny; nz = -nz; }
+        const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+        const uv = (x, y, z) => [(x * .7 + z * .7) / 22, (y * 1.4 + (z - x) * .3) / 22];
+        for (const [x, y, z] of [[ax, ay, az], [bx, by, bz], [cx, cy, cz]]) { const q = uv(x, y, z); vtx(g, x, y, z, nx, ny, nz, rc, q[0], q[1]); } } }
+    else { const gF = tileGeo(bF, b.cx, b.cy); flatPoly(gF, rings, eave, rc, 40);
+      if (b.eave > 7.5 * HK && st !== 2) ringWalls(gW, b.ring, eave, () => eave + .9 * HK, wc, 1, 0, 0);
+      // rooftop plant: air handlers and stair housings on the bigger flat roofs
+      const bw = b.x1 - b.x0, bd = b.y1 - b.y0;
+      if (b.eave > 6 * HK && bw * bd > 220 * K * K) { const r = b.ring; let la = 0, ll = 0; for (let i = 0; i < r.length / 2; i++) { const j = (i + 1) % (r.length / 2), l = Math.hypot(r[j * 2] - r[i * 2], r[j * 2 + 1] - r[i * 2 + 1]); if (l > ll) { ll = l; la = Math.atan2(r[j * 2 + 1] - r[i * 2 + 1], r[j * 2] - r[i * 2]); } }
+        const n = 1 + (hf * 3 | 0); for (let k = 0; k < n; k++) { const h1 = Math.sin((b.id + k * 7.1) * 78.233) * 43758.5453, f1 = h1 - Math.floor(h1), h2 = Math.sin((b.id + k * 3.3) * 39.346) * 12543.12, f2 = h2 - Math.floor(h2);
+          const x = b.x0 + bw * (.2 + .6 * f1), z = b.y0 + bd * (.2 + .6 * f2), stair = k === 0 && hf > .5, w = (stair ? 3.4 : 1.6 + f1 * 1.8) * K, d = (stair ? 4.2 : 1.4 + f2 * 1.6) * K, hgt = (stair ? 2.6 : 1 + f2 * 1.1) * HK;
+          if (!inBuilding(b, x, z) || !inBuilding(b, x + w / 2, z + d / 2) || !inBuilding(b, x - w / 2, z - d / 2) || !inBuilding(b, x + w / 2, z - d / 2) || !inBuilding(b, x - w / 2, z + d / 2)) continue;
+          rbox(gF, x, z, w, d, eave, eave + hgt, la, stair ? wc : col3('#a9adb1'), stair ? rc : col3('#8e9296')); } } }
+    if (b.base > 2) flatPoly(gW, rings, base, wc, 0, true);
+  }
+  for (const [map, mat] of [[bA, M.bldA], [bB, M.bldB], [bC, M.bldC], [bR, M.roof], [bP, M.plain], [bF, M.flat]]) for (const g of map.values()) addMesh(g, mat, true);
+
+}
+
+const TB = new Map();   // built tiles: key -> the meshes in it
+function buildTile(key) { const n0 = scene.children.length, t0 = TILES.length; buildTileGeo(key); TB.set(key, { objs: scene.children.slice(n0), tl: TILES.slice(t0) }); }
+function dropTile(key) { const r = TB.get(key); if (!r) return; for (const o of r.objs) { scene.remove(o); if (o.geometry) o.geometry.dispose(); } const dead = new Set(r.tl); for (let i = TILES.length - 1; i >= 0; i--) if (dead.has(TILES[i])) TILES.splice(i, 1); TB.delete(key); }
+const LOAD_R = 4700, DROP_R = 6400; let streamT = 0;
+// build the tiles near (x, y): all of them now (startup, teleports) or one per call while playing
+export function streamCity(x, y, all) {
+  const want = [], t0 = Math.floor((x - LOAD_R) / TILE), t1 = Math.floor((x + LOAD_R) / TILE), u0 = Math.floor((y - LOAD_R) / TILE), u1 = Math.floor((y + LOAD_R) / TILE), dTile = (i, j) => Math.hypot(Math.max(0, i * TILE - x, x - (i + 1) * TILE), Math.max(0, j * TILE - y, y - (j + 1) * TILE));
+  for (let i = Math.max(0, t0); i <= t1; i++) for (let j = Math.max(0, u0); j <= u1; j++) { const k = i * 1000 + j; if (TB.has(k)) continue; const d = dTile(i, j); if (d < LOAD_R) want.push([d, k]); }
+  want.sort((a, b) => a[0] - b[0]); for (const [, k] of all ? want : want.slice(0, 1)) buildTile(k);
+  for (const k of [...TB.keys()]) { const i = Math.floor(k / 1000), j = k % 1000; if (dTile(i, j) > DROP_R) dropTile(k); }
+  return want.length;
+}
+export const streamStats = () => ({ built: TB.size });
 // distance culling for the city tiles (cheap, runs a few times a second)
 let tileT = 0;
 function cullTiles(raw) { tileT -= raw; if (tileT > 0) return; tileT = .25; const cp = camera.position, far = scene.fog.far + 400; for (const t of TILES) { const d = Math.hypot(t.x - cp.x, t.z - cp.z) - t.r; if (t.lo) { const near = d < 520; t.m.visible = near; t.lo.visible = !near && d < far; } else t.m.visible = d < (t.max ? Math.min(far, t.max) : far); } }
@@ -711,6 +744,7 @@ export function updateEnv(dt, raw) {
     for (const t of treeTiles) { const s = t.m.boundingSphere; if (Math.abs(s.center.x - cx) > 900 + s.radius || Math.abs(s.center.z - cz) > 900 + s.radius) continue;
       t.list.forEach((it, k) => { dummy.position.set(it[0], groundH(it[0], it[1]), it[1]); dummy.rotation.set(Math.sin(G.T * 1.1 + k) * wind, it.r, Math.sin(G.T * 1.5 + k * 2) * wind); dummy.scale.setScalar(it.s); dummy.updateMatrix(); t.m.setMatrixAt(k, dummy.matrix); }); t.m.instanceMatrix.needsUpdate = true; } }
   // sky objects follow the camera
+  streamT -= raw; if (streamT <= 0) { streamT = .12; streamCity(camera.position.x, camera.position.z, false); }
   cullTiles(raw); skyline.position.copy(camera.position); skyline.material.color.copy(cA).lerp(cB.set('#ffffff'), .35 * (1 - night)).multiplyScalar(lerp(1, .55, night));
   sky.position.copy(camera.position); nightDome.position.copy(camera.position); stars.position.copy(camera.position); moon.position.copy(camera.position).addScaledVector(moonDir, 4300); clouds.position.x = camera.position.x; clouds.position.z = camera.position.z;
   // reflections: rebuild the environment map when the sky has changed enough

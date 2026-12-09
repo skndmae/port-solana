@@ -82,6 +82,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <div id="prog" class="hide"><div id="progL"></div><div class="vb"><i id="progI"></i></div></div>
 </div>
 <div id="hurt"></div>
+<div id="flash"></div>
+<div id="moves" class="hide"><div id="mvL"></div><div class="mvk" id="mvK">Pick a move. Walking stops it.</div></div>
 <div id="cuttap" class="hide"></div>
 <button id="cutskip" class="hide">Skip</button>
 
@@ -101,12 +103,26 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media (max-height:520px){#xbtns{display:grid;grid-template-columns:repeat(2,54px);grid-auto-flow:row;direction:rtl;align-content:end}}
 @media (max-width:640px){#talk{bottom:calc(env(safe-area-inset-bottom) + 300px)}}
 .xb.on{background:rgba(255,95,87,.85)}
-#tc:not(.foot) #bMask,#tc:not(.foot) #bOutfit,#tc:not(.foot) #bHands{display:none}
+#tc:not(.foot) #bMask,#tc:not(.foot) #bOutfit,#tc:not(.foot) #bHands,#tc:not(.foot) #bMoves{display:none}
+#moves{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 22px);transform:translateX(-50%);width:min(560px,94vw);background:rgba(9,18,24,.88);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:10px;z-index:6;pointer-events:auto;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#mvL{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+#mvL button{position:relative;min-height:48px;border:0;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font:700 12.5px Outfit,sans-serif;padding:14px 4px 6px;cursor:pointer;touch-action:manipulation}
+#mvL button b{position:absolute;top:4px;left:7px;font:800 10px Outfit,sans-serif;opacity:.5}
+#mvL button:hover{background:rgba(255,255,255,.18)}
+#mvL button.on{background:rgba(23,163,181,.9)}
+@media (pointer:coarse){#mvL button b{display:none}#mvL button{padding-top:6px}}
+#moves .mvk{text-align:center;font:600 11px Outfit,sans-serif;opacity:.6;margin-top:8px}
+@media (pointer:coarse){#moves{bottom:calc(env(safe-area-inset-bottom) + 150px)}}
+@media (max-width:520px){#mvL{grid-template-columns:repeat(4,1fr)}#moves{bottom:calc(env(safe-area-inset-bottom) + 210px)}}
+@media (max-height:520px){#moves{bottom:calc(env(safe-area-inset-bottom) + 10px);width:min(540px,62vw)}#mvL button{min-height:40px;padding-top:12px}}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:7}
+#flash.go{animation:flash .5s ease-out}
+@keyframes flash{0%{opacity:.85}100%{opacity:0}}
 #lookhint{position:absolute;right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 190px);font:600 11px Outfit,sans-serif;opacity:.65;text-align:right}
 </style>
 <div id="tc" class="hide"><div id="joy"><div id="joyhint">steer and go</div><div id="knob"></div></div><div id="lookhint">drag here to look around</div>
  <div id="btns"><button class="tb" id="bHorn">HORN</button><button class="tb" id="bEnter">GET IN</button><button class="tb" id="bDrift">DRIFT</button><button class="tb" id="bBrake">BRAKE</button><button class="tb" id="bWpn" aria-label="Switch equipment">FISTS</button><button class="tb" id="bAtk" aria-label="Attack">HIT</button></div>
- <div id="xbtns"><button class="tb xb hide" id="bHands" aria-label="Hold to surrender">HANDS UP</button><button class="tb xb hide" id="bHeal" aria-label="Eat or use first aid">EAT</button><button class="tb xb hide" id="bMask" aria-label="Mask on or off">MASK</button><button class="tb xb hide" id="bOutfit" aria-label="Change into your spare outfit">CHANGE</button></div></div>
+ <div id="xbtns"><button class="tb xb hide" id="bHands" aria-label="Hold to surrender">HANDS UP</button><button class="tb xb hide" id="bHeal" aria-label="Eat or use first aid">EAT</button><button class="tb xb hide" id="bMask" aria-label="Mask on or off">MASK</button><button class="tb xb hide" id="bOutfit" aria-label="Change into your spare outfit">CHANGE</button><button class="tb xb" id="bMoves" aria-label="Moves: sit, lie down, wave, dance and more">MOVES</button></div></div>
 
 <style>
 .ov{position:fixed;inset:0;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);background:rgba(6,18,24,.72);overflow:auto;touch-action:pan-y;z-index:8}
@@ -211,7 +227,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <div class="keys">Tap anywhere to close  ·  Map data © OpenStreetMap contributors, ODbL</div></div></div>
 
 <script>
-{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map. Extra buttons appear when you need them: HANDS UP to surrender, EAT to heal, MASK and CHANGE to shake a description. The heart button opens the love profile.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around. Hold H on foot to surrender, G to eat or use first aid, V mask on or off, O change into a spare outfit, E to shop, buy food or take a wallet. L love profile, T talk to your partner, X switch hero while together, Y or N to answer texts.';
+{const t=('ontouchstart' in window)||navigator.maxTouchPoints>0;document.getElementById('help').textContent=t?'Left thumb: walk, steer, gas and brake. On foot, HIT or SHOOT attacks and the button above it switches equipment. In a car: drift, brake, horn. Drag the right side of the screen to look around. Tap the minimap for the full map. Extra buttons appear when you need them: HANDS UP to surrender, EAT to heal, MASK and CHANGE to shake a description. MOVES lets you sit, lie down, wave, dance, call or take a selfie, and SIT shows up next to a bench. The heart button opens the love profile.':'WASD or arrows to drive and walk, Shift to run. E to get in, out or talk. On foot: Space or click to attack, Q, 1 to 6 or the mouse wheel to switch equipment. In a car: Space to drift, H horn. R radio, M map, P pause. Drag with the mouse to look around. Hold H on foot to surrender, G to eat or use first aid, V mask on or off, O change into a spare outfit, E to shop, buy food or take a wallet. L love profile, T talk to your partner, X switch hero while together, Y or N to answer texts. B opens your moves (sit, lie down, wave, dance, phone call, selfie and more), E next to a bench sits you down and E again stands you up.';
 window.addEventListener('error',e=>{const el=document.getElementById('loaderr');if(el&&!el.textContent)el.textContent='Something failed to load. Reopen the page to try again.';});}
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>

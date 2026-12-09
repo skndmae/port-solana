@@ -28,25 +28,54 @@ const KEYS = {
   holdL: [[0, { LeftArm: PV(.28, -.93, .2), LeftForeArm: PV(.3, -.86, .42) }]],
   high5: [[0, { RightArm: PV(-.35, .9, .25), RightForeArm: PV(-.05, 1, .1) }]],
   aimS: [[0, { RightArm: PV(-.32, -.38, .86), RightForeArm: PV(.3, .18, .94), RightHand: PV(.1, .1, 1), LeftArm: PV(.3, -.3, .9), LeftForeArm: PV(-.12, .12, .99) }]],
+  // moves (B): looping ones run ph 0..1 over and over
+  wave: [[0, { RightArm: PV(-.62, .74, .2), RightForeArm: PV(-.42, .9, .12) }], [.5, { RightArm: PV(-.62, .74, .2), RightForeArm: PV(.3, .94, .14) }], [1, { RightArm: PV(-.62, .74, .2), RightForeArm: PV(-.42, .9, .12) }]],
+  cheer: [[0, { RightArm: PV(-.38, .92, .1), RightForeArm: PV(-.12, .99, .05), LeftArm: PV(.38, .92, .1), LeftForeArm: PV(.12, .99, .05), Spine1: PV(0, 1, -.08) }],
+    [.5, { RightArm: PV(-.62, .62, .3), RightForeArm: PV(-.2, .96, .2), LeftArm: PV(.62, .62, .3), LeftForeArm: PV(.2, .96, .2), Spine1: PV(0, 1, .02) }],
+    [1, { RightArm: PV(-.38, .92, .1), RightForeArm: PV(-.12, .99, .05), LeftArm: PV(.38, .92, .1), LeftForeArm: PV(.12, .99, .05), Spine1: PV(0, 1, -.08) }]],
+  clap: [[0, { RightArm: PV(-.32, -.62, .72), RightForeArm: PV(-.2, .3, .93), LeftArm: PV(.32, -.62, .72), LeftForeArm: PV(.2, .3, .93) }],
+    [.5, { RightArm: PV(-.26, -.64, .72), RightForeArm: PV(.5, .28, .82), LeftArm: PV(.26, -.64, .72), LeftForeArm: PV(-.5, .28, .82) }],
+    [1, { RightArm: PV(-.32, -.62, .72), RightForeArm: PV(-.2, .3, .93), LeftArm: PV(.32, -.62, .72), LeftForeArm: PV(.2, .3, .93) }]],
+  fold: [[0, { RightArm: PV(-.22, -.9, .38), RightForeArm: PV(.94, .14, .3), LeftArm: PV(.22, -.9, .38), LeftForeArm: PV(-.94, .2, .28) }]],
+  shrug: [[0, { RightArm: PV(-.3, -.92, .25), RightForeArm: PV(-.55, .12, .83), LeftArm: PV(.3, -.92, .25), LeftForeArm: PV(.55, .12, .83) }]],
+  point: [[0, { RightArm: PV(-.06, .22, 1), RightForeArm: PV(-.02, .24, 1), RightHand: PV(0, .22, 1) }]],
+  phone: [[0, { RightArm: PV(-.3, -.58, .76), RightForeArm: PV(.5, .82, -.28) }]],
+  selfie: [[0, { RightArm: PV(-.42, .32, .85), RightForeArm: PV(-.2, .34, .92), LeftArm: PV(.62, -.72, -.3), LeftForeArm: PV(-.62, -.55, .56) }]],
+  peace: [[0, { LeftArm: PV(.42, -.5, .76), LeftForeArm: PV(-.25, .92, .3) }]],
+  // lying on your back, hands behind the head, one knee up (the body itself is turned flat)
+  lie: [[0, { Spine: PV(0, 1, 0), Spine1: PV(0, 1, 0), Spine2: PV(0, 1, 0), RightArm: PV(-.68, .72, -.1), RightForeArm: PV(.78, .3, -.55), LeftArm: PV(.68, .72, -.1), LeftForeArm: PV(-.78, .3, -.55),
+    RightUpLeg: PV(-.1, -.55, .83), RightLeg: PV(-.04, -.74, -.67), RightFoot: PV(0, -.98, .15), LeftUpLeg: PV(.07, -1, 0), LeftLeg: PV(.05, -1, -.02), LeftFoot: PV(.08, -.38, .92) }]],
 };
-const ORDER = ['RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm'];
+const ORDER = ['Spine', 'Spine1', 'Spine2', 'RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftUpLeg', 'LeftLeg', 'LeftFoot'];
+// hip joint heights (world units) for sitting on a bench seat and on the ground
+export const SEAT = { sit: 6.3, groundsit: 1.4 };
 function buildRig(model) {
   model.updateMatrixWorld(true); const inv = model.getWorldQuaternion(new THREE.Quaternion()).invert(), bones = {};
   model.traverse(o => { if (o.isBone) bones[o.name] = o; });
-  const rest = {};
+  const rest = {}, bind = {};
+  for (const n of ORDER) if (bones[n]) bind[n] = bones[n].quaternion.clone();   // so bones the clips leave alone go back after a pose
   for (const n of ORDER) { const b = bones[n]; if (!b) continue; const c = b.children.find(k => k.isBone); if (!c) continue;
     const d = c.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).applyQuaternion(inv).normalize();
     rest[n] = { d, q: inv.clone().multiply(b.getWorldQuaternion(new THREE.Quaternion())) }; }
   const tq = (n, dir) => new THREE.Quaternion().setFromUnitVectors(rest[n].d, dir).multiply(rest[n].q);
-  const keys = {}; for (const k in KEYS) keys[k] = KEYS[k].map(([t, dirs]) => { const m = {}; for (const n of ORDER) if (dirs[n] && rest[n]) m[n] = tq(n, dirs[n]); return [t, m]; });
-  return { bones, keys };
+  // sitting is measured on the model itself: thighs forward from the hip joints, shins down until the feet reach the ground
+  const wp = n => bones[n].getWorldPosition(new THREE.Vector3()), M = { thigh: .43, shin: .42, ankle: .08 };
+  if (bones.LeftUpLeg && bones.LeftLeg && bones.LeftFoot) { M.thigh = wp('LeftUpLeg').distanceTo(wp('LeftLeg')); M.shin = wp('LeftLeg').distanceTo(wp('LeftFoot')); M.ankle = Math.max(.04, wp('LeftFoot').y); }
+  const sitKeys = (h, up, spread, foot, extra) => { const t = new THREE.Vector3(spread, up, 1).normalize(), knee = h + t.y * M.thigh, r = THREE.MathUtils.clamp((knee - M.ankle) / M.shin, -.98, .98);
+    const s = new THREE.Vector3(spread * .5, -r, Math.sqrt(1 - r * r)).normalize(), m = { ...extra, RightUpLeg: t.clone().setX(-t.x), LeftUpLeg: t, RightLeg: s.clone().setX(-s.x), LeftLeg: s };
+    if (foot) { m.RightFoot = foot.clone().setX(-foot.x); m.LeftFoot = foot; } else if (rest.LeftFoot && rest.RightFoot) { m.RightFoot = rest.RightFoot.d.clone(); m.LeftFoot = rest.LeftFoot.d.clone(); } return [[0, m]]; };
+  const all = { ...KEYS,
+    sit: sitKeys(SEAT.sit / SCALE, -.05, .07, null, { Spine: PV(0, 1, -.06), Spine1: PV(0, 1, -.02), RightArm: PV(-.14, -.88, .45), RightForeArm: PV(.12, -.32, .94), LeftArm: PV(.14, -.88, .45), LeftForeArm: PV(-.12, -.32, .94) }),
+    groundsit: sitKeys(SEAT.groundsit / SCALE, .26, .18, PV(.12, .5, .86), { Spine: PV(0, .9, -.42), Spine1: PV(0, .96, -.26), Spine2: PV(0, .98, -.18), RightArm: PV(-.3, -.8, -.52), RightForeArm: PV(-.2, -.9, -.4), LeftArm: PV(.3, -.8, -.52), LeftForeArm: PV(.2, -.9, -.4) }) };
+  const keys = {}; for (const k in all) keys[k] = all[k].map(([t, dirs]) => { const m = {}; for (const n of ORDER) if (dirs[n] && rest[n]) m[n] = tq(n, dirs[n]); return [t, m]; });
+  return { bones, keys, M, bind };
 }
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 // blend the arms toward a fighting pose; ph runs 0..1 through the keyframes
 function applyAct(a, act) {
   const K = a.rig.keys[act.pose]; if (!K || act.w <= .01) return;
   let i = 0; while (i < K.length - 1 && act.ph > K[i + 1][0]) i++; const k0 = K[i], k1 = K[Math.min(i + 1, K.length - 1)], f = k1 === k0 ? 0 : THREE.MathUtils.smoothstep(act.ph, k0[0], k1[0]);
-  a.model.updateMatrixWorld(true); a.model.getWorldQuaternion(_rq).invert();
+  a.root.updateMatrixWorld(true); a.model.getWorldQuaternion(_rq).invert();
   for (const n of ORDER) { const q0 = k0[1][n], q1 = k1[1][n]; if (!q0 && !q1) continue; const b = a.rig.bones[n];
     _q.copy(q0 || q1); if (q0 && q1) _q.slerp(q1, f);
     b.parent.getWorldQuaternion(_pq); _pq.premultiply(_rq); _pq.invert().multiply(_q); b.quaternion.slerp(_pq, act.w); b.updateMatrixWorld(true); }
@@ -103,7 +132,8 @@ async function loadOne(i) {
   act.idle.play();
   const rig = buildRig(model);
   const mask = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.5, 1.0, 20, 1, true, -1.85, 3.7), new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: .92, side: THREE.DoubleSide })); mask.visible = false; mask.castShadow = false; scene.add(mask);
-  return { root, body, model, mixer, act, add, rig, arms: {}, cur: 'idle', faces, hue, outMats, mask, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
+  const phone = makePhone(); scene.add(phone);
+  return { root, body, model, mixer, act, add, rig, arms: {}, cur: 'idle', faces, hue, outMats, mask, phone, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
 }
 
 export async function loadAvatars() {
@@ -114,17 +144,31 @@ export async function loadAvatars() {
 function setMorph(a, name, v) { for (const f of a.faces) { const k = f.morphTargetDictionary[name]; if (k !== undefined) f.morphTargetInfluences[k] = v; } }
 function fade(a, to, dur) { if (a.cur === to) return; const from = a.act[a.cur], nx = a.act[to]; nx.reset(); nx.setEffectiveWeight(1); nx.play(); if (from) nx.crossFadeFrom(from, dur, false); a.cur = to; }
 
-export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = false; a.mask.visible = false; for (const id in a.arms) if (a.arms[id]) a.arms[id].visible = false; } }
+// a phone for calls and selfies: dark case, lit screen on the side facing the face (+Z after lookAt)
+function makePhone() {
+  const g = new THREE.Group(), cs = new THREE.Mesh(new THREE.BoxGeometry(.98, 2, .14), new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: .4, metalness: .3 })),
+    sc = new THREE.Mesh(new THREE.PlaneGeometry(.86, 1.84), new THREE.MeshBasicMaterial({ color: 0x9fd8ff, toneMapped: false })); sc.position.z = .075; g.add(cs, sc); g.visible = false; return g;
+}
+const _hp = new THREE.Vector3(), _hd = new THREE.Vector3();
+function holdPhone(a, act) {
+  const on = !!(act && act.phone && act.w > .6); a.phone.visible = on; if (!on) return;
+  const m = a.rig.bones.RightHandMiddle1 || a.rig.bones.RightHand, h = a.rig.bones.Head; if (!m || !h) { a.phone.visible = false; return; }
+  m.getWorldPosition(_hp); h.getWorldPosition(_hd); a.phone.position.copy(_hp); a.phone.lookAt(_hd);
+}
+export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = false; a.mask.visible = false; a.phone.visible = false; for (const id in a.arms) if (a.arms[id]) a.arms[id].visible = false; } }
 // i: 0 nova, 1 dex. mode: idle, walk, run, talk, down, dance. speed in units/s (for stride sync)
+// fight: an arm or body pose { pose, ph, w }, plus seat (hip height when sitting), lie (flat on the back) and phone
 export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   const a = AV[i]; if (!a) return; const now = performance.now(), dt = Math.min(.1, (now - a.lastT) / 1000); a.lastT = now;
   const gy = groundH(x, y); a.root.visible = true; a.root.position.set(x, gy, y); a.root.rotation.set(0, Math.PI / 2 - ang, 0);
-  const down = mode === 'down'; a.body.rotation.x = THREE.MathUtils.lerp(a.body.rotation.x, down ? -Math.PI / 2 : 0, Math.min(1, dt * 10)); a.body.position.y = down ? .12 : 0;
+  const down = mode === 'down', lieW = !down && fight && fight.lie ? fight.w : 0;
+  if (lieW > 0) { a.body.rotation.x = -Math.PI / 2 * lieW; a.body.position.y = .12 * lieW; }
+  else { a.body.rotation.x = THREE.MathUtils.lerp(a.body.rotation.x, down ? -Math.PI / 2 : 0, Math.min(1, dt * 10)); a.body.position.y = down ? .12 : 0; }
   const mv = mode === 'walk' || mode === 'run', base = mv ? ((speed || 72) < 40 ? 'walk' : 'run') : mode === 'dance' ? 'dance' : 'idle';
   fade(a, base, base === 'dance' ? .5 : .22);
   if (base === 'walk') a.act.walk.timeScale = THREE.MathUtils.clamp((speed || 20) / 20, .7, 1.8);
   if (base === 'run') a.act.run.timeScale = THREE.MathUtils.clamp((speed || 72) / 58, .8, 1.9);
-  a.act.idle.timeScale = down ? .2 : 1;
+  a.act.idle.timeScale = down ? .2 : lieW > .5 ? .35 : 1;
   // talking: nods and head shakes on top of idle, plus lip movement
   const talking = mode === 'talk';
   if (talking) { a.gestT -= dt; if (a.gestT <= 0) { a.gestT = 1.6 + Math.random() * 2.2; const g = Math.random() < .7 ? a.add.agree : a.add.headShake; g.reset(); g.setEffectiveWeight(.55); g.play(); } a.talkT += dt; }
@@ -135,11 +179,20 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   setMorph(a, 'eyeBlinkLeft', down ? 1 : bv); setMorph(a, 'eyeBlinkRight', down ? 1 : bv);
   setMorph(a, 'mouthSmileLeft', i === 0 ? .28 : .18); setMorph(a, 'mouthSmileRight', i === 0 ? .12 : .18);
   if (i === G.ci || G.state === 'cut') { const dx = camera.position.x - x, dz = camera.position.z - y, d = Math.hypot(dx, dz) || 1; fillL.position.set(x + dx / d * 14, gy + 24, y + dz / d * 14); fillL.intensity = ((G.night || 0) * 1.1 + (G.rain || 0) * .3) * 20; }
+  for (const n in a.rig.bind) a.rig.bones[n].quaternion.copy(a.rig.bind[n]);
   a.mixer.update(dt * (G.ts || 1));
-  if (fight && !down) applyAct(a, fight); holdArm(a, down ? null : fight, ang);
+  if (fight && fight.seat != null && !down) seatDrop(a, gy, fight);
+  if (fight && !down) { applyAct(a, fight); if (fight.over) applyAct(a, fight.over); } holdArm(a, down ? null : fight, ang); holdPhone(a, down || !fight ? null : fight.over || fight);
   const L = G.looks && G.looks[i], O = OUTFITS[(L && L.o) || 0]; a.hue.h.value = O.h; a.hue.s.value = O.s;
   const masked = i === G.ci && G.mask && G.state !== 'cut'; a.mask.visible = masked; if (masked) placeMask(a, ang);
   if (!down) blob(x, y, gy, 11, 11, 0);
+}
+// lower the whole body so the hip joints sit at the seat height (the clip's own hip bob is taken out)
+const _sv = new THREE.Vector3();
+function seatDrop(a, gy, f) {
+  const lg = a.rig.bones.LeftUpLeg, rg = a.rig.bones.RightUpLeg; if (!lg) return;
+  a.root.updateMatrixWorld(true); lg.getWorldPosition(_sv); let hy = _sv.y; if (rg) { rg.getWorldPosition(_sv); hy = (hy + _sv.y) / 2; }
+  const now = (hy - gy) / SCALE - a.body.position.y, want = f.seat / SCALE - now; a.body.position.y = want * f.w;
 }
 
 /* ---------- outfits: the same clothes in other colours, and what to call them ---------- */

@@ -73,6 +73,8 @@ export function sfx(n, v) {
   else if (n === 'glass') { noise(t, .25, .35, 'highpass', 3500, SG); tone(2600, t, .06, 'triangle', .08, 0, SG); }
   else if (n === 'eat') { noise(t, .06, .15, 'bandpass', 1400, SG); noise(t + .15, .06, .15, 'bandpass', 1200, SG); noise(t + .3, .06, .12, 'bandpass', 1300, SG); }
   else if (n === 'zip') noise(t, .35, .14, 'bandpass', 2200, SG);
+  else if (n === 'clap') noise(t, .045, .22 * v, 'bandpass', 1500, SG);
+  else if (n === 'shutter') { noise(t, .03, .3, 'highpass', 3000, SG); noise(t + .09, .05, .22, 'bandpass', 1800, SG); }
   else if (n === 'hurt') { noise(t, .1, .35, 'lowpass', 300, SG); tone(70, t, .12, 'sine', .3, 0, SG); }
 }
 let stepPh = 0;
