@@ -691,6 +691,8 @@ OUT = dict(K=K, HK=HK, UPM=UPM, X0=X0, Y0=Y0, WX=round(XW * K), WY=round(YH * K)
            ents=[v for p in ents for v in g(p)], pois=[[*g(p), k, name_id(nm)] for p, k, nm in pois],
            addr=[[*g(p), name_id(s), h] for p, s, h in sorted(set(addrs), key=lambda a: (a[1], a[2]))],
            ctrls=[[*g((c[0], c[1])), round(c[2], 3)] for c in ctrls], credit='Map data (c) OpenStreetMap contributors, ODbL')
+from fix_trees import fix as fix_trees   # street trees out of the driving lanes (see fix_trees.py)
+fix_trees(OUT)
 s = json.dumps(OUT, separators=(',', ':'))
 open(os.environ.get('DORT_OUT', os.path.join(HERE, '..', '..', 'assets', 'city.json')), 'w').write(s)   # plain JSON: the game fetches it (js/city.js)
 print('city.json bytes', len(s))
