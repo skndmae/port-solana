@@ -6,6 +6,7 @@ Map data © OpenStreetMap contributors, available under the Open Database Licens
 - `build_city.py`: the converter (roads, lanes, traffic lights, footpaths, buildings with roofs, parks, water, trees, lamps, benches, parking).
 - `common.py`: reads the OpenStreetMap extract.
 - `convert_overpass.py`: merges map pieces downloaded from the Overpass API into one extract.
+- `fix_trees.py`: moves street trees that the map puts inside a driving lane out to the kerb, and drops parking bays that would put a car through a trunk. `build_city.py` runs it at the end; `python3 tools/city/fix_trees.py assets/city.json` fixes an existing map without rebuilding it.
 - `data/centre_osm.json.gz`: the extract for today's map (Dortmund city centre inside the Wallring).
 
 ## Needed once

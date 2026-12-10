@@ -21,6 +21,11 @@ Play it here: https://skndmae.github.io/port-solana/
 - Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
 - Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
 
+## Traffic
+
+- Drivers keep a safe distance, brake smoothly and wait at red lights instead of creeping or rolling back. Where there are no lights, the bigger road goes first, then whoever comes from the right, and cars turning left wait for oncoming traffic.
+- They pick their lane before a turn, take corners on a curve, ease past cars parked at the kerb, and when a parked car narrows the street, whoever has it on their side waits.
+
 ## The Christmas tree
 
 - From 23 November to 30 December (or with the season set to winter) the biggest Christmas tree in the world stands on Hansaplatz, like the real one: 45 m of spruces, an angel on top and market huts around it. The lights change colour every half hour after dark and put on a light show every full hour. Search "Christmas tree" on the GPS to drive there.

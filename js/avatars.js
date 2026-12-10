@@ -61,12 +61,17 @@ function buildRig(model) {
   const tq = (n, dir) => new THREE.Quaternion().setFromUnitVectors(rest[n].d, dir).multiply(rest[n].q);
   // sitting is measured on the model itself: thighs forward from the hip joints, shins down until the feet reach the ground
   const wp = n => bones[n].getWorldPosition(new THREE.Vector3()), M = { thigh: .43, shin: .42, ankle: .08 };
-  if (bones.LeftUpLeg && bones.LeftLeg && bones.LeftFoot) { M.thigh = wp('LeftUpLeg').distanceTo(wp('LeftLeg')); M.shin = wp('LeftLeg').distanceTo(wp('LeftFoot')); M.ankle = Math.max(.04, wp('LeftFoot').y); }
-  const sitKeys = (h, up, spread, foot, extra) => { const t = new THREE.Vector3(spread, up, 1).normalize(), knee = h + t.y * M.thigh, r = THREE.MathUtils.clamp((knee - M.ankle) / M.shin, -.98, .98);
+  // measured in the model's own units (metres): the model may already be scaled up for the world, and the seat heights are in metres
+  const ws = model.getWorldScale(new THREE.Vector3()).y || 1, y0 = model.getWorldPosition(new THREE.Vector3()).y;
+  if (bones.LeftUpLeg && bones.LeftLeg && bones.LeftFoot) { M.thigh = wp('LeftUpLeg').distanceTo(wp('LeftLeg')) / ws; M.shin = wp('LeftLeg').distanceTo(wp('LeftFoot')) / ws; M.ankle = Math.max(.04, (wp('LeftFoot').y - y0) / ws); }
+  const sitKeys = (h, up, spread, foot, extra) => { let t = new THREE.Vector3(spread, up, 1).normalize();
+    // short legs on a tall seat: the thighs slope down until the feet can reach the ground (like a real person scooting forward)
+    const ty = (M.ankle + .95 * M.shin - h) / M.thigh; if (t.y > ty) { const y = Math.max(-.7, ty), u = y * Math.sqrt(spread * spread + 1) / Math.sqrt(1 - y * y); t = new THREE.Vector3(spread, u, 1).normalize(); }
+    const knee = h + t.y * M.thigh, r = THREE.MathUtils.clamp((knee - M.ankle) / M.shin, -.98, .98);
     const s = new THREE.Vector3(spread * .5, -r, Math.sqrt(1 - r * r)).normalize(), m = { ...extra, RightUpLeg: t.clone().setX(-t.x), LeftUpLeg: t, RightLeg: s.clone().setX(-s.x), LeftLeg: s };
     if (foot) { m.RightFoot = foot.clone().setX(-foot.x); m.LeftFoot = foot; } else if (rest.LeftFoot && rest.RightFoot) { m.RightFoot = rest.RightFoot.d.clone(); m.LeftFoot = rest.LeftFoot.d.clone(); } return [[0, m]]; };
   const all = { ...KEYS,
-    sit: sitKeys(SEAT.sit / SCALE, -.05, .07, null, { Spine: PV(0, 1, -.06), Spine1: PV(0, 1, -.02), RightArm: PV(-.14, -.88, .45), RightForeArm: PV(.12, -.32, .94), LeftArm: PV(.14, -.88, .45), LeftForeArm: PV(-.12, -.32, .94) }),
+    sit: sitKeys(SEAT.sit / SCALE, -.05, .07, null, { Spine: PV(0, 1, .04), Spine1: PV(0, 1, .06), Spine2: PV(0, 1, .05), RightArm: PV(-.2, -.8, .56), RightForeArm: PV(.2, -.5, .84), RightHand: PV(.1, -.6, .8), LeftArm: PV(.2, -.8, .56), LeftForeArm: PV(-.2, -.5, .84) }),
     groundsit: sitKeys(SEAT.groundsit / SCALE, .26, .18, PV(.12, .5, .86), { Spine: PV(0, .9, -.42), Spine1: PV(0, .96, -.26), Spine2: PV(0, .98, -.18), RightArm: PV(-.3, -.8, -.52), RightForeArm: PV(-.2, -.9, -.4), LeftArm: PV(.3, -.8, -.52), LeftForeArm: PV(.2, -.9, -.4) }) };
   const keys = {}; for (const k in all) keys[k] = all[k].map(([t, dirs]) => { const m = {}; for (const n of ORDER) if (dirs[n] && rest[n]) m[n] = tq(n, dirs[n]); return [t, m]; });
   return { bones, keys, M, bind };
@@ -118,15 +123,21 @@ async function loadOne(i) {
   const [g, clipsRaw] = await Promise.all([loadModel(FILES[i][0]), fetch(FILES[i][1]).then(r => { if (!r.ok) throw new Error('anim ' + r.status); return r.json(); })]);
   const model = g.scene, root = new THREE.Group(), body = new THREE.Group(); body.add(model); root.add(body); root.scale.setScalar(SCALE); root.visible = false;
   const faces = [], hue = { h: { value: 0 }, s: { value: 1 } }, outMats = [];
+  const softHair = [];
   model.traverse(o => {
     if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
-    const m = o.material, n = m.name || '';
-    if (/AvatarHead|AvatarBody/.test(n)) { m.roughness = .58; m.metalness = 0; }
+    let m = o.material; const n = m.name || '';
+    if (/AvatarHead|AvatarBody/.test(n)) { o.material = m = skinMat(m); }
+    else if (/hair/i.test(n) && m.transparent) softHair.push(o);
     else if (/Eyeball/.test(n)) { m.roughness = .08; }
     else if (/outfit/.test(n)) { m.roughness = .88; outfitMat(m, hue); outMats.push(m); }
     else if (/Teeth/.test(n)) { m.roughness = .35; }
     if (o.morphTargetDictionary) faces.push(o);
   });
+  // hair in two passes: a solid core that sorts properly, then the soft see-through tips on top
+  for (const o of softHair) { const soft = o.material, solid = soft.clone(); solid.transparent = false; solid.alphaTest = .5; solid.depthWrite = true; o.material = solid;
+    soft.alphaTest = 0; soft.depthWrite = false; const tips = new THREE.SkinnedMesh(o.geometry, soft); tips.bind(o.skeleton, o.bindMatrix); tips.position.copy(o.position); tips.quaternion.copy(o.quaternion); tips.scale.copy(o.scale);
+    tips.renderOrder = 2; tips.frustumCulled = false; tips.castShadow = false; o.parent.add(tips); }
   scene.add(root);
   const mixer = new THREE.AnimationMixer(model), clips = {}; for (const c of decodeClips(clipsRaw)) clips[c.name] = c;
   const act = {}; for (const k of ['idle', 'walk', 'run', 'dance']) { act[k] = mixer.clipAction(clips[k]); act[k].enabled = true; }
@@ -138,14 +149,27 @@ async function loadOne(i) {
   return { root, body, model, mixer, act, add, rig, arms: {}, cur: 'idle', faces, hue, outMats, mask, phone, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
 }
 
+const asked = new Set();
+// load a side character the first time the game needs her
+export function wantAvatar(i) { if (AV[i] || asked.has(i) || !avatarsReady) return; asked.add(i); loadOne(i).then(m => { AV[i] = m; }).catch(e => { console.warn('avatar not loaded', i, e); asked.delete(i); }); }
 export async function loadAvatars() {
   try { const r = await Promise.all([loadOne(0), loadOne(1)]); AV[0] = r[0]; AV[1] = r[1]; avatarsReady = true;
-    loadOne(3).then(m => { AV[3] = m; }).catch(e => console.warn('Pia not loaded', e));   // the side characters come after the heroes, so the game starts as fast as before
-    loadOne(2).then(m => { AV[2] = m; }).catch(e => console.warn('Mae not loaded', e));
+    wantAvatar(3);   // Pia comes right after the heroes (she meets you at the station); Mae only loads when you get near her club
     return true; }
   catch (e) { console.warn('Avatars not loaded, using built-in heroes', e); return false; }
 }
 
+// skin: light sinks in and comes back out softer and warmer at the edge of shadows (a cheap subsurface look), with a faint velvet sheen
+function skinMat(m) {
+  const p = new THREE.MeshPhysicalMaterial({ name: m.name, map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap, color: m.color.clone(), roughness: .5, metalness: 0,
+    specularIntensity: .5, sheen: .35, sheenRoughness: .55, sheenColor: new THREE.Color(0xffc8b4) });
+  if (m.normalMap) p.normalScale.copy(m.normalScale);
+  p.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+    'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',
+    'float wNL = dot( geometryNormal, directLight.direction ); vec3 sss = clamp( ( vec3( wNL ) + vec3( .5, .24, .16 ) ) / vec3( 1.5, 1.24, 1.16 ), 0., 1. ); reflectedLight.directDiffuse += sss * sss * directLight.color * BRDF_Lambert( material.diffuseColor );')); };
+  p.customProgramCacheKey = () => 'skin-sss-1';
+  return p;
+}
 function setMorph(a, name, v) { for (const f of a.faces) { const k = f.morphTargetDictionary[name]; if (k !== undefined) f.morphTargetInfluences[k] = v; } }
 function fade(a, to, dur) { if (a.cur === to) return; const from = a.act[a.cur], nx = a.act[to]; nx.reset(); nx.setEffectiveWeight(1); nx.play(); if (from) nx.crossFadeFrom(from, dur, false); a.cur = to; }
 
@@ -159,6 +183,13 @@ function holdPhone(a, act) {
   const on = !!(act && act.phone && act.w > .6); a.phone.visible = on; if (!on) return;
   const m = a.rig.bones.RightHandMiddle1 || a.rig.bones.RightHand, h = a.rig.bones.Head; if (!m || !h) { a.phone.visible = false; return; }
   m.getWorldPosition(_hp); h.getWorldPosition(_hd); a.phone.position.copy(_hp); a.phone.lookAt(_hd);
+}
+// The first time a character is drawn, the browser has to build her shaders (skin, eyes, hair, shadow, outline
+// passes), which stalls the first seconds of play on a fresh visit. While the title screen is up, each loaded
+// character is drawn a few times deep under the street, where the road hides her, so that work is done early.
+export function warmAvatars(x, gy, y, from = 0) {
+  for (let i = from; i < AV.length; i++) { const a = AV[i]; if (!a || (a.warmN || 0) >= 4 || a.root.visible) continue;   // (one already on show this frame is left alone)
+    a.warmN = (a.warmN || 0) + 1; a.root.visible = true; a.root.position.set(x + i * 40, gy - 90, y); a.root.updateMatrixWorld(true); }
 }
 export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = false; a.mask.visible = false; a.phone.visible = false; for (const id in a.arms) if (a.arms[id]) a.arms[id].visible = false; } }
 // i: 0 nova, 1 dex. mode: idle, walk, run, talk, down, dance. speed in units/s (for stride sync)

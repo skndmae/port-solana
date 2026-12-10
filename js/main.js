@@ -41,6 +41,7 @@ function autoTune(avg, now) {
   if (i >= 0 && i < cap && avg < .02 && (downs[LV[i + 1]] || 0) < 2 && now - lastDown > 30000) { if (++fastWins >= 3) { fastWins = 0; applyQuality(LV[i + 1]); } }
   else fastWins = 0;
 }
+let simErrs = 0; const simErr = err => { if (simErrs++ < 3) setTimeout(() => { throw err; }); };
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.min(.05, (now - last) / 1000); last = now; ema = lerp(ema, raw, .05);
@@ -48,7 +49,8 @@ function frame(now) {
   const live = G.state === 'play' || G.state === 'dead' || G.state === 'title' || G.state === 'cut';
   if (live) {
     G.slowT -= raw; const tgt = G.slowT > 0 && G.cars.some(c => c.driver === 'player' && c.air) ? .5 : G.tsTarget; G.ts = lerp(G.ts, tgt, .15); const dt = raw * G.ts;
-    updateGame(dt, raw); updateCars(dt); carPed(); updatePeds(dt);
+    // one broken step must not stop the picture: each part runs on its own, and the first few errors are still reported
+    try { updateGame(dt, raw); } catch (err) { simErr(err); } try { updateCars(dt); carPed(); } catch (err) { simErr(err); } try { updatePeds(dt); } catch (err) { simErr(err); }
     for (let i = G.parts.length - 1; i >= 0; i--) { const p = G.parts[i]; p.life -= dt; if (p.life <= 0) { G.parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; p.h += p.vh * dt; if (p.fire) { p.vh -= 200 * dt; if (p.h < 0) { p.h = 0; p.vh *= -.3; } } else { p.vx *= .98; p.vy *= .98; } }
     if (G.needPopulate) { G.needPopulate = false; populate(); }
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }

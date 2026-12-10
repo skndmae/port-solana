@@ -132,7 +132,7 @@ export function ctrlGroup(c, heading) { const d = heading - CTRL[c].ax; return M
 // 0 red, 1 amber, 2 green, 3 red and amber (about to turn green)
 export function lightState(c, grp, T) {
   if (c < 0) return 2; const p = (T + CTRL[c].off) % CYCLE, q = grp ? (p + CYCLE / 2) % CYCLE : p;
-  return q < 12 ? 2 : q < 15 ? 1 : q >= 31 ? 3 : 0;
+  return q < 11 ? 2 : q < 14 ? 1 : q >= 31 ? 3 : 0;   // green 11 s, amber 3 s, then 2 s of red all round before the other way gets green
 }
 
 /* ---------- polylines ---------- */
@@ -183,6 +183,16 @@ export function laneOff(e, dir, k) { const lw = e.lw; return dir > 0 ? -e.w / 2 
 export const lanesOn = (e, dir) => dir > 0 ? e.lf : e.lb;
 // a point on lane k at distance d travelled from the start of the edge in this direction
 export function lanePt(e, dir, k, d, out) { const s = dir > 0 ? d : e.len - d; linePt(e, s, laneOff(e, dir, k), out); if (dir < 0) out[2] += Math.PI; return out; }
+// light phases by how the roads at each junction actually meet: the approaches split into two groups of roughly parallel
+// roads (worked out on doubled angles, where opposite directions coincide), so diagonal junctions never get green both ways
+{ const H = CTRL.map(() => []); for (const e of RE) { if (!e.drive) continue; for (const [idx, c] of e.sigs) H[c].push(linePt(e, e.cum[idx], 0, [])[2]); }
+  CTRL.forEach((C, c) => { const v = H[c].map(h => [Math.cos(2 * h), Math.sin(2 * h)]); if (v.length < 2) return;
+    let a = 0, b = 1, md = -1; for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) { const d = 1 - (v[i][0] * v[j][0] + v[i][1] * v[j][1]); if (d > md) { md = d; a = i; b = j; } }
+    if (md < .3) return;   // all the roads run the same way (a crossing on a straight road): keep the map's axis
+    let m0 = v[a].slice(), m1 = v[b].slice();
+    for (let it = 0; it < 5; it++) { const s0 = [0, 0], s1 = [0, 0]; for (const p of v) { const t = p[0] * m0[0] + p[1] * m0[1] >= p[0] * m1[0] + p[1] * m1[1] ? s0 : s1; t[0] += p[0]; t[1] += p[1]; } if (Math.hypot(s0[0], s0[1]) > 1e-6) m0 = s0; if (Math.hypot(s1[0], s1[1]) > 1e-6) m1 = s1; }
+    const c0 = Math.atan2(m0[1], m0[0]) / 2, c1 = Math.atan2(m1[1], m1[0]) / 2; let dl = ((c1 - c0) % Math.PI + Math.PI) % Math.PI; if (dl > Math.PI / 2) dl -= Math.PI;
+    if (Math.abs(dl) < .15) return; C.ax = c0 + dl / 2 - Math.sign(dl) * Math.PI / 4; }); }
 // stop lines: where traffic in each direction must wait for the lights
 for (const e of RE) {
   e.stops = { 1: [], '-1': [] }; if (!e.drive) continue;

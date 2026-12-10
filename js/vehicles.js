@@ -1,7 +1,7 @@
 // Port Solana: car models, driving physics, traffic and police AI.
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, spots, G, player, ppos, lastSeen, pushOut, groundH, solidAt3, PLAY } from './core.js';
-import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState } from './city.js';
+import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState, laneOff, K } from './city.js';
 import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL } from './gfx.js';
 import { buildCar, buildWheel, carInfo as shapeInfo } from './carmodel.js';
 import { makePed, fleeFrom, say, knock, witness, spawnArguer } from './people.js';
@@ -67,10 +67,16 @@ export function physCar(c, dt) {
   c.a += st * dt; c.yr = st; fx = Math.cos(c.a); fy = Math.sin(c.a); const rx = -fy, ry = fx; vf = c.vx * fx + c.vy * fy; let vr = c.vx * rx + c.vy * ry;
   const thr = dead ? 0 : i.t, brk = dead ? 1 : i.b, sand = false;
   const wetGrip = 1 - G.wet * .25;
-  if (brk > 0) { if (vf > 10) vf -= 560 * brk * dt; else if (vf > -c.max * .35) vf -= c.acc * .55 * brk * dt; }
+  // traffic drives by a wanted acceleration (smooth, no on/off pedals); everyone but you holds still when braking
+  // instead of rolling into reverse, unless they really mean to back up (rv)
+  const aiDrive = !dead && c.driver === 'npc' && c.ai && i.acc != null && !i.rv, hold = c !== player.car && !i.rv;
+  if (aiDrive) { const cap = c.acc * (1 - Math.max(0, vf) / c.max * .45);
+    if (vf < -.5) { vf = Math.min(0, vf + 300 * dt); if (i.acc > 0) vf += Math.min(i.acc, cap) * dt; }   // nudged backwards by a bump: settle, don't charge forward into it again
+    else { vf = Math.max(0, vf) + clamp(i.acc, -560, cap) * dt; if (vf < 0) vf = 0; } }   // braking stops the car, it never pushes it backwards
+  else if (brk > 0) { if (hold) { vf = vf > 0 ? Math.max(0, vf - 560 * brk * dt) : Math.min(0, vf + 560 * brk * dt); } else if (vf > 10) vf -= 560 * brk * dt; else if (vf > -c.max * .35) vf -= c.acc * .55 * brk * dt; }
   else if (thr > 0) { if (vf < c.max) vf += c.acc * thr * dt * (vf < 0 ? 2.2 : 1) * (1 - Math.max(0, vf) / c.max * .45); }
   else vf -= Math.sign(vf) * Math.min(Math.abs(vf), 75 * dt);
-  vf -= vf * (sand ? 1.3 : .18) * dt; if (vf > c.max) vf = lerp(vf, c.max, .08); if (i.h) vf -= vf * .6 * dt;
+  if (!aiDrive) vf -= vf * (sand ? 1.3 : .18) * dt; if (vf > c.max) vf = lerp(vf, c.max, .08); if (i.h) vf -= vf * .6 * dt;
   vr -= vr * Math.min(1, (i.h ? 1.4 : c.grip * wetGrip) * dt);
   c.vx = fx * vf + rx * vr; c.vy = fy * vf + ry * vr; c.vf = vf; c.vr = vr; c.x += c.vx * dt; c.y += c.vy * dt;
   c.spin -= vf * dt / 3.9; c.steer = lerp(c.steer, (dead ? 0 : i.s) * .45, .25);
@@ -90,12 +96,13 @@ export function dmg(c, a) {
   if (c.dead) return; c.hp -= a;
   if (c.hp <= 0) { c.hp = 0; if (!c.fire) { c.fire = 4; if (c.driver === 'npc' || c.driver === 'cop') { const p = ejectDriver(c); fleeFrom(p, c.x, c.y, 3); say(p, "It's gonna blow!"); } if (c === player.car) toast('Your ride is on fire. Get out!'); } }
 }
+// (soft: a slow nudge between two cars that are not yours does not bounce them apart)
 export function carCar(a, b) {
   if (a.gone || b.gone || Math.abs(a.x - b.x) > 60 || Math.abs(a.y - b.y) > 60 || Math.abs(a.h - b.h) > 14) return;
   const ca = carCircles(a), cb = carCircles(b), ra = a.w / 2 + 1, rb = b.w / 2 + 1;
   for (const p of ca) for (const q of cb) { const dx = p[0] - q[0], dy = p[1] - q[1], d = Math.hypot(dx, dy), m = ra + rb;
     if (d < m && d > .001) { const nx = dx / d, ny = dy / d, pen = m - d, ta = a.mass + b.mass; a.x += nx * pen * b.mass / ta; a.y += ny * pen * b.mass / ta; b.x -= nx * pen * a.mass / ta; b.y -= ny * pen * a.mass / ta;
-      const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; if (rv < 0) { const j = -1.3 * rv / (1 / a.mass + 1 / b.mass); a.vx += j * nx / a.mass; a.vy += j * ny / a.mass; b.vx -= j * nx / b.mass; b.vy -= j * ny / b.mass; const imp = -rv;
+      const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; if (rv < 0) { const soft = rv > -90 && a.driver !== 'player' && b.driver !== 'player', j = -(soft ? 1.05 : 1.3) * rv / (1 / a.mass + 1 / b.mass); a.vx += j * nx / a.mass; a.vy += j * ny / a.mass; b.vx -= j * nx / b.mass; b.vy -= j * ny / b.mass; const imp = -rv;
         if (imp > 60) { dmg(a, (imp - 50) * .1); dmg(b, (imp - 50) * .1); crashFx((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, a.gh + 6, imp, a === player.car ? a : b); onCarHit(a, b, imp, nx, ny); } } return; } }
 }
 let lastBump = 0;
@@ -168,43 +175,210 @@ function followRoad(c, goal) {
   else { const nx = ai.nx; laneAt(nx.e, nx.dir, Math.min(ai.k, Math.max(1, lanesN(nx.e, nx.dir)) - 1), Math.min(nx.e.len, ai.d + L - e.len), _p); tx = _p[0]; ty = _p[1]; }
   return [tx, ty, sp];
 }
-export function trafficAI(c, dt) {
-  if (c.ai.argueT > 0) { c.ai.argueT -= dt; c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; return; }
-  if (!c.ai.e) { const keep = c.ai.cruise; toTraffic(c); if (keep) c.ai.cruise = keep; if (!c.ai.e) { c.inp.t = 0; c.inp.b = 1; return; } }
+/* ---------- traffic: a planned route, a smooth path along it, distance keeping and giving way ----------
+   Every traffic car plans two or three streets ahead and drives along a path made of its lanes, with a curve through
+   each junction. Speed comes from the Intelligent Driver Model (the standard model in traffic simulators): the car
+   keeps a time gap to whatever is ahead on its path (cars, people, a red light, a junction it has to give way at),
+   accelerates gently and brakes comfortably, and only brakes hard in a real emergency. */
+const UK = K;                                            // world units per metre
+const A_MAX = 2.6 * UK, B_COMF = 3 * UK, B_EMER = 560, T_GAP = 1.15, S_0 = 2 * UK, A_LAT = 3 * UK;
+const STEP = 9, PMAX = 180;
+let uidN = 1;
+const _r = [0, 0, 0], _s = [0, 0, 0];
+const endOf = (e, dir) => dir > 0 ? e.b : e.a, startOf = (e, dir) => dir > 0 ? e.a : e.b;
+// how far before the end of a road the curve through the junction starts (half the widest crossing road)
+function cutAt(e, node) { const key = node === e.a ? 'cA' : 'cB'; if (e[key] !== undefined) return e[key]; let w = 0; for (const o of RN[node].all) if (o.e !== e) w = Math.max(w, o.e.w); return e[key] = Math.min(e.len * .42, w / 2 + 1.2 * UK); }
+function lanePos(e, dir, d, off, out) { const s = dir > 0 ? d : e.len - d; linePt(e, clamp(s, 0, e.len), off, out); if (dir < 0) out[2] += Math.PI; return out; }
+const laneO = (e, dir, k) => lanesN(e, dir) > 0 ? laneOff(e, dir, k) : 0;
+// which way the route bends from one road onto the next: + right, - left (radians)
+function turnOf(e, dir, nx) { return angDiff(lanePos(nx.e, nx.dir, Math.min(4, nx.e.len), 0, _s)[2], lanePos(e, dir, Math.max(0, e.len - 4), 0, _r)[2]); }
+// the lane to arrive in on the next road: the right lane after a right turn, the left lane after a left turn
+function laneAfter(k, nx, turn) { const n = Math.max(1, lanesN(nx.e, nx.dir)); return turn > .5 ? n - 1 : turn < -.5 ? 0 : Math.min(k, n - 1); }
+function laneBefore(k, e, dir, turn) { const n = Math.max(1, lanesN(e, dir)); return turn > .5 ? n - 1 : turn < -.5 ? 0 : Math.min(k, n - 1); }
+// the next road at a junction, as pickNext but for any road on the route
+function nextFrom(e, dir, prevN) {
+  const n = RN[endOf(e, dir)], h0 = lanePos(e, dir, Math.max(0, e.len - 1), 0, _r)[2];
+  let opts = n.out.filter(o => o.e !== e && o.e.drive && o.e.cls <= 4);
+  if (!opts.length) opts = n.all.filter(o => o.e.drive);   // dead end (or the edge of the map): turn round
+  if (!opts.length) return null;
+  let tot = 0; const w = [];
+  for (const o of opts) { const turn = Math.abs(angDiff(lanePos(o.e, o.dir, Math.min(1, o.e.len), 0, _s)[2], h0)); const wt = (Math.cos(turn) + 1.25) * (o.e.cls <= 1 ? 1.5 : o.e.cls === 2 ? 1.2 : o.e.cls >= 4 ? .12 : 1) * (turn > 2.6 ? .05 : 1) * (o.e === e ? .02 : 1); w.push(wt); tot += wt; }
+  let r = Math.random() * tot; for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) return { e: opts[i].e, dir: opts[i].dir }; } return { e: opts[0].e, dir: opts[0].dir };
+}
+// plan the route ahead: the next road and the one after, the lanes to use and the turn at each junction
+function planRoute(c) {
   const ai = c.ai;
-  const [tx, ty, sp] = followRoad(c), e = ai.e, dA = angDiff(Math.atan2(ty - c.y, tx - c.x), c.a);
-  let tgt = ai.cruise * CRUISE[e.cls] / 125; if (Math.abs(dA) > .35) tgt = Math.min(tgt, 70);
-  // slow for the corner ahead
-  const toEnd = e.len - ai.d; if (ai.nx && toEnd < 160) { const turn = Math.abs(angDiff(headAt(ai.nx.e, ai.nx.dir, 4), headAt(e, ai.dir, e.len - 1))); if (turn > .45) tgt = Math.min(tgt, lerp(tgt, turn > 1.2 ? 52 : 80, clamp((160 - toEnd) / 110, 0, 1))); }
-  // traffic lights: stop at the line on red and amber, unless too close to stop
-  const st = e.stops[ai.dir]; if (st) for (const s of st) { const dd = s.d - ai.d; if (dd < -3) continue; if (dd > 170) break; const ls = lightState(s.c, s.g, G.T);
-    if (ls !== 2 && !(ls === 1 && dd < 28)) tgt = Math.min(tgt, clamp((dd - 6) * 2.2, 0, ai.cruise)); break; }
-  let blocked = false;
-  if (ai.ig > 0) ai.ig -= dt; else {
-    const cf = Math.cos(c.a), cs = Math.sin(c.a); const chk = (x, y, len, w) => { const dx = x - c.x, dy = y - c.y; if (dx * dx + dy * dy > 12000) return false; const al = dx * cf + dy * cs, lat = -dx * cs + dy * cf; return al > 0 && al < len && Math.abs(lat) < w; };
-    for (const o of G.cars) { if (o === c || o.gone) continue; if (chk(o.x, o.y, c.l / 2 + o.l / 2 + 26, 17)) { blocked = true; break; } }
-    if (!blocked) for (const p of G.peds) { if (p.mode !== 'down' && chk(p.x, p.y, c.l / 2 + 30, 14)) { blocked = true; break; } }
-    if (!blocked && player.mode === 'foot' && G.state !== 'title' && chk(player.x, player.y, c.l / 2 + 34, 15)) blocked = true;
+  if (!ai.nx) { ai.nx = nextFrom(ai.e, ai.dir, ai.prevN); if (ai.nx) { ai.nx.turn = turnOf(ai.e, ai.dir, ai.nx); ai.nx.k = laneAfter(ai.k, ai.nx, ai.nx.turn); ai.want = laneBefore(ai.k, ai.e, ai.dir, ai.nx.turn); } }
+  if (ai.nx && !ai.nx2 && ai.nx.e.len < 420) { const nx = ai.nx; ai.nx2 = nextFrom(nx.e, nx.dir, startOf(nx.e, nx.dir)); if (ai.nx2) { ai.nx2.turn = turnOf(nx.e, nx.dir, ai.nx2); nx.k = laneBefore(nx.k, nx.e, nx.dir, ai.nx2.turn); ai.nx2.k = laneAfter(nx.k, ai.nx2, ai.nx2.turn); } }
+}
+// lane offset on the current road at distance d, blending across a lane change
+// (side steps, to pass a parked car or make room for one, are kept as + right of the way the car drives)
+function offNow(ai, d) { const e = ai.e, dir = ai.dir; if (!lanesN(e, dir)) return 0; const side = ((ai.bypC || 0) + (ai.nudge || 0)) * (dir > 0 ? 1 : -1), o1 = laneOff(e, dir, ai.k), lc = ai.lc; if (!lc) return o1 + side; const o0 = laneOff(e, dir, lc.from), t = clamp((d - lc.s0) / Math.max(1, lc.s1 - lc.s0), 0, 1); return o0 + (o1 - o0) * t * t * (3 - 2 * t) + side; }
+// the path ahead as points every few metres, with the distance along it
+function buildPath(c, need) {
+  const ai = c.ai, P = c.pth || (c.pth = { x: new Float32Array(PMAX), y: new Float32Array(PMAX), s: new Float32Array(PMAX), n: 0, end: 0 }); let n = 0, acc = 0;
+  const push = (x, y) => { if (n) { const l = Math.hypot(x - P.x[n - 1], y - P.y[n - 1]); if (l < 1) return; acc += l; } if (n < PMAX) { P.x[n] = x; P.y[n] = y; P.s[n] = acc; n++; } };
+  push(c.x, c.y);
+  const legs = [{ e: ai.e, dir: ai.dir, from: ai.d, k: ai.k, cur: true }]; if (ai.nx) legs.push({ e: ai.nx.e, dir: ai.nx.dir, k: ai.nx.k }); if (ai.nx && ai.nx2) legs.push({ e: ai.nx2.e, dir: ai.nx2.dir, k: ai.nx2.k });
+  P.end = 0;
+  for (let i = 0; i < legs.length && acc < need; i++) {
+    const L = legs[i], nx = legs[i + 1], e = L.e, d0 = i === 0 ? L.from + 2 : (L.cin || 0), cutE = nx ? cutAt(e, endOf(e, L.dir)) : 0, d1 = Math.max(d0, e.len - cutE);
+    const off = d => L.cur ? offNow(ai, d) : laneO(e, L.dir, L.k);
+    for (let d = d0; d <= d1 && acc < need; d += STEP) { lanePos(e, L.dir, d, off(d), _r); push(_r[0], _r[1]); }
+    lanePos(e, L.dir, d1, off(d1), _r); push(_r[0], _r[1]);
+    if (!nx) { P.end = acc; break; }   // nowhere to go after this road: the path ends here
+    // the curve through the junction: from the end of this lane to the start of the next, bending round the corner
+    const cutS = cutAt(nx.e, startOf(nx.e, nx.dir)); nx.cin = cutS;
+    const x0 = _r[0], y0 = _r[1], h0 = _r[2]; lanePos(nx.e, nx.dir, cutS, laneO(nx.e, nx.dir, nx.k), _s); const x2 = _s[0], y2 = _s[1], h2 = _s[2];
+    let cx = (x0 + x2) / 2, cy = (y0 + y2) / 2; const den = Math.cos(h0) * Math.sin(h2) - Math.sin(h0) * Math.cos(h2);
+    if (Math.abs(den) > .08) { const t = ((x2 - x0) * Math.sin(h2) - (y2 - y0) * Math.cos(h2)) / den, ix = x0 + Math.cos(h0) * t, iy = y0 + Math.sin(h0) * t; if (t > 0 && Math.hypot(ix - x0, iy - y0) < 2.5 * (cutE + cutS) + 10) { cx = ix; cy = iy; } }
+    for (let k = 1; k <= 6; k++) { const t = k / 6, u = 1 - t; push(u * u * x0 + 2 * u * t * cx + t * t * x2, u * u * y0 + 2 * u * t * cy + t * t * y2); }
   }
-  if (blocked) { ai.wait += dt; if (ai.wait > 1.8 && !ai.honked && G.state === 'play' && dist(c.x, c.y, ppos().x, ppos().y) < 380) { ai.honked = 1; sfx('honk'); witness(c.x, c.y, 'horn', c); } if (ai.wait > 4.5) { ai.ig = 1.4; ai.wait = 0; ai.honked = 0; } c.inp.t = 0; c.inp.b = 1; }
-  else { ai.wait = 0; ai.honked = 0; c.inp.t = sp < tgt ? 1 : 0; c.inp.b = sp > tgt + 30 ? .7 : tgt < 5 && sp > 2 ? 1 : 0; }
-  c.inp.s = clamp(dA * 2.4, -1, 1); c.inp.h = 0;
-  // wedged against a kerb or a wall: back up and try again, or quietly leave if nobody is looking
-  if (sp < 12 && !blocked && tgt > 5) ai.stk = (ai.stk || 0) + dt; else ai.stk = 0;
-  if (ai.stk > 3.5) { ai.stk = 0; if (!seenByCam(c.x, c.y)) { removeCar(c); return; } ai.rev = 1.2; }
-  if (ai.rev > 0) { ai.rev -= dt; c.inp.t = 0; c.inp.b = 1; c.inp.s = -c.inp.s; }
+  P.n = n; P.len = acc; return P;
+}
+// a point at distance s along the path
+function pathAt(P, s, out) { const n = P.n; if (n < 2) { out[0] = P.x[0]; out[1] = P.y[0]; return out; } let i = 1; while (i < n - 1 && P.s[i] < s) i++; const s0 = P.s[i - 1], s1 = P.s[i], t = s1 > s0 ? clamp((s - s0) / (s1 - s0), 0, 1) : 0; out[0] = P.x[i - 1] + (P.x[i] - P.x[i - 1]) * t; out[1] = P.y[i - 1] + (P.y[i] - P.y[i - 1]) * t; out[2] = Math.atan2(P.y[i] - P.y[i - 1], P.x[i] - P.x[i - 1]); return out; }
+// the closest point of the path to (x, y) within reach: [distance along, distance off the path, heading there]
+function onPath(P, x, y, reach) { let best = 1e18, bi = -1; for (let i = 1; i < P.n; i++) { if (P.s[i] > reach) break; const dx = x - P.x[i], dy = y - P.y[i], d = dx * dx + dy * dy; if (d < best) { best = d; bi = i; } }
+  if (bi < 0) return null; const ax = P.x[bi - 1], ay = P.y[bi - 1], bx = P.x[bi], by = P.y[bi], vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy || 1, t = clamp(((x - ax) * vx + (y - ay) * vy) / l2, 0, 1), px = ax + vx * t, py = ay + vy * t;
+  return [P.s[bi - 1] + t * Math.sqrt(l2), Math.hypot(x - px, y - py), Math.atan2(vy, vx)]; }
+// does car c have to give way at the junction ahead? (no lights: bigger road first, then the car from the right; left turns wait for oncoming traffic)
+function mustYield(c, toEntry) {
+  const ai = c.ai, N = endOf(ai.e, ai.dir), node = RN[N], hA = lanePos(ai.e, ai.dir, Math.max(0, ai.e.len - 4), 0, _r)[2], myTurn = ai.nx ? ai.nx.turn : 0, lit = node.ctrl >= 0;
+  const rJ = cutAt(ai.e, N) + 6; let need = false; ai.yby = null;
+  for (const b of G.cars) {
+    if (b === c || b.gone || !b.ai || !b.ai.e || b.dead) continue; const bi = b.ai, vb = Math.hypot(b.vx, b.vy);
+    // somebody already crossing in the junction (not just following my way): wait for them
+    const dn = Math.hypot(b.x - node.x, b.y - node.y);
+    if (dn < rJ && vb > 8 && bi.e !== ai.e && Math.cos(angDiff(b.a, hA)) < .85 && !(lit && Math.abs(angDiff(b.a, hA)) > 2.6)) { if (!lit) { need = true; ai.yby = b; break; } }
+    if (endOf(bi.e, bi.dir) !== N || bi.e === ai.e) continue;
+    const toB = bi.e.len - bi.d; if (toB > 150 + vb * 1.6 || toB < -5) continue;
+    if (bi.why === 'car' && bi.gap < 30) continue;                       // stuck in a queue behind someone: not coming through yet
+    if (toB > 30 && toB / Math.max(vb, 1) > 5) continue;                  // still far away: there is time to go first
+    const hB = lanePos(bi.e, bi.dir, Math.max(0, bi.e.len - 4), 0, _s)[2], rel = angDiff(hB, hA), bTurn = bi.nx ? bi.nx.turn : 0;
+    // left turn across oncoming traffic: wait for it (with or without lights)
+    if (Math.abs(rel) > 2.3) { if (myTurn < -.5 && bTurn > -.5 && (vb > 10 || toB < 40)) { need = true; ai.yby = b; break; } continue; }
+    if (lit) continue;   // the lights sort out the crossing directions
+    let yieldTo = false;
+    if (bi.e.cls < ai.e.cls - 0 && !(ai.e.cls <= 1 && bi.e.cls <= 1)) yieldTo = true;           // the bigger road has priority
+    else if (bi.e.cls > ai.e.cls && !(ai.e.cls <= 1 && bi.e.cls <= 1)) yieldTo = false;
+    else yieldTo = rel < -.6 && rel > -2.4;                                                        // equal roads: right before left
+    if (!yieldTo) continue;
+    // they are coming (or waiting at the line with priority): give way unless I am already well inside
+    if (vb > 6 || toB < 30) { need = true; ai.yby = b; break; }
+  }
+  // cars each waiting for another (four at a crossing, or two waiting for each other): the one who has waited longest goes
+  const yb = ai.yby; if (need && ai.yw > 3.5 && yb && yb.ai && yb.ai.yielding && (ai.yw > (yb.ai.yw || 0) + .3 || (Math.abs(ai.yw - (yb.ai.yw || 0)) <= .3 && c.uid < (yb.uid || 0)))) need = false;
+  return need;
+}
+export function trafficAI(c, dt) {
+  const ai = c.ai; if (!c.uid) c.uid = uidN++;
+  if (ai.argueT > 0) { ai.argueT -= dt; c.inp.acc = -B_COMF * 2; c.inp.b = 1; c.inp.t = 0; c.inp.s = 0; c.inp.h = 0; c.inp.rv = 0; return; }
+  if (!ai.e) { const keep = ai.cruise; toTraffic(c); if (keep) c.ai.cruise = keep; if (!c.ai.e) { c.inp.acc = -B_COMF; c.inp.b = 1; return; } return trafficAI(c, dt); }   // toTraffic gives the car a new brain: carry on with that one
+  const vf = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a), v = Math.max(0, vf);
+  // where am I on my road, and step onto the next road once I am through the junction
+  let e = ai.e; let pr = lineProj(e, c.x, c.y); ai.d = ai.dir > 0 ? pr[0] : e.len - pr[0]; ai.lat = pr[2];
+  planRoute(c);
+  if (ai.nx) { const nx = ai.nx, p2 = lineProj(nx.e, c.x, c.y), d2 = nx.dir > 0 ? p2[0] : nx.e.len - p2[0];
+    if (ai.d > e.len - 2 || (ai.d > e.len - cutAt(e, endOf(e, ai.dir)) - 4 && d2 > 1 && d2 < nx.e.len && p2[2] < pr[2])) {
+      ai.prevN = startOf(nx.e, nx.dir); ai.e = nx.e; ai.dir = nx.dir; ai.k = nx.k || 0; ai.lc = null; ai.byp = 0; ai.bypObj = null; ai.nx = ai.nx2 || null; ai.nx2 = null; ai.yw = 0;
+      e = ai.e; pr = lineProj(e, c.x, c.y); ai.d = ai.dir > 0 ? pr[0] : e.len - pr[0]; ai.lat = pr[2]; planRoute(c);
+      if (ai.nx) ai.want = laneBefore(ai.k, e, ai.dir, ai.nx.turn); } }
+  // change lanes in good time before a turn, when the lane beside is free
+  const toEnd = e.len - ai.d, nL = lanesN(e, ai.dir);
+  if (!ai.lc && ai.want !== undefined && ai.want !== ai.k && nL > 1 && toEnd > 45) {
+    let free = true; const o0 = laneOff(e, ai.dir, ai.want);
+    for (const o of G.cars) { if (o === c || o.gone || !o.ai || o.ai.e !== e || o.ai.dir !== ai.dir) continue; const pp = lineProj(e, o.x, o.y), od = ai.dir > 0 ? pp[0] : e.len - pp[0]; if (Math.abs(od - ai.d) < 55 && Math.abs(pp[1] - o0) < e.lw * .6) { free = false; break; } }
+    if (free) { ai.lc = { from: ai.k, s0: ai.d + 4, s1: ai.d + 4 + clamp(toEnd - cutAt(e, endOf(e, ai.dir)) - 8, 25, 70) }; ai.k = ai.want; } }
+  if (ai.lc && ai.d > ai.lc.s1) ai.lc = null;
+  // the path ahead and the speed it allows
+  const reach = 70 + v * 2.6, P = buildPath(c, Math.max(reach, 60 + v * v / (2 * B_COMF)) + 20);
+  let v0 = ai.cruise * CRUISE[e.cls] / 125;
+  for (let i = 2; i < P.n - 1; i++) { const h1 = Math.atan2(P.y[i] - P.y[i - 1], P.x[i] - P.x[i - 1]), h2 = Math.atan2(P.y[i + 1] - P.y[i], P.x[i + 1] - P.x[i]), ds = Math.max(2, (P.s[i + 1] - P.s[i - 1]) / 2), dh = Math.abs(angDiff(h2, h1));
+    if (dh < .02) continue; const vc = Math.sqrt(A_LAT * ds / dh), va = Math.sqrt(vc * vc + 2 * B_COMF * Math.max(0, P.s[i] - c.l / 2)); if (va < v0) v0 = va; }
+  v0 = Math.max(v0, 14);
+  // what is ahead on the path: the nearest car, person, red light or give-way line
+  let gap = 1e9, vL = 0, lead = null, why = 'free';
+  const tryGap = (g, lv, who, tag) => { if (g < gap) { gap = g; vL = lv; lead = who; why = tag; } };
+  // parked cars poking into my lane: ease over a little and stay over until I am past them; oncoming cars close beside my line: ease away
+  let nudgeT = 0, nObj = null, oncT = 0, oncQ = null, oncO = null, oncR = false;
+  for (const o of G.cars) { if (o === c || o.gone) continue; const dx = o.x - c.x, dy = o.y - c.y; if (dx * dx + dy * dy > (reach + 40) * (reach + 40)) continue;
+    const q = onPath(P, o.x, o.y, reach); if (!q || q[0] < c.l * .3) continue;
+    const ov = Math.hypot(o.vx, o.vy), parked = o.driver === null && !o.fire && ov < 2, touch = c.w / 2 + o.w / 2 + 2, sideR = Math.cos(q[2]) * (o.y - c.y) - Math.sin(q[2]) * (o.x - c.x) > 0;
+    if (parked && q[1] < touch + 3 && q[1] > touch - 9 && q[0] < 160) { const want = (ai.nudge || 0) + Math.max(0, touch + 1 - q[1]) * (sideR ? -1 : 1); if (Math.abs(want) > Math.abs(nudgeT)) { nudgeT = want; nObj = o; } continue; }
+    const thr = c.w / 2 + o.w / 2 - (parked ? 0 : 2);
+    if (!parked && ov > 2 && q[0] < 140 && q[1] < touch + 3 && (o.vx * Math.cos(q[2]) + o.vy * Math.sin(q[2])) < -ov * .5) { const want = Math.max(0, touch + 1 - q[1]) * (sideR ? -1 : 1); if (!oncO || q[0] < oncQ[0]) { oncT = want; oncQ = q; oncO = o; oncR = sideR; } }
+    if (q[1] > thr) continue;
+    tryGap(q[0] - c.l / 2 - o.l / 2, Math.max(0, o.vx * Math.cos(q[2]) + o.vy * Math.sin(q[2])), o, o.driver === null ? 'parked' : 'car'); }
+  if (ai.nObj && ai.nObj !== nObj) { const o = ai.nObj, al = (o.x - c.x) * Math.cos(c.a) + (o.y - c.y) * Math.sin(c.a); if (o.gone || al < -(c.l / 2 + o.l / 2 + 4) || Math.hypot(o.vx, o.vy) > 2 || Math.hypot(o.x - c.x, o.y - c.y) > 220) ai.nObj = null; else if (Math.abs(ai.nHold || 0) >= Math.abs(nudgeT)) { nudgeT = ai.nHold; nObj = o; } }
+  if (oncO && nObj && nudgeT !== 0 && (nudgeT < 0) === !oncR) {   // a parked car on my side and a car coming the other way: whoever has the obstruction waits
+    const al = (nObj.x - c.x) * Math.cos(c.a) + (nObj.y - c.y) * Math.sin(c.a), beside = al < c.l / 2 + nObj.l / 2 + 6, theyWait = oncO.ai && oncO.ai.why === 'squeeze' && (c.uid || 0) > (oncO.uid || 0);
+    if (!theyWait) { if (beside) tryGap(oncQ[0] - c.l / 2 - oncO.l / 2 - 14, 0, null, 'squeeze'); else { tryGap(al - c.l / 2 - nObj.l / 2 - 6, 0, null, 'squeeze'); nudgeT = 0; nObj = null; } }
+    oncT = 0; }
+  if (nObj) { ai.nObj = nObj; ai.nHold = nudgeT; } else ai.nObj = null;
+  if (oncT && !nObj) nudgeT = (ai.nudge || 0) + oncT;
+  ai.nudge = (ai.nudge || 0) + (clamp(nudgeT, -9, 9) - (ai.nudge || 0)) * Math.min(1, dt * 2.5);
+  for (const p of G.peds) { if (p.mode === 'down' || p.mode === 'car' || p.gone) continue; const dx = p.x - c.x, dy = p.y - c.y; if (dx * dx + dy * dy > reach * reach) continue;
+    const q = onPath(P, p.x, p.y, reach); if (!q || q[0] < c.l * .3 || q[1] > c.w / 2 + 4) continue; tryGap(q[0] - c.l / 2 - 5, 0, p, 'ped'); }
+  if (player.mode === 'foot' && G.state !== 'title') { const q = onPath(P, player.x, player.y, reach); if (q && q[0] > c.l * .3 && q[1] < c.w / 2 + 5) tryGap(q[0] - c.l / 2 - 5, 0, player, 'player'); }
+  // traffic lights on this road and the next: stop at the line on red, and on amber if there is room to stop
+  // (a car whose nose is already over the line, or that could not stop before it even braking hard, carries on: stopping
+  //  half way into the crossing is worse than clearing it)
+  const lights = (ed, dir, base) => { for (const s of ed.stops[dir] || []) { const dd = base + s.d - (ed === e ? ai.d : 0), room = dd - c.l / 2 - 2; if (room < -1) continue; if (dd > reach) break; const ls = lightState(s.c, s.g, G.T);
+      if (ls === 2) return false;
+      if (ls === 1 ? room > v * v / (2 * 7 * UK) + 2 : (v < 25 || room > v * v / (2 * 9 * UK) - 1)) { tryGap(room, 0, null, 'red'); return true; } } return false; };
+  if (!lights(e, ai.dir, 0) && ai.nx) lights(ai.nx.e, ai.nx.dir, toEnd);
+  // give way at junctions without lights, and when turning left across oncoming traffic
+  ai.yielding0 = ai.yielding; ai.yielding = false;
+  const entry = toEnd - cutAt(e, endOf(e, ai.dir));
+  if (ai.nx && entry > -2 && entry < 90 + v * v / (2 * B_COMF) && (v < 15 || entry - c.l / 2 > v * v / (2 * 6 * UK) - 2 || ai.yielding0)) { if (mustYield(c, entry)) { ai.yielding = true; tryGap(entry - c.l / 2, 0, null, 'yield'); } }
+  if (ai.yielding && v < 6) ai.yw = (ai.yw || 0) + dt; else if (!ai.yielding) ai.yw = 0;
+  if (!ai.nx && P.end) tryGap(P.end - c.l / 2 - 4, 0, null, 'end');   // the end of the road
+  ai.why = why; ai.gap = gap; ai.v0 = v0; ai.lead = lead;
+  // Intelligent Driver Model: free-road acceleration minus the pull of whatever is ahead
+  const ag = ai.ag || 1, A = A_MAX * ag, vr = Math.max(1, v0);
+  let a = A * (1 - Math.pow(v / vr, 4));
+  if (gap < 1e8) { const sStar = S_0 + Math.max(0, v * T_GAP + v * (v - vL) / (2 * Math.sqrt(A * B_COMF))); a -= A * (sStar / Math.max(.5, gap)) ** 2; }
+  if (gap < 1.5) a = Math.min(a, -B_EMER);   // about to touch: stop now
+  a = clamp(a, -B_EMER, A * 1.2);
+  // stuck: something ahead that will not move (a parked or burnt-out car, a car facing me) - pass it, back off, or leave quietly
+  const blockedHard = gap < S_0 + 8 && v < 4 && lead && lead !== player && !(lead.mode !== undefined) && Math.hypot(lead.vx || 0, lead.vy || 0) < 3;
+  const parkedLike = blockedHard && (lead.driver === null || lead.dead || (lead.ai && lead.ai.argueT > 0));   // a parked car, a wreck, two drivers arguing in the road
+  ai.blk = blockedHard ? (ai.blk || 0) + dt : 0;
+  if (ai.blk > (parkedLike ? 2.5 : 6)) { ai.blk = 0;
+    if (!seenByCam(c.x, c.y)) { removeCar(c); return; }
+    if (parkedLike) { if (nL > 1) { const k2 = ai.k > 0 ? ai.k - 1 : ai.k + 1; ai.lc = { from: ai.k, s0: ai.d, s1: ai.d + 30 }; ai.k = k2; }
+      else { let clear = true; for (const o of G.cars) { if (o === c || o === lead || o.gone || Math.hypot(o.vx, o.vy) < 3) continue; const dx = o.x - c.x, dy = o.y - c.y, al = dx * Math.cos(c.a) + dy * Math.sin(c.a); if (al > 0 && al < 440 && Math.abs(-dx * Math.sin(c.a) + dy * Math.cos(c.a)) < 45 && Math.cos(angDiff(o.a, c.a)) < 0) { clear = false; break; } }
+        if (clear) { ai.byp = -(c.w / 2 + lead.w / 2 + 5); ai.bypObj = lead; } else ai.blk = 2; } }   // byp: to the left, round it
+    else if (lead.ai && Math.cos(angDiff(lead.a, c.a)) < -.3 && c.uid < (lead.uid || 0)) ai.rev = 1.4; }   // nose to nose: one of the two backs off (never into the queue behind a car that is just waiting)
+  if (ai.bypObj) { const o = ai.bypObj, al = (o.x - c.x) * Math.cos(c.a) + (o.y - c.y) * Math.sin(c.a); if (o.gone || al < -(c.l / 2 + o.l / 2 + 8) || Math.hypot(o.x - c.x, o.y - c.y) > 220) { ai.bypObj = null; ai.byp = 0; }
+    else if (al > c.l / 2 + o.l / 2 && oncO && oncQ[0] < 300) { ai.bypObj = null; ai.byp = 0; ai.blk = 1.5; } }   // someone coming: tuck back in and try again
+  ai.bypC = (ai.bypC || 0) + ((ai.byp || 0) - (ai.bypC || 0)) * Math.min(1, dt * 1.6);
+  // honk at people (and players) standing in the road
+  if (lead && (lead === player || lead.mode !== undefined) && v < 3 && gap < 30) { ai.wait = (ai.wait || 0) + dt; if (ai.wait > 2.2 && !ai.honked && G.state === 'play' && dist(c.x, c.y, ppos().x, ppos().y) < 380) { ai.honked = 1; sfx('honk'); witness(c.x, c.y, 'horn', c); } } else { ai.wait = 0; ai.honked = 0; }
+  // steering: aim at a point ahead on the path (pure pursuit), turned into the wheel angle the car needs at this speed
+  const Ld = clamp(14 + v * .3, 16, 85); pathAt(P, Math.min(P.len, Ld), _r);
+  const dx = _r[0] - c.x, dy = _r[1] - c.y, ld = Math.max(4, Math.hypot(dx, dy)), alpha = angDiff(Math.atan2(dy, dx), c.a);
+  const sp = Math.abs(vf), yawPerS = 2.6 * clamp(sp / 70, .05, 1) * (1 - Math.min(.42, sp / 1000)), w = 2 * Math.sin(alpha) / ld * Math.max(v, 6);
+  let s = clamp(w / yawPerS, -1, 1); if (Math.abs(alpha) > 1.1) a = Math.min(a, v > 30 ? -B_COMF * 2 : a);
+  // backing out of a jam (rare): reverse with the wheel turned the other way
+  if (ai.rev > 0) { ai.rev -= dt;   // backing off: but not into whoever is behind
+    for (const o of G.cars) { if (o === c || o.gone) continue; const dx = o.x - c.x, dy = o.y - c.y, al = dx * Math.cos(c.a) + dy * Math.sin(c.a); if (al < 0 && al > -(c.l / 2 + o.l / 2 + 10) && Math.abs(-dx * Math.sin(c.a) + dy * Math.cos(c.a)) < c.w / 2 + o.w / 2 + 2) { ai.rev = 0; break; } }
+    if (ai.rev > 0) { c.inp.rv = 1; c.inp.acc = null; c.inp.t = 0; c.inp.b = 1; c.inp.s = -s; c.inp.h = 0; return; } }
+  c.inp.rv = 0; c.inp.acc = a; c.inp.t = a > 0 ? clamp(a / Math.max(1, c.acc * .6), 0, 1) : 0; c.inp.b = a < -1.2 * UK ? Math.min(1, -a / 300) : 0; c.inp.s = s; c.inp.h = 0;
   // knocked far off the road (a crash, a ramp): find the nearest road again
-  if (ai.lat > 90 * 90) { ai.e = null; }
+  if (ai.lat > 90 * 90) ai.e = null;
 }
 // put a car onto the road network where it stands, heading the way it faces
 export function toTraffic(c) {
   c.siren = false; c.driver = 'npc'; const r = nearestRoad(c.x, c.y, 600, e => e.drive && e.cls <= 4);
-  c.ai = { kind: 'traffic', e: null, dir: 1, k: 0, d: 0, nx: null, cruise: 125, wait: 0, ig: 0 }; if (!r) return;
+  c.ai = newAI(125); if (!r) return;
   const h = linePt(r.e, r.s, 0, _p)[2]; let dir = Math.cos(angDiff(c.a, h)) >= 0 ? 1 : -1; if (!lanesN(r.e, dir)) dir = -dir; if (!lanesN(r.e, dir)) return;
   setRoute(c, r.e, dir, (Math.random() * lanesN(r.e, dir)) | 0);
 }
+function newAI(cruise) { return { kind: 'traffic', e: null, dir: 1, k: 0, d: 0, nx: null, nx2: null, cruise, wait: 0, ig: 0, ag: rnd(.85, 1.2), yw: 0 }; }
 export function copAI(c, dt) {
-  const ai = c.ai; if (ai.block) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; if (G.wanted === 0) c.siren = false; return; }
+  const ai = c.ai; c.inp.rv = 0; c.inp.acc = null; if (ai.block) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; if (G.wanted === 0) c.siren = false; return; }
   if (G.wanted === 0) { toTraffic(c); return trafficAI(c, dt); }
   const seen = G.evade <= 0, tgt = ppos(), gx = seen ? tgt.x : lastSeen.x, gy = seen ? tgt.y : lastSeen.y, d = dist(c.x, c.y, gx, gy), sp = Math.hypot(c.vx, c.vy); let ax, ay, t = 1, b = 0;
   if (d < (ai.bestD ?? 1e9) - 10) { ai.bestD = d; ai.noProg = 0; } else ai.noProg = (ai.noProg || 0) + dt;
@@ -219,7 +393,7 @@ export function copAI(c, dt) {
     if (ai.e) { const f = followRoad(c, { x: gx, y: gy }); ax = f[0]; ay = f[1]; } else { ax = gx; ay = gy; }
   }
   const dA = angDiff(Math.atan2(ay - c.y, ax - c.x), c.a); let s = clamp(dA * 2.6, -1, 1); if (Math.abs(dA) > 1.3 && sp > 180) { t = 0; b = .7; }
-  if (ai.rev > 0) { ai.rev -= dt; t = 0; b = 1; s = -s; } else if (sp < 25) { ai.stuck += dt; if (ai.stuck > 1.1) { ai.rev = .9; ai.stuck = 0; } } else ai.stuck = Math.max(0, ai.stuck - dt);
+  if (ai.rev > 0) { ai.rev -= dt; t = 0; b = 1; s = -s; c.inp.rv = 1; } else if (sp < 25) { ai.stuck += dt; if (ai.stuck > 1.1) { ai.rev = .9; ai.stuck = 0; } } else ai.stuck = Math.max(0, ai.stuck - dt);
   c.inp.t = t; c.inp.b = b; c.inp.s = s; c.inp.h = 0;
 }
 function spawnOfficer(c) { const fx = Math.cos(c.a), fy = Math.sin(c.a);
@@ -249,7 +423,7 @@ function roadSpot(f, r0, r1, ok) {
 export function spawnTraffic(f, force) {
   const s = roadSpot(f, force ? 200 : 600, 1400, e => e.drive && e.cls <= 3); if (!s) return false;
   if (!force && seenByCam(s.x, s.y, 0, .55)) return false; if (G.cars.some(c => !c.gone && (c.driver ? Math.abs(c.x - s.x) < 70 && Math.abs(c.y - s.y) < 70 : Math.hypot(c.x - s.x, c.y - s.y) < 22))) return false;
-  const c = makeCar(pickW(TT), s.x, s.y, s.a); c.driver = 'npc'; c.ai = { kind: 'traffic', e: null, dir: 1, k: 0, d: 0, nx: null, cruise: rnd(105, 150), wait: 0, ig: 0 }; setRoute(c, s.e, s.dir, s.k);
+  const c = makeCar(pickW(TT), s.x, s.y, s.a); c.driver = 'npc'; c.ai = newAI(rnd(105, 150)); setRoute(c, s.e, s.dir, s.k);
   const v = c.ai.cruise * .7; c.vx = Math.cos(s.a) * v; c.vy = Math.sin(s.a) * v; G.cars.push(c); return true;
 }
 export function spawnCop(f, kind) {
@@ -289,11 +463,15 @@ export function carSpawnTick(f) {
 }
 
 /* ---------- per-frame update and visuals ---------- */
+// a driver whose brain throws (a bad road in the map, say) gets a fresh start instead of stopping the whole game;
+// the first few errors are still reported (thrown on their own, so tests see them) but the frame carries on
+let aiFaults = 0;
+function aiFault(c, err) { if (aiFaults++ < 3) setTimeout(() => { throw err; }); c.inp.acc = null; c.inp.rv = 0; c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; if (c.driver === 'npc') { c.ai = newAI(c.ai && c.ai.cruise || 125); } else if (c.ai) { c.ai.e = null; c.ai.nx = null; } }
 export function updateCars(dt) {
   for (const c of G.cars) {
     if (c.gone) continue;
     if (c.dead) { c.burnT -= dt; if (c.burnT > 0 && Math.random() < dt * 6) part(c.x + rnd(-8, 8), c.y + rnd(-6, 6), c.gh + 12, rnd(-10, 10), rnd(-10, 10), rnd(15, 35), rnd(1.5, 2.5), [.22, .22, .24], 0); c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; }
-    else if (c.driver === 'npc') trafficAI(c, dt); else if (c.driver === 'cop') copAI(c, dt); else if (c.driver === null) { c.inp.t = 0; c.inp.s = 0; c.inp.h = 0; c.inp.b = c.roll2 > 0 ? 0 : 1; c.roll2 -= dt; }
+    else if (c.driver === 'npc' || c.driver === 'cop') { try { if (c.driver === 'npc') trafficAI(c, dt); else copAI(c, dt); } catch (err) { aiFault(c, err); } } else if (c.driver === null) { c.inp.t = 0; c.inp.s = 0; c.inp.h = 0; c.inp.b = c.roll2 > 0 ? 0 : 1; c.roll2 -= dt; }
     if (c.driver === null && !c.fire && !c.air && c.vx * c.vx + c.vy * c.vy < 1) { c.vx = c.vy = 0; continue; }
     physCar(c, dt); collideCar(c); checkRamps(c); c.gh = groundH(c.x, c.y);
     if (c.fire > 0) { c.fire -= dt; if (Math.random() < dt * 30) part(c.x + Math.cos(c.a) * c.l * .3, c.y + Math.sin(c.a) * c.l * .3, c.gh + 10, rnd(-12, 12), rnd(-12, 12), rnd(20, 50), rnd(.4, .8), [1, .45 + Math.random() * .4, .12], 1); if (c.fire <= 0) explode(c); }

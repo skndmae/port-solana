@@ -6,7 +6,7 @@ import { CD, BLD, RE, K, nearestRoad, lanePt, linePt, CREDIT } from './city.js';
 import { camera, GQ, part, setLetterbox, setFlash, scene } from './gfx.js';
 import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, ejectDriver } from './vehicles.js';
 import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
-import { avatarsReady, poseAvatar, hideAvatars, AV } from './avatars.js';
+import { avatarsReady, poseAvatar, hideAvatars, AV, wantAvatar, warmAvatars } from './avatars.js';
 import { sfx, STATIONS, setMuted } from './audio.js';
 import { updateCombat, heroAct, combatHud } from './combat.js';
 import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, swapHeroes } from './love.js';
@@ -338,7 +338,7 @@ function piaGone() { if (PIA.ph !== 'off') sparkle(PIA.x, PIA.y, 26); PIA.ph = '
 function piaTick(dt) {
   const q = player;
   if (PIA.ph === 'off') {
-    if (PIA.pend < 0 || G.T < PIA.at || G.state !== 'play' || G.mission || G.wanted > 0 || player.downT > 0 || !avatarsReady || !AV[3]) return;
+    if (PIA.pend < 0 || G.T < PIA.at || G.state !== 'play' || G.mission || G.wanted > 0 || player.downT > 0 || !avatarsReady || !AV[3] || (AV[3].warmN || 0) < 4) return;   // (and only once she has been warmed up out of sight)
     if (player.mode === 'car' && player.car && Math.hypot(player.car.vx, player.car.vy) > 12) return;   // she waits until you stop
     const fa = player.mode === 'car' && player.car ? player.car.a : camS.yaw, src = player.mode === 'car' && player.car ? player.car : q;
     const p = clear({ x: src.x + Math.cos(fa + .5) * 62, y: src.y + Math.sin(fa + .5) * 62 }, 6); if (pushOut(p.x, p.y, 6)) { p.x = src.x + Math.cos(fa - .5) * 40; p.y = src.y + Math.sin(fa - .5) * 40; clear(p, 6); }
@@ -372,7 +372,7 @@ function posePia() {
 let bossHi = 0, bossTalkT = 0, bossNear = false;
 const BOSS_HI = ['Back already? Good. I like people who show up.', 'The club opens at ten. You are early, which is fine.', 'Crane sent flowers. I sent them back. Without the vase.', 'If anyone asks, you work for me. Nobody will ask twice.', 'Drink? No? Smart. Work first.'];
 function poseBoss() {
-  if (!AV[2] || dist(BOSS.x, BOSS.y, camera.position.x, camera.position.z) > 900) return;
+  const dc = dist(BOSS.x, BOSS.y, camera.position.x, camera.position.z); if (!AV[2]) { if (dc < 2600 || (G.state === 'cut' && G.cut && G.cut.boss)) wantAvatar(2); return; } if (dc > 900) return;
   const q = player.mode === 'foot' ? player : null, d = q ? dist(q.x, q.y, BOSS.x, BOSS.y) : 1e9, inCut = G.state === 'cut' && G.cut && G.cut.boss;
   const near = d < 55 && G.state === 'play'; if (near && !bossNear && G.T - bossHi > 40 && !G.mission) { bossHi = G.T; bossTalkT = 3.2; toast('Mae: ' + pick(BOSS_HI), 4); } bossNear = near;
   bossTalkT = Math.max(0, bossTalkT - (G.T - (poseBoss.t || G.T))); poseBoss.t = G.T;
@@ -380,10 +380,10 @@ function poseBoss() {
   poseAvatar(2, BOSS.x, BOSS.y, poseBoss.a, inCut ? (G.cut.who === 'B' ? 'talk' : 'idle') : bossTalkT > 0 ? 'talk' : 'idle', 0);
 }
 export function syncHeroes() {
-  HEROES.forEach(g => g.visible = false); if (G.state === 'title') { hideAvatars(); return; }
+  HEROES.forEach(g => g.visible = false); if (G.state === 'title') { hideAvatars(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z); return; }
   const real = avatarsReady, mine = HEROES[G.ci], other = HEROES[1 - G.ci];
   if (!clubSpot) clubSpot = { x: CLUB.x, y: CLUB.y };
-  if (real) { hideAvatars(); poseBoss(); posePia(); } else tin.visible = false;
+  if (real) { hideAvatars(); poseBoss(); posePia(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z, 2); } else tin.visible = false;   // Pia and Mae arrive later: warm them up out of sight first
   if (player.mode === 'foot' && !(G.state === 'dead' && deadKind === 'wrecked')) {
     idleT = player.moving || G.state !== 'play' ? 0 : idleT + Math.min(.1, G.T - (syncHeroes.t || G.T)); syncHeroes.t = G.T;
     let mode = player.downT > 0 ? 'down' : G.state === 'cut' ? (G.cut && G.cut.who === 'M' ? 'talk' : 'idle') : player.moving ? (player.run ? 'run' : 'walk') : 'idle';
@@ -419,10 +419,12 @@ export function drawMini() {
   for (const t of targets()) dot(t.x, t.y, t.col, (t.ghost ? 4 : 6) * dp, !t.ghost, t.ghost ? '' : t.lab);
   mc.translate(S / 2, S / 2); mc.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) - camS.yaw - Math.PI / 2); mc.fillStyle = '#fff'; mc.beginPath(); mc.moveTo(0, -8 * dp); mc.lineTo(-5.5 * dp, 6 * dp); mc.lineTo(0, 3 * dp); mc.lineTo(5.5 * dp, 6 * dp); mc.closePath(); mc.fill(); mc.strokeStyle = '#10171c'; mc.lineWidth = 1.5 * dp; mc.stroke(); mc.restore();
 }
+let bigRAF = 0;
 function drawBigMap() {
   const c = $('#mapc'), md = Math.min(window.devicePixelRatio || 1, 2), x0 = PLAY.x0 - 200, y0 = PLAY.y0 - 200, x1 = PLAY.x1 + 200, y1 = PLAY.y1 + 200, ww = x1 - x0, hh = y1 - y0, sc = Math.min((innerWidth - 28) / ww, (innerHeight - 200) / hh);
   c.style.width = Math.round(ww * sc) + 'px'; c.style.height = Math.round(hh * sc) + 'px'; c.width = Math.round(ww * sc * md); c.height = Math.round(hh * sc * md); const g = c.getContext('2d'), k = sc * md;
-  g.fillStyle = '#a4a28f'; g.fillRect(0, 0, c.width, c.height); drawMapAll(g, x0, y0, k); const P_ = (x, y) => [(x - x0) * k, (y - y0) * k];
+  g.fillStyle = '#a4a28f'; g.fillRect(0, 0, c.width, c.height); const left = drawMapAll(g, x0, y0, k); const P_ = (x, y) => [(x - x0) * k, (y - y0) * k];
+  if (left && !bigRAF) bigRAF = requestAnimationFrame(() => { bigRAF = 0; if (G.state === 'map') drawBigMap(); });   // parts not drawn yet: they fill in over the next frames
   const dot = (x, y, col, r, lab) => { const [a, b] = P_(x, y); g.fillStyle = col; g.beginPath(); g.arc(a, b, r * md, 0, TAU); g.fill(); g.lineWidth = 2 * md; g.strokeStyle = '#10171c'; g.stroke(); if (lab) { g.fillStyle = '#10171c'; g.font = `900 ${r * 1.25 * md}px Outfit,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, a, b + md); } };
   mapDraw(g, P_, k, false, md); gpsDraw(g, P_, 4 * md); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 6); for (const r of ramps) dot(r.x, r.y, '#ff9f1c', 5); dot(SAFE.x, SAFE.y, '#ffffff', 7, 'H'); for (const t of targets()) dot(t.x, t.y, t.col, t.ghost ? 6 : 9, t.lab);
   const q = ppos(), [a, b] = P_(q.x, q.y); g.save(); g.translate(a, b); g.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) + Math.PI / 2); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -11 * md); g.lineTo(-8 * md, 8 * md); g.lineTo(0, 4 * md); g.lineTo(8 * md, 8 * md); g.closePath(); g.fill(); g.strokeStyle = '#10171c'; g.lineWidth = 2 * md; g.stroke(); g.restore();
@@ -515,13 +517,13 @@ export function startGame(ci) {
   for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
   G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
   setTimeout(() => toast(s ? 'Welcome back to Port Solana' : 'Welcome to Port Solana', 3), 700);
-  PIA.ph = 'off'; PIA.pend = window.__noPia ? -1 : G.story === 0 ? 0 : 99; PIA.at = G.T + 2.2;   // every start: Pia brings cookies at the station first (99: a welcome back)   // the goal itself is already on screen
+  PIA.ph = 'off'; PIA.pend = window.__noPia ? -1 : G.story === 0 ? 0 : 99; PIA.at = G.T + 2.2;   // every start: Pia brings cookies at the station first (99: a welcome back)
   refreshChatter(true);
 }
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
   const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); xmasTick(raw, toast); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
-  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) mapIdle(raw); }
+  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) { const q = ppos(); mapIdle(raw, q.x, q.y); } }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;
 }
