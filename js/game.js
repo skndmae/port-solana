@@ -7,7 +7,7 @@ import { camera, GQ, part, setLetterbox, setFlash, scene } from './gfx.js';
 import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, ejectDriver } from './vehicles.js';
 import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
 import { avatarsReady, poseAvatar, hideAvatars, AV, wantAvatar, warmAvatars } from './avatars.js';
-import { sfx, STATIONS, setMuted } from './audio.js';
+import { sfx, STATIONS, setMuted, audioState } from './audio.js';
 import { updateCombat, heroAct, combatHud } from './combat.js';
 import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, swapHeroes } from './love.js';
 import { policeTick, reported, crimeHud, crimeAction, actionLabel, mapDraw, copSaw, clearEvidence } from './crime.js';
@@ -449,7 +449,7 @@ const QL = ['auto', 'low', 'medium', 'high'], QN = { auto: 'Auto', low: 'Low', m
 let seasonT = 0;
 const seasonLabel = () => 'Season: ' + (G.season === 'auto' ? `Auto (${G.winter ? 'winter' : 'summer'})` : G.season === 'winter' ? 'Winter' : 'Summer');
 function pauseGame() { if (G.state !== 'play') return; G.state = 'pause'; stopInputs(); refreshPause(); $('#pause').classList.remove('hide'); }
-function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : 'on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
+function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : audioState() === 'running' ? 'on' : 'tap here, then anywhere, to switch on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
   $('#pChatter').textContent = 'Claude writes NPC lines: ' + (G.chatterOn ? (chatterOff ? 'not allowed' : sample ? 'on' : 'unavailable here') : 'off'); $('#pSubs').textContent = 'Subtitles: ' + (G.subsOn ? 'on' : 'off'); $('#pReset').textContent = 'Start over';
   $('#pStats').textContent = `Story ${G.story} of ${STORY.length}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`;
   $('#pChatter').classList.toggle('hide', !(window.claude && window.claude.use));   // only works inside Claude, never on GitHub Pages

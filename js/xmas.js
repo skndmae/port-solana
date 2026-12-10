@@ -2,7 +2,7 @@
 // garlands of lights, the trumpet angel on top and market huts around it. Up from 23 November to 30 December (or whenever
 // the season is set to winter). After dark the lights change colour every half hour, and every full hour there is a light show.
 import * as THREE from 'three';
-import { scene } from './gfx.js';
+import { scene, canvasTex, glowTex } from './gfx.js';
 import { G, M as MET, groundH, player, ppos, pushOut, dist } from './core.js';
 import { HK, K, nearestRoad } from './city.js';
 
@@ -41,13 +41,40 @@ const lights = new THREE.Points(lgeo, new THREE.PointsMaterial({ size: 1.1 * K, 
 
 // market huts around the tree, wherever there is room on the square
 const huts = new THREE.Group(); root.add(huts);
-{ const wood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: .9 }), roof = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: .8 }), glow = new THREE.MeshBasicMaterial({ color: 0xffc46b, toneMapped: false });
-  for (let i = 0; i < 14; i++) { const a = i / 14 * TAU_, rr = R0 + 9 * K, x = XMAS.x + Math.cos(a) * rr, y = XMAS.y + Math.sin(a) * rr;
+let hutPool, hutGlow; const hutGlowBase = new THREE.Color(1, .76, .44);
+{ const W = 4 * K, D = 2.6 * K, Hh = 2.6 * HK, RK = .5, RIDGE = Hh + .8 * HK, LS = (D / 2 + .7 * K) / Math.cos(RK);
+  const woodTex = canvasTex(128, 128, x => { x.fillStyle = '#7d5230'; x.fillRect(0, 0, 128, 128); for (let i = 0; i < 8; i++) { const v = 90 + Math.random() * 40; x.fillStyle = `rgb(${v + 35},${v - 5},${v - 40})`; x.fillRect(i * 16 + 1, 0, 14, 128); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(i * 16, 0, 2, 128); for (let k = 0; k < 5; k++) { x.fillStyle = 'rgba(40,20,5,.18)'; x.fillRect(i * 16 + 3 + Math.random() * 8, Math.random() * 128, 1.5, 6 + Math.random() * 18); } } });
+  const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: .9 }), roofM = new THREE.MeshStandardMaterial({ color: 0xa8322c, roughness: .8 }), snowM = new THREE.MeshStandardMaterial({ color: 0xf2f5fa, roughness: .85 });
+  hutGlow = new THREE.MeshBasicMaterial({ color: 0xffc070, toneMapped: false }); const bulb = new THREE.MeshBasicMaterial({ color: 0xfff0c0, toneMapped: false }), red = new THREE.MeshStandardMaterial({ color: 0xc9382a, roughness: .7 }), gold = new THREE.MeshStandardMaterial({ color: 0xe0b04a, roughness: .5, metalness: .3 });
+  const coat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .85 }), skin = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .7 });
+  hutPool = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb060, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
+  const box = (w, h, d) => new THREE.BoxGeometry(w, h, d), mk = (x, y, z, rx = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), new THREE.Vector3(1, 1, 1));
+  const eaveZ = D / 2 + .7 * K, eaveY = RIDGE - eaveZ * Math.tan(RK);
+  const parts = [   // [geometry, material, local matrix, casts shadow]
+    [box(W, Hh, .2 * K), wood, mk(0, Hh / 2, -D / 2 + .1 * K), true], [box(.2 * K, Hh, D), wood, mk(-W / 2 + .1 * K, Hh / 2, 0)], [box(.2 * K, Hh, D), wood, mk(W / 2 - .1 * K, Hh / 2, 0)],
+    [box(W, 1.05 * HK, .35 * K), wood, mk(0, .525 * HK, D / 2 - .2 * K)], [box(W + .2 * K, .12 * HK, .6 * K), wood, mk(0, 1.08 * HK, D / 2 - .1 * K)],
+    [box(W - .5 * K, Hh * .55, .04 * K), hutGlow, mk(0, 1.9 * HK, -D / 2 + .25 * K)],
+    [box(.5 * K, .35 * HK, .4 * K), red, mk(-1.4 * K, 1.3 * HK, D / 2 - .1 * K)], [box(.5 * K, .35 * HK, .4 * K), red, mk(.5 * K, 1.3 * HK, D / 2 - .1 * K)],
+    [box(.5 * K, .35 * HK, .4 * K), gold, mk(-.5 * K, 1.3 * HK, D / 2 - .1 * K)], [box(.5 * K, .35 * HK, .4 * K), gold, mk(1.4 * K, 1.3 * HK, D / 2 - .1 * K)],
+    [box(W + 1.2 * K, .15 * K, LS), roofM, mk(0, RIDGE - LS / 2 * Math.sin(RK), (D / 2 + .7 * K) / 2, RK), true], [box(W + 1.2 * K, .15 * K, LS), roofM, mk(0, RIDGE - LS / 2 * Math.sin(RK), -(D / 2 + .7 * K) / 2, -RK), true],
+    [box(W + 1.0 * K, .16 * K, LS * .96), snowM, mk(0, RIDGE - LS / 2 * Math.sin(RK) + .15 * K, (D / 2 + .7 * K) / 2, RK)], [box(W + 1.0 * K, .16 * K, LS * .96), snowM, mk(0, RIDGE - LS / 2 * Math.sin(RK) + .15 * K, -(D / 2 + .7 * K) / 2, -RK)],
+  ]; for (let b = -3; b <= 3; b++) parts.push([box(.2 * K, .2 * K, .2 * K), bulb, mk(b * .6 * K, eaveY - .12 * K, eaveZ)]);
+  const spots = []; for (let i = 0; i < 14; i++) { const a = i / 14 * TAU_, rr = R0 + 9 * K, x = XMAS.x + Math.cos(a) * rr, y = XMAS.y + Math.sin(a) * rr;
     if (pushOut(x, y, 3 * K)) continue; const nr = nearestRoad(x, y, 8 * K); if (nr && nr.d < nr.e.w / 2 + 3 * K) continue;
-    const h = new THREE.Group(), b = new THREE.Mesh(new THREE.BoxGeometry(4 * K, 2.6 * HK, 2.6 * K), wood); b.position.y = 1.3 * HK;
-    const rf = new THREE.Mesh(new THREE.CylinderGeometry(2.1 * K, 2.1 * K, 4.4 * K, 3, 1), roof); rf.rotation.z = Math.PI / 2; rf.scale.set(1, 1, .75); rf.position.y = 2.6 * HK + .7 * K;
-    const lit = new THREE.Mesh(new THREE.BoxGeometry(3.6 * K, .25 * HK, .1 * K), glow); lit.position.set(0, 2.3 * HK, 1.33 * K);
-    h.add(b, rf, lit); h.position.set(Math.cos(a) * rr, groundH(x, y) - gy, Math.sin(a) * rr); h.rotation.y = -a - Math.PI / 2; b.castShadow = true; huts.add(h); } }
+    spots.push(new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * rr, groundH(x, y) - gy, Math.sin(a) * rr), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a + Math.PI / 2, 0)), new THREE.Vector3(1, 1, 1))); }   // counters face outward, the queue forms on the square side
+  const N = spots.length, tmp = new THREE.Matrix4();
+  if (N) {
+    for (const [geo, mat, L, sh] of parts) { const im = new THREE.InstancedMesh(geo, mat, N); for (let i = 0; i < N; i++) im.setMatrixAt(i, tmp.multiplyMatrices(spots[i], L)); im.castShadow = !!sh; im.receiveShadow = true; huts.add(im); }
+    // the queue at each counter: a few people in winter coats, drawn as simple figures
+    const bodyG = new THREE.CapsuleGeometry(.26, .9, 4, 8), headG = new THREE.SphereGeometry(.17, 10, 8), figs = []; const COATS = ['#b8322a', '#2c4f8a', '#3d3d44', '#2f6b45', '#d6a23a', '#7a3b6e', '#e8e4dc'], SKIN = ['#e7bd9c', '#c68b63', '#8d5a3a', '#f1cfb4'];
+    for (let i = 0; i < N; i++) { const n = 2 + (i * 7 % 3); for (let j = 0; j < n; j++) figs.push([i, (((i * 31 + j * 17) % 10) / 10 - .5) * 2.4 * K, D / 2 + (1.3 + j * .95) * K, COATS[(i * 3 + j * 5) % COATS.length], SKIN[(i + j * 3) % SKIN.length]]); }
+    const bi = new THREE.InstancedMesh(bodyG, coat, figs.length), hi = new THREE.InstancedMesh(headG, skin, figs.length), c = new THREE.Color();
+    figs.forEach((f, k) => { const sc = new THREE.Matrix4().makeScale(K, HK * 1.05, K); bi.setMatrixAt(k, tmp.multiplyMatrices(spots[f[0]], new THREE.Matrix4().makeTranslation(f[1], .75 * HK, f[2])).multiply(sc)); bi.setColorAt(k, c.set(f[3]));
+      hi.setMatrixAt(k, tmp.multiplyMatrices(spots[f[0]], new THREE.Matrix4().makeTranslation(f[1], 1.62 * HK, f[2])).multiply(new THREE.Matrix4().makeScale(K, HK, K))); hi.setColorAt(k, c.set(f[4])); });
+    bi.receiveShadow = hi.receiveShadow = true; huts.add(bi, hi);
+    // a warm pool of light on the snow in front of each counter, switched on after dark
+    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(11 * K, 8 * K).rotateX(-Math.PI / 2), hutPool, N); for (let i = 0; i < N; i++) pool.setMatrixAt(i, tmp.multiplyMatrices(spots[i], new THREE.Matrix4().makeTranslation(0, .5, D / 2 + 2.6 * K))); pool.frustumCulled = false; huts.add(pool);
+  } }
 
 /* ---------- each frame ---------- */
 const COLS = [[1, .78, .45], [1, .2, .18], [1, .72, .2], [.45, .7, 1], [.3, 1, .45], [1, .45, .8]];
@@ -55,6 +82,7 @@ let said = false, showSaid = -1;
 export function xmasOn() { if (G.season === 'winter') return true; if (G.season === 'summer') return false; const d = new Date(), m = d.getMonth(), day = d.getDate(); return (m === 10 && day >= 23) || (m === 11 && day <= 30); }
 export function xmasTick(dt, toast) {
   const on = xmasOn(); root.visible = on; if (!on) return;
+  hutPool.opacity = Math.min(1, (G.night || 0) * 1.2) * .75; hutGlow.color.setScalar(.55 + .55 * Math.min(1, (G.night || 0) * 1.4)).multiply(hutGlowBase);
   // you can't walk or drive through it
   const q = ppos(), d = dist(q.x, q.y, XMAS.x, XMAS.y), m = R0 + (player.mode === 'car' ? 14 : 6);
   if (d < m && d > 1e-3) { const k = (m - d) / d; q.x += (q.x - XMAS.x) * k; q.y += (q.y - XMAS.y) * k; if (q.vx != null && player.mode === 'car') { q.vx *= .5; q.vy *= .5; } }

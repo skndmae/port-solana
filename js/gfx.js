@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  TAU, clamp, lerp, rnd, sr, srr, shade, col3, smooth, dist, angDiff, ramps, signs, benches, carts, awnings, neon, SPRAYS, SHELLS, SHELTERS, G, camS, ppos, groundH
+  TAU, clamp, lerp, rnd, sr, srr, shade, col3, smooth, dist, angDiff, ramps, signs, benches, carts, awnings, neon, SPRAYS, SHELLS, SHELTERS, G, camS, ppos, player, groundH
 } from './core.js';
 import { CD, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, streetLevel, nearestRoad, nearestWalk, linePt, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen } from './city.js';
 
@@ -79,7 +79,7 @@ const cloudTex = canvasTex(512, 512, x => { x.clearRect(0, 0, 512, 512);
   for (let i = 0; i < 160; i++) { const cx = Math.random() * 512, cy = Math.random() * 512, r = rnd(20, 90); for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) { const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r); g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(cx + ox - r, cy + oy - r, r * 2, r * 2); } } }, true);
 cloudTex.repeat.set(3, 3);
 const shallowTex = canvasTex(256, 8, x => { const g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, 'rgba(110,235,220,.75)'); g.addColorStop(1, 'rgba(110,235,220,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 8); });
-const poolTex = canvasTex(64, 64, x => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,210,150,.9)'); g.addColorStop(1, 'rgba(255,210,150,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
+const poolTex = canvasTex(64, 64, x => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,206,140,.8)'); g.addColorStop(.3, 'rgba(255,200,130,.42)'); g.addColorStop(.6, 'rgba(255,190,120,.14)'); g.addColorStop(.85, 'rgba(255,185,110,.03)'); g.addColorStop(1, 'rgba(255,185,110,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
 
 /* ---------- materials ---------- */
 export const M = {};
@@ -240,8 +240,8 @@ float snH(vec2 p) { return fract(sin(dot(p, vec2(27.17, 113.3))) * 43758.5453); 
 float snN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(snH(i), snH(i + vec2(1, 0)), f.x), mix(snH(i + vec2(0, 1)), snH(i + vec2(1, 1)), f.x), f.y); }`;
 // how much snow a surface keeps: up is how much it faces the sky (0..1), n a noise value (0..1)
 const SNOW_KIND = {
-  ground: 'float gK = smoothstep(.02, .1, vColor.g - max(vColor.r, vColor.b)); snK = uSnow * smoothstep(.5, .8, up) * mix(smoothstep(.42, .68, n) * .78, smoothstep(.0, .3, n + .2), gK);',   // lawns fill up, paved ground keeps patches
-  road: 'snK = uSnow * smoothstep(.6, .85, up) * smoothstep(.64, .8, n) * .55;',
+  ground: 'float gK = smoothstep(.02, .1, vColor.g - max(vColor.r, vColor.b)); snK = uSnow * smoothstep(.5, .8, up) * mix(smoothstep(.45, .8, n) * .5, smoothstep(.0, .3, n + .2), gK);',   // lawns fill up, paved ground keeps a thin soft dusting
+  road: 'snK = uSnow * smoothstep(.7, .9, up) * smoothstep(.72, .86, n) * .16;',   // roads are gritted: wet and dark with only a little slush
   roof: 'snK = uSnow * smoothstep(.3, .65, up) * smoothstep(.0, .25, n + uSnow * .35);',
   flat: 'snK = uSnow * smoothstep(.6, .9, up) * smoothstep(.0, .2, n + uSnow * .4);',
   build: 'snK = uSnow * smoothstep(.88, .97, up) * .95;',
@@ -921,6 +921,19 @@ function mkPoints(size, blend, opacity) { const g = new THREE.BufferGeometry(); 
 const PT_SMOKE = mkPoints(26, THREE.NormalBlending, .5), PT_FIRE = mkPoints(14, THREE.AdditiveBlending, 1), GL_BIG = mkPoints(22, THREE.AdditiveBlending, .9), GL_SMALL = mkPoints(6, THREE.AdditiveBlending, .9);
 export function part(x, y, h, vx, vy, vh, life, col, fire) { if (G.parts.length >= MAXPT) G.parts.shift(); G.parts.push({ x, y, h, vx, vy, vh, life, max: life, col, fire }); }
 const SHM = instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }), 320);
+// Real light for the player's surroundings (high quality only): the four lamps nearest the player light up walls, kerbs and people,
+// and the player's own car throws a headlight cone down the road. A slot keeps its lamp until the lamp is far enough to have faded out.
+const lampLights = [0, 1, 2, 3].map(() => { const L = new THREE.PointLight(0xffb36a, 0, 300, 2); L.userData.k = null; scene.add(L); return L; });
+const carSpot = new THREE.SpotLight(0xfff1d6, 0, 560, .5, .8, 1.6); scene.add(carSpot); scene.add(carSpot.target);
+function nightLights(night, cx, cz) {
+  const on = GQ.level === 'high'; for (const L of lampLights) L.visible = on; carSpot.visible = on; if (!on) return;
+  const cand = []; if (night > .05) for (const f of nearFT(cx, cz, 260)) for (const q of f.heads) { const d = Math.hypot(q[0] - cx, q[2] - cz); if (d < 230) cand.push([d, q]); }
+  cand.sort((a, b) => a[0] - b[0]); const top = cand.slice(0, 6), used = new Set();
+  for (const L of lampLights) { const k = L.userData.k; if (k && top.some(t => t[1] === k)) used.add(k); else L.userData.k = null; }
+  for (const L of lampLights) if (!L.userData.k) { const t = top.find(t => !used.has(t[1])); if (t) { L.userData.k = t[1]; used.add(t[1]); L.userData.fade = 0; } }
+  for (const L of lampLights) { const q = L.userData.k; if (!q) { L.intensity = 0; continue; } const d = Math.hypot(q[0] - cx, q[2] - cz); L.userData.fade = Math.min(1, L.userData.fade + .08); L.position.set(q[0], q[1] + FG.LH - 1.4, q[2]); L.intensity = night * 36000 * smooth(225, 150, d) * L.userData.fade; }
+  const p = ppos(); if (player.mode === 'car' && player.car && night > .05) { const a = p.a, fx = Math.cos(a), fz = Math.sin(a), gy = groundH(p.x, p.y); carSpot.position.set(p.x + fx * 12, gy + 6, p.y + fz * 12); carSpot.target.position.set(p.x + fx * 190, gy - 2, p.y + fz * 190); carSpot.target.updateMatrixWorld(); carSpot.intensity = night * 60000; } else carSpot.intensity = 0;
+}
 const BEAM = instanced(new THREE.PlaneGeometry(120, 70).rotateX(-Math.PI / 2).translate(60, 0, 0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff0c8, opacity: 0 }), 90);
 const SKID = instanced(new THREE.PlaneGeometry(1, 3.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: .38, depthWrite: false }), 900); SKID.count = 0;
 const rainN = 1400, rainPos = new Float32Array(rainN * 6);
@@ -1025,7 +1038,7 @@ export function updateEnv(dt, raw) {
   const moonDir = lightDir.copy(sunDir).negate(); moonDir.y = Math.abs(moonDir.y) * .8 + .25; moonDir.normalize();
   // fog colour by hour, greyed by rain
   let i = 0; while (i < FOGK.length - 2 && h > FOGK[i + 1][0]) i++; const a = FOGK[i], b = FOGK[i + 1]; cA.set(a[1]).lerp(cB.set(b[1]), clamp((h - a[0]) / (b[0] - a[0]), 0, 1)); cA.lerp(cB.set(night > .5 ? '#20242c' : '#8f9aa4'), rk * .7); if (winter) cA.lerp(cB.set(night > .5 ? '#2a3038' : '#c9d1da'), Math.min(1, sf * .8 + wk * .1 * (1 - night)));
-  scene.fog.color.copy(cA); scene.fog.near = lerp(lerp(lerp(620, 640, golden), 380, night), winter ? 110 : 130, rainK); scene.fog.far = lerp(lerp(lerp(3400, 3300, golden), 2300, night), winter ? 850 : 900, rainK) * (1 - wk * .1);
+  scene.fog.color.copy(cA); scene.fog.near = lerp(lerp(lerp(900, 900, golden), 420, night), winter ? 110 : 130, rainK); scene.fog.far = lerp(lerp(lerp(3400, 3300, golden), 2300, night), winter ? 850 : 900, rainK) * (1 - wk * .1);
   // sun or moon light
   const focus = ppos(), sunUp = e > -.05, ld = sunUp ? sunDir : moonDir;
   sun.intensity = sunUp ? 2.5 * smooth(-.05, .25, e) * (1 - .65 * rainK) : .9 * night * (1 - .45 * rainK);
@@ -1049,6 +1062,7 @@ export function updateEnv(dt, raw) {
   M.sign.color.setScalar(lerp(.55, 2.6, night));
   for (const m of neonMats) m.color.setScalar(lerp(.7, 2.8, night) * (.92 + .08 * Math.sin(G.T * 13)));
   for (const m of signGlowMats) m.color.setScalar(lerp(1, 2.2, night));
+  nightLights(night, camera.position.x, camera.position.z);
   lampPools.material.opacity = night * .85; FG.glow.opacity = night * .9; BEAM.material.opacity = night * .55;
   // light pools under the lamps nearest the camera
   if (night > .05) { const cx = camera.position.x, cz = camera.position.z; let n = 0; for (const f of nearFT(cx, cz, 900)) for (const q of f.heads) { if (n >= 260) break; if (Math.abs(q[0] - cx) > 900 || Math.abs(q[2] - cz) > 900) continue; put(q[0], q[1] + .3, q[2], 0); lampPools.setMatrixAt(n++, dummy.matrix); } lampPools.count = n; lampPools.instanceMatrix.needsUpdate = true; } else lampPools.count = 0;

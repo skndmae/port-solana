@@ -70,7 +70,7 @@ function frame(now) {
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
   renderFrame();
   if (G.state !== 'title') { hud(raw); drawMini(); }
-  audioUpdate(raw, hornOn);
+  try { audioUpdate(raw, hornOn); } catch (err) { if (!window.__audioErr) { window.__audioErr = String(err); console.warn('audio', err); } }
   if (first) { first = false; const l = $('#loading'); if (l) l.classList.add('hide'); }
   perfT += raw; if (perfT > 4) { perfT = 0; const avg = winN > 30 ? winSum / winN : 0; winSum = 0; winN = 0; if (G.quality === 'auto' && avg && playT > 8) autoTune(avg, now); }
 }

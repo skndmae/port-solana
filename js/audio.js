@@ -7,9 +7,39 @@ export const STATIONS = ['Solana Wave FM', 'Low Tide Radio', 'Radio off'];
 let AC = null, MG, SG, BUS, NBUF, mNext = 0, mStep = 0;
 const N = {};
 function noiseSrc(type, f, q) { const s = AC.createBufferSource(); s.buffer = NBUF; s.loop = true; const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; if (q) fl.Q.value = q; const g = AC.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(SG); s.start(); return { s, fl, g }; }
+// ---- getting sound to work in every browser -------------------------------------------------------------------------
+// Safari, iPhone and iPad (and Firefox in some settings) keep the audio engine locked until a real tap or key press, may lock it
+// again later ('suspended' or 'interrupted': a call, switching apps, the screen sleeping), and on iPhone the ringer switch silences
+// Web Audio completely unless a normal <audio> element is playing. So: unlock on the first tap, key or click anywhere (and again
+// whenever the engine is not running), play a silent looping <audio> to move the phone into 'playback' mode, resume when the page
+// comes back into view, and never let a sound problem stop the game.
+let silentEl = null, audioErr = '', chimed = false;
+function silentWav() {
+  const n = 8000, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+function keepSession() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
+  try {
+    if (!silentEl) { silentEl = new Audio(); silentEl.src = silentWav(); silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.setAttribute('webkit-playsinline', ''); }
+    if (silentEl.paused) { const p = silentEl.play(); if (p && p.catch) p.catch(() => { }); }
+  } catch (e) { audioErr = 'silent element: ' + e; }
+}
+export function unlockAudio() {
+  keepSession(); initAudio(); if (!AC) return;
+  try { if (AC.state !== 'running') { const p = AC.resume(); if (p && p.then) p.then(() => { if (AC.state === 'running' && !chimed) { chimed = true; sfx('text', .5); } }, () => { }); }
+    const s = AC.createBufferSource(); s.buffer = AC.createBuffer(1, 1, 22050); s.connect(AC.destination); s.start(0); } catch (e) { audioErr = 'unlock: ' + e; }
+}
+export const audioState = () => !window.AudioContext && !window.webkitAudioContext ? 'unsupported' : !AC ? 'not started' : AC.state;
+window.__audio = () => ({ state: audioState(), err: audioErr, rate: AC && AC.sampleRate, silent: silentEl && !silentEl.paused });
+for (const ev of ['touchend', 'pointerdown', 'click', 'keydown']) addEventListener(ev, () => { if (!AC || AC.state !== 'running' || (silentEl && silentEl.paused)) unlockAudio(); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && AC && AC.state !== 'running') { try { const p = AC.resume(); if (p && p.catch) p.catch(() => { }); } catch (e) { } } });
 export function initAudio() {
-  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
-  const A = window.AudioContext || window.webkitAudioContext; if (!A) return; try { AC = new A(); } catch (e) { AC = null; return; }
+  if (AC) { if (AC.state !== 'running') { try { AC.resume(); } catch (e) { } } return; }
+  const A = window.AudioContext || window.webkitAudioContext; if (!A) return; try { AC = new A({ latencyHint: 'interactive' }); } catch (e) { try { AC = new A(); } catch (e2) { AC = null; audioErr = 'no context: ' + e2; return; } }
+  try { AC.onstatechange = () => { }; if (AC.state !== 'running') AC.resume(); } catch (e) { }
+  try {
   MG = AC.createGain(); MG.gain.value = G.muted ? 0 : .85; MG.connect(AC.destination); SG = AC.createGain(); SG.gain.value = 1; SG.connect(MG); BUS = AC.createGain(); BUS.gain.value = 0; BUS.connect(MG);
   NBUF = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = NBUF.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // engine: saw plus square sub through a soft clipper and lowpass
@@ -22,7 +52,9 @@ export function initAudio() {
   N.so.connect(N.sg); N.sg.connect(N.sp); N.sp.connect(SG); N.so.start();
   N.hg = AC.createGain(); N.hg.gain.value = 0; N.hg.connect(SG); for (const f of [349, 440]) { const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = f; const fl = AC.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 1800; o.connect(fl); fl.connect(N.hg); o.start(); }
   mNext = AC.currentTime + .1;
+  } catch (e) { audioErr = 'init: ' + e; console.warn('audio init', e); }
 }
+
 export function setMuted(m) { G.muted = m; if (MG) MG.gain.value = m ? 0 : .85; }
 const mf = n => 440 * Math.pow(2, (n - 69) / 12);
 function env(g, t, a, d, v) { g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); }
