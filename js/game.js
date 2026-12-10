@@ -13,6 +13,7 @@ import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, s
 import { policeTick, reported, crimeHud, crimeAction, actionLabel, mapDraw, copSaw, clearEvidence } from './crime.js';
 import { bodyTick, bodyAct, palAct, benchNear, doMove, standUp, seated, resetBody, initBody, closeMoves } from './body.js';
 import { drawMapAround, drawMapAll, mapIdle } from './mapimg.js';
+import { xmasTick, xmasOn, XMAS } from './xmas.js';
 import { GPS, gpsSearch, gpsSet, gpsClear, gpsTick, gpsDraw, gpsPlaces } from './gps.js';
 
 const $ = s => document.querySelector(s);
@@ -430,7 +431,7 @@ function openMap() { if (G.state !== 'play') return; G.state = 'map'; stopInputs
 function closeMap() { $('#gpsq').blur(); $('#bigmap').classList.add('hide'); G.state = 'play'; }
 $('#bigmap').addEventListener('click', closeMap);
 // the GPS search box on the big map: typing lists matches, picking one sets the route
-gpsPlaces([{ x: CLUB.x, y: CLUB.y, name: 'Coral Club', sub: 'Mae\'s club' }, { x: SAFE.x, y: SAFE.y, name: 'Safehouse', sub: 'Your flat' }, { x: SHOP.x, y: SHOP.y, name: SHOP.name, sub: 'Shop' }, { x: HBF.x, y: HBF.y, name: 'Hauptbahnhof', sub: 'Station' }, { x: BANK.x, y: BANK.y, name: 'Bank', sub: 'Bank' }, { x: LOOKOUT.x, y: LOOKOUT.y, name: 'U Tower', sub: 'Landmark' }]);
+gpsPlaces([{ x: CLUB.x, y: CLUB.y, name: 'Coral Club', sub: 'Mae\'s club' }, { x: SAFE.x, y: SAFE.y, name: 'Safehouse', sub: 'Your flat' }, { x: SHOP.x, y: SHOP.y, name: SHOP.name, sub: 'Shop' }, { x: HBF.x, y: HBF.y, name: 'Hauptbahnhof', sub: 'Station' }, { x: BANK.x, y: BANK.y, name: 'Bank', sub: 'Bank' }, { x: LOOKOUT.x, y: LOOKOUT.y, name: 'U Tower', sub: 'Landmark' }, { x: XMAS.x, y: XMAS.y, name: 'Christmas tree', sub: 'Hansaplatz' }, { x: XMAS.x, y: XMAS.y, name: 'Weihnachtsbaum', sub: 'Hansaplatz' }]);
 let gpsHits = [];
 $('#gpsbox').addEventListener('click', e => e.stopPropagation());
 $('#gpsq').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && gpsHits[0]) pickGps(gpsHits[0]); if (e.key === 'Escape') closeMap(); });
@@ -519,7 +520,7 @@ export function startGame(ci) {
 }
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
-  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
+  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); xmasTick(raw, toast); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
   if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) mapIdle(raw); }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;

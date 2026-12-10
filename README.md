@@ -21,6 +21,10 @@ Play it here: https://skndmae.github.io/port-solana/
 - Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
 - Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
 
+## The Christmas tree
+
+- From 23 November to 30 December (or with the season set to winter) the biggest Christmas tree in the world stands on Hansaplatz, like the real one: 45 m of spruces, an angel on top and market huts around it. The lights change colour every half hour after dark and put on a light show every full hour. Search "Christmas tree" on the GPS to drive there.
+
 ## GPS
 
 - Open the big map (M, or tap the minimap) and type an address like "Kampstraße 12", a street, or a place like "Coral Club". Pick a result and a purple route shows the way on the minimap. It clears itself when you arrive, or with Clear route.
