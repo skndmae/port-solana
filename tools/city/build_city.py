@@ -15,7 +15,11 @@ UPM = 13.6                    # game units per metre (characters are built at th
 K = S * UPM                   # game units per real metre on the ground
 HK = 0.82 * UPM               # game units per real metre of height
 import os
-if os.environ.get('DORT_BIG'):   # the 5 x 5 km city
+if os.environ.get('DORT_BIG') == '2':   # stretched west and south: Barop, the FH and TU campus, Emil-Figge-Strasse
+    X0, Y0 = -4058.0, -2497.0      # bbox lat 51.4840 to 51.5366, lon 7.4050 to 7.4996
+    XW, YH = 6558.0, 5813.0
+    PLAY = (-3890.0, -2330.0, 2330.0, 3150.0)
+elif os.environ.get('DORT_BIG'):   # the 5 x 5 km city
     X0, Y0 = -2500.0, -2497.0
     XW, YH = 5000.0, 4994.0
     PLAY = (-2330.0, -2330.0, 2330.0, 2330.0)

@@ -126,6 +126,21 @@ const sprP = POIS.find(p => p.kind === 'car_repair' && p.x > M(700, 300).x && p.
   signs.push({ t: 'FRESH COAT', x: sprF.x + sprF.nx * .6, y: KERB + 4 * HK, z: sprF.y + sprF.ny * .6, a: sprF.a, w: 8 * K, h: 1.6 * K, bg: '#ff5f87', fg: '#ffffff', glow: 1 }); }
 // Tidewater Arms, the gun shop near the Westentor
 const gunP = poi('weapons') || M(-426, 19), gunB = bldOf(gunP.x, gunP.y), gunF = facade(gunB, gunP.x, gunP.y);
+// the FH Dortmund campus on Emil-Figge-Strasse and the student dorms next to it (only on maps that reach Barop)
+const inPlay = p => p.x > PLAY.x0 && p.x < PLAY.x1 && p.y > PLAY.y0 && p.y < PLAY.y1;
+export const CAMPUS = inPlay(M(-2998, 2235)) ? [
+  { name: 'FH Dortmund', sub: 'Campus Emil-Figge-Straße', ...M(-3040, 2290) },
+  { name: 'FB Informatik', sub: 'FH Dortmund, Emil-Figge-Straße 42', ...M(-2998, 2235) },
+  { name: 'FB Architektur', sub: 'FH Dortmund, Emil-Figge-Straße 40', ...M(-2920, 2197) },
+  { name: 'kostBar / Auditorium', sub: 'FH Dortmund, Emil-Figge-Straße 40a', ...M(-2976, 2185) },
+  { name: 'FH-Plus', sub: 'FH Dortmund, Emil-Figge-Straße 38', ...M(-2992, 2129) },
+  { name: 'Studentenwohnheim Emil-Figge-Straße', sub: 'Emil-Figge-Straße 3 to 9', ...M(-2262, 2425) },
+  { name: 'TU Dortmund', sub: 'Campus Nord', ...M(-3480, 2240) }] : [];
+if (CAMPUS.length) for (const [mx, my, txt, wM] of [[-2998, 2235, 'FH DORTMUND', 15], [-3085, 2251, 'FACHHOCHSCHULE DORTMUND', 22]]) {
+  const p = M(mx, my), b = buildingAt(p.x, p.y), r = nearestRoad(p.x, p.y, 1200, e => e.drive); if (!b || !r) continue;
+  const q = linePt(r.e, r.s, 0, []), f = facade(b, q[0], q[1]); if (!f) continue;
+  signs.push({ t: txt, x: f.x + f.nx * .6, y: KERB + 10 * HK, z: f.y + f.ny * .6, a: f.a, w: wM * K, h: 1.7 * K, bg: '#ffffff', fg: '#1b1f24' });
+}
 signs.push({ t: 'TIDEWATER ARMS', x: gunF.x + gunF.nx * .6, y: KERB + 3.8 * HK, z: gunF.y + gunF.ny * .6, a: gunF.a, w: 10 * K, h: 1.5 * K, bg: '#14181d', fg: '#ff5f57' });
 export const SHOP = { ...outside(gunF, 3.5 * K), name: 'Tidewater Arms' };
 

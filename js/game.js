@@ -1,6 +1,6 @@
 // Port Solana: player, controls, camera, police, missions, story, chatter and HUD.
 import * as THREE from 'three';
-import { TAU, clamp, lerp, angDiff, dist, rnd, pick, clear, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, PLAY, M as MET,
+import { CAMPUS, TAU, clamp, lerp, angDiff, dist, rnd, pick, clear, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, PLAY, M as MET,
   SAFE, SPAWN, HBF, POLICE_SP, HOSP_SP, LOOKOUT, MARKET, CLUB, BOSS, BOSS_P, BANK, SIDE, SHELLS, JOBS, SHOP, shade, save, load, neon, onFoot, SEASONS, winterNow } from './core.js';
 import { CD, BLD, RE, K, nearestRoad, lanePt, linePt, CREDIT } from './city.js';
 import { camera, GQ, part, setLetterbox, setFlash, scene } from './gfx.js';
@@ -333,7 +333,7 @@ const PIA_LINES = [
 const tin = (() => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.1, 20), new THREE.MeshStandardMaterial({ color: 0xc8283c, roughness: .35, metalness: .5 })),
   l = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, .22, 20), new THREE.MeshStandardMaterial({ color: 0xe8b84a, roughness: .3, metalness: .7 })); l.position.y = .62; g.add(b, l); g.visible = false; scene.add(g); return g; })();
 const _tp = new THREE.Vector3();
-function sparkle(x, y, n) { const gy = groundH(x, y); for (let k = 0; k < n; k++) part(x + rnd(-4, 4), y + rnd(-4, 4), gy + rnd(2, 20), rnd(-6, 6), rnd(-6, 6), rnd(4, 14), rnd(.6, 1.3), pick(['#fff6c8', '#ffd23f', '#ffb3de', '#ffffff'])); }
+function sparkle(x, y, n) { const gy = groundH(x, y); for (let k = 0; k < n; k++) part(x + rnd(-4, 4), y + rnd(-4, 4), gy + rnd(2, 20), rnd(-6, 6), rnd(-6, 6), rnd(4, 14), rnd(.6, 1.3), pick([[1, .96, .78], [1, .82, .25], [1, .7, .87], [1, 1, 1]]), 1); }
 function piaGone() { if (PIA.ph !== 'off') sparkle(PIA.x, PIA.y, 26); PIA.ph = 'off'; PIA.pend = -1; tin.visible = false; }
 function piaTick(dt) {
   const q = player;
@@ -431,7 +431,7 @@ function openMap() { if (G.state !== 'play') return; G.state = 'map'; stopInputs
 function closeMap() { $('#gpsq').blur(); $('#bigmap').classList.add('hide'); G.state = 'play'; }
 $('#bigmap').addEventListener('click', closeMap);
 // the GPS search box on the big map: typing lists matches, picking one sets the route
-gpsPlaces([{ x: CLUB.x, y: CLUB.y, name: 'Coral Club', sub: 'Mae\'s club' }, { x: SAFE.x, y: SAFE.y, name: 'Safehouse', sub: 'Your flat' }, { x: SHOP.x, y: SHOP.y, name: SHOP.name, sub: 'Shop' }, { x: HBF.x, y: HBF.y, name: 'Hauptbahnhof', sub: 'Station' }, { x: BANK.x, y: BANK.y, name: 'Bank', sub: 'Bank' }, { x: LOOKOUT.x, y: LOOKOUT.y, name: 'U Tower', sub: 'Landmark' }, { x: XMAS.x, y: XMAS.y, name: 'Christmas tree', sub: 'Hansaplatz' }, { x: XMAS.x, y: XMAS.y, name: 'Weihnachtsbaum', sub: 'Hansaplatz' }]);
+gpsPlaces([{ x: CLUB.x, y: CLUB.y, name: 'Coral Club', sub: 'Mae\'s club' }, { x: SAFE.x, y: SAFE.y, name: 'Safehouse', sub: 'Your flat' }, { x: SHOP.x, y: SHOP.y, name: SHOP.name, sub: 'Shop' }, { x: HBF.x, y: HBF.y, name: 'Hauptbahnhof', sub: 'Station' }, { x: BANK.x, y: BANK.y, name: 'Bank', sub: 'Bank' }, { x: LOOKOUT.x, y: LOOKOUT.y, name: 'U Tower', sub: 'Landmark' }, { x: XMAS.x, y: XMAS.y, name: 'Christmas tree', sub: 'Hansaplatz' }, { x: XMAS.x, y: XMAS.y, name: 'Weihnachtsbaum', sub: 'Hansaplatz' }, ...CAMPUS]);
 let gpsHits = [];
 $('#gpsbox').addEventListener('click', e => e.stopPropagation());
 $('#gpsq').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && gpsHits[0]) pickGps(gpsHits[0]); if (e.key === 'Escape') closeMap(); });

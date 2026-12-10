@@ -22,6 +22,10 @@ python3 tools/city/build_city.py
 
 It writes `assets/city.json`. With the extract in `data/` the result is the same file the game ships.
 
+## The bigger maps
+
+`DORT_BIG=2` builds today's map: 6.5 x 5.8 km, from the harbour to Barop with the FH and TU campus on Emil-Figge-Straße (bounding box lat 51.4840 to 51.5366, lon 7.4050 to 7.4996). `DORT_BIG=1` builds the earlier 5 x 5 km map.
+
 ## The 5 x 5 km map
 
 1. Download the map pieces (Overpass API, bounding box lat 51.4914 to 51.5366, lon 7.4274 to 7.4996) as `.json.gz` files.

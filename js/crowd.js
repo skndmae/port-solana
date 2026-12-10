@@ -244,6 +244,10 @@ export function updateCrowd(raw) {
     const sh = GQ.level !== 'low' && Math.hypot(p.x - cp.x, p.y - cp.z) < 280; if (sh !== a.sh) { a.sh = sh; for (const o of a.meshes) o.castShadow = sh; }
     a.holder.visible = true; a.holder.position.set(p.x, gy, p.y); a.holder.rotation.set(0, Math.PI / 2 - (p.ha ?? p.a), 0); a.holder.scale.setScalar(sc);
     a.pivot.rotation.x += ((lie ? -Math.PI / 2 : 0) - a.pivot.rotation.x) * Math.min(1, dt * 8); a.pivot.position.y = lie ? 12 : 0;
+    // the mixer only writes a bone when its value changed since last frame, and the pose and look-at below are added on
+    // top: a bone left alone kept last frame's extra turn and the next one on top (heads twisting up, arms swinging across,
+    // then snapping back). Clearing the mixer's memory of the last frame makes it write every bone every frame
+    { const k = a.mixer._accuIndex; for (const pm of a.mixer._bindings) { const s = pm.valueSize, o = k * s + s; pm.buffer.fill(NaN, o, o + s); } }
     a.mixer.update(dt);
     a.poseW += ((pose ? 1 : 0) - a.poseW) * Math.min(1, dt * 6); if (pose) a.pose = pose; if (a.pose && a.poseW > .01) applyPose(a, a.pose, a.poseW);
     if (!lie && p.lw > .02) { a.holder.updateMatrixWorld(true); lookBones(a, p.lyaw * p.lw, p.lpitch * p.lw, p.ha ?? p.a); }

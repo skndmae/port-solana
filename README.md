@@ -1,6 +1,6 @@
 # Port Solana
 
-A GTA-style open-world game that runs in the browser, set in a city built from the real street plan of Dortmund: 5 x 5 km around the centre, from the harbour in the north to Westfalenpark, its tower and the Solana Arena in the south.
+A GTA-style open-world game that runs in the browser, set in a city built from the real street plan of Dortmund: about 6.5 x 5.8 km, from the harbour in the north to Westfalenpark, its tower and the Solana Arena in the south, and west to Barop with the FH and TU campus on Emil-Figge-Straße.
 
 Play it here: https://skndmae.github.io/port-solana/
 
