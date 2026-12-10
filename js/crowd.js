@@ -65,6 +65,7 @@ export async function initCrowd() {
     const [m, ix] = await Promise.all([fetch(DIR + 'motion.json').then(r => r.json()), fetch(DIR + 'index.json').then(r => r.json())]);
     for (const c of m.clips) { c.qa = new Int16Array(b64(c.q)); c.ha = new Int16Array(b64(c.hp)); }
     for (const k in m.restDir) m.restDir[k] = new THREE.Vector3().fromArray(m.restDir[k]).normalize();
+    try { if (!window.__meshoptWorkers) { window.__meshoptWorkers = 1; MeshoptDecoder.useWorkers(2); } } catch (e) { }   // unpack models off the main thread: fewer stutters while people stream in
     motion = m; index = ix; loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); crowdReady = true;
   } catch (e) { failed = true; console.warn('Realistic crowd unavailable', e); }
 }
@@ -156,12 +157,14 @@ function pickModel(p) {
   for (let i = 0; i < ready.length; i++) { r -= w[i]; if (r <= 0) return ready[i].name; } return ready[0].name;
 }
 let rotateT = 0;
+// at the start three bodies load side by side, so real people replace the stand-ins sooner; after that one at a time
+const parallel = () => templates.size < 6 ? 3 : 1;
 function pump(L) {
-  if (queue.length || loading.size) return;
-  const pol = [...templates.keys()].filter(n => ROLE_POLICE.test(n)).length;
-  const fresh = index.filter(m => !templates.has(m.n) && !ROLE_POLICE.test(m.n));
-  if (pol < 2) { const c = index.filter(m => ROLE_POLICE.test(m.n) && !templates.has(m.n)); if (c.length) { queue.push(weighted(c)); return; } }
-  if (templates.size < L.cache) { if (fresh.length) queue.push(weighted(fresh)); return; }
+  if (queue.length || loading.size >= parallel()) return;
+  const pol = [...templates.keys(), ...loading].filter(n => ROLE_POLICE.test(n)).length;
+  const fresh = index.filter(m => !templates.has(m.n) && !loading.has(m.n) && !ROLE_POLICE.test(m.n));
+  if (pol < 2) { const c = index.filter(m => ROLE_POLICE.test(m.n) && !templates.has(m.n) && !loading.has(m.n)); if (c.length) { queue.push(weighted(c)); return; } }
+  if (templates.size + loading.size < L.cache) { if (fresh.length) queue.push(weighted(fresh)); return; }
   // full: every so often swap the least used body for someone new
   if (G.T - rotateT > 20 && fresh.length) { const idle = [...templates.values()].filter(t => t.users <= 0 && !ROLE_POLICE.test(t.name)).sort((x, y) => x.last - y.last);
     if (idle.length) { rotateT = G.T; dropTemplate(idle[0]); queue.push(weighted(fresh)); } }
@@ -192,9 +195,9 @@ let loadClock = 0;
 export function updateCrowd(raw) {
   if (!crowdReady) return;
   const L = LIMITS[GQ.level] || LIMITS.medium, cp = camera.position;
-  // stream bodies one at a time, also while on the title screen
+  // stream bodies, also while on the title screen
   pump(L); loadClock += raw;
-  if (queue.length && loading.size === 0 && loadClock > .35) { loadClock = 0; loadTemplate(queue.shift()); }
+  if (queue.length && loading.size < parallel() && loadClock > (parallel() > 1 ? .05 : .35)) { loadClock = 0; loadTemplate(queue.shift()); }
   if (G.state === 'title') { for (const a of actors) if (a.ped) release(a); return; }
   // closest pedestrians get a real body
   const near = [];

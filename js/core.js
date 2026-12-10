@@ -103,6 +103,10 @@ signs.push({ t: '+ KLINIKUM', x: hosF.x + hosF.nx * .6, y: KERB + 5 * HK, z: hos
 // the Coral Club, in the bar streets north of the Reinoldikirche
 const clubP = poi('nightclub', 'Tanzcafe Oma Doris') || M(241, -182), clubB = bldOf(clubP.x, clubP.y), clubF = facade(clubB, clubP.x, clubP.y);
 export const CLUB = outside(clubF, 4 * K);
+// Mae, the boss: she waits beside the club door, on the side away from the queue, facing the street.
+// BOSS_P is where the partner stands when they meet her (a little in front of her, towards the door)
+export const BOSS = clear({ x: clubF.x + clubF.nx * 1.8 * K + clubF.ny * 3.2 * K, y: clubF.y + clubF.ny * 1.8 * K - clubF.nx * 3.2 * K }, 5); BOSS.a = Math.atan2(clubF.ny, clubF.nx);
+export const BOSS_P = clear({ x: BOSS.x + clubF.nx * 2.6 * K - clubF.ny * 1.2 * K, y: BOSS.y + clubF.ny * 2.6 * K + clubF.nx * 1.2 * K }, 6);
 neon.push({ t: 'CORAL CLUB', x: clubF.x + clubF.nx * .8, y: KERB + 4.6 * HK, z: clubF.y + clubF.ny * .8, a: clubF.a, w: 9 * K, h: 1.9 * K, col: '#ff4dc4' });
 for (let k = 0; k < 7; k++) { const s = (k + 1.2) * .95 * K; clubQueue.push({ x: CLUB.x - clubF.ny * s - clubF.nx * 1.4 * K, y: CLUB.y + clubF.nx * s - clubF.ny * 1.4 * K, a: Math.atan2(clubF.nx, -clubF.ny) }); }
 // the market square: Alter Markt
@@ -184,13 +188,20 @@ export const G = {
   cash: 0, story: 0, wanted: 0, evade: 0, bust: 0, ci: 0, night: 0, wet: 0, lightning: 0,
   cars: [], peds: [], parts: [], skids: [], mission: null, jumpFlag: false, dogs: [],
   quality: 'auto', shellsGot: new Set(), station: 0, muted: false, chatterOn: true, subsOn: true, cut: null,
+  season: 'auto', winter: false, snow: 0,
   hp: 100, armor: 0, wpn: 0, inv: { pistol: { ammo: 48, clip: 12 }, smg: { ammo: 120, clip: 30 } },
 };
 export const player = { mode: 'foot', x: SPAWN.x, y: SPAWN.y, a: SPAWN.a, vx: 0, vy: 0, ph: 0, car: null, downT: 0, moving: false, fwd: 0, run: false };
 export const camS = { yaw: SPAWN.a, pitch: .3, dist: 50, x: SPAWN.x, y: 60, z: SPAWN.y, lookT: 0 };
 export const lastSeen = { x: 0, y: 0 };
 export const ppos = () => player.mode === 'car' && player.car ? player.car : player;
+// Seasons: 'auto' follows the calendar (winter from December to February), or the player picks summer or winter
+export const SEASONS = ['auto', 'summer', 'winter'];
+export function winterNow() { if (G.season === 'winter') return true; if (G.season === 'summer') return false; const m = new Date().getMonth(); return m === 11 || m <= 1; }
 
 const SKEY = 'port-solana-v2';
-export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love })); } catch (e) { } }
+export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love })); } catch (e) { } }
 export function load() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }
+// the raw save, and replacing it (moving progress between Safari and the home-screen app)
+export function saveRaw() { try { return localStorage.getItem(SKEY); } catch (e) { return null; } }
+export function saveReplace(obj) { try { localStorage.setItem(SKEY, JSON.stringify(obj)); return true; } catch (e) { return false; } }

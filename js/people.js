@@ -411,19 +411,19 @@ const allSlots = [...benchSlots, ...towelSlots, ...cartSlots, ...kioskSlots, ...
 const CLAIM = new Set(['sit', 'lean', 'busstop', 'audience']);   // spots people walk up to by themselves
 const STAY = { sit: [25, 70], lean: [15, 45], busstop: [20, 50], audience: [15, 35], customer: [6, 14] };
 function slotWanted(s) {
-  const h = G.hour, rain = G.rain > .3, day = h > 8 && h < 19;
+  const h = G.hour, rain = G.rain > .3, day = h > 8 && h < 19, cold = G.winter ? .45 : 1;   // in winter fewer people linger outside
   switch (s.kind) {
-    case 'sit': return rain ? 0 : day ? .55 : h > 19 && h < 23 ? .3 : .06;
-    case 'sunbathe': return !rain && h > 9 && h < 18 ? .7 : 0;
+    case 'sit': return rain ? 0 : (day ? .55 : h > 19 && h < 23 ? .3 : .06) * cold;
+    case 'sunbathe': return !rain && !G.winter && h > 9 && h < 18 ? .7 : 0;
     case 'vendor': return s.kiosk ? (h > 6.5 || h < 1.5 ? .95 : 0) : !rain && h > 9.5 && h < 22.5 ? 1 : 0;
     case 'customer': return !rain && h > 10 && h < 22 ? .45 : 0;
     case 'photo': return rain ? 0 : h > 16.5 && h < 20.5 ? .9 : day ? .25 : .05;
     case 'club': return h > 21 || h < 4 ? .95 : 0;
     case 'lean': return rain ? 0 : day ? .3 : h > 19 && h < 24 ? .35 : .08;
     case 'busstop': return h > 6 && h < 23.5 ? (rain ? .7 : .45) : .05;
-    case 'busk': return !rain && h > 10 && h < 22 ? .9 : 0;
+    case 'busk': return !rain && h > 10 && h < 22 ? .9 * (G.winter ? .6 : 1) : 0;
     case 'audience': return s.busk.occ && !s.busk.occ.gone && s.busk.occ.mode === 'busk' ? .6 : 0;
-    case 'party': return !rain && (h > 22 || h < 3) ? .9 : 0;
+    case 'party': return !rain && !G.winter && (h > 22 || h < 3) ? .9 : 0;
   }
   return 0;
 }

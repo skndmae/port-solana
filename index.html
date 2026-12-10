@@ -4,9 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Port Solana</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="assets/city.json" as="fetch" crossorigin="anonymous">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Port Solana">
+<meta name="theme-color" content="#0b2a33">
 <meta name="claude:search" content="An original 3D open-world game in the browser set in a city built from the real streets of Dortmund's centre, with cinematic lighting. Play as one of two stylish leads, steal cars, outrun the police, fly off stunt ramps and follow a story told through cutscenes and subtitles, while pedestrians live daily routines, wait at traffic lights and react to what you do. WebGL graphics with reflections, bloom, shadows, rain and a day and night cycle, in the spirit of open-world crime sandbox games.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet" crossorigin="anonymous">
 <style>
 /* VOICE: breezy, cocky, a little rainy.
    IDEA: a pocket open-world city (the real street plan of Dortmund's centre) filmed like a movie.
@@ -115,6 +124,9 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media (pointer:coarse){#moves{bottom:calc(env(safe-area-inset-bottom) + 150px)}}
 @media (max-width:520px){#mvL{grid-template-columns:repeat(4,1fr)}#moves{bottom:calc(env(safe-area-inset-bottom) + 210px)}}
 @media (max-height:520px){#moves{bottom:calc(env(safe-area-inset-bottom) + 10px);width:min(540px,62vw)}#mvL button{min-height:40px;padding-top:12px}}
+#upd{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 8px);transform:translateX(-50%);z-index:30;border:0;border-radius:999px;padding:9px 16px;background:#1fb58f;color:#fff;font:800 13px Outfit,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:auto;cursor:pointer}
+#saveTa{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:#fff;font:600 12px ui-monospace,Menlo,monospace;padding:10px;resize:none;word-break:break-all}
+#a2hs{color:#ffd23f}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:7}
 #flash.go{animation:flash .5s ease-out}
 @keyframes flash{0%{opacity:.85}100%{opacity:0}}
@@ -162,6 +174,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <div class="card"><img class="pt" src="assets/portrait_dex.webp" alt="Dex Rivera"><h3>DEX RIVERA</h3><p>Smooth talker, smoother drifter. Owns nine pairs of sunglasses.</p><button class="go" data-c="1">Play as Dex</button></div>
  </div>
  <div class="keys" id="cont"></div>
+ <div class="keys hide" id="a2hs">Play full screen on iPhone or iPad: tap Share, then Add to Home Screen.</div>
  <div class="keys" id="help"></div>
  <div class="keys" id="loaderr"></div>
  <div class="keys" style="opacity:.55;font-size:10px">Map data © OpenStreetMap contributors, ODbL</div>
@@ -180,13 +193,27 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <button class="go alt" id="pLove">Love profile ♥</button>
  <button class="go alt" id="pRadio">Radio</button>
  <button class="go alt" id="pQuality">Graphics</button>
+ <button class="go alt" id="pSeason">Season</button>
  <button class="go alt" id="pChatter">Claude writes NPC lines</button>
  <button class="go alt" id="pSubs">Subtitles</button>
  <button class="go alt" id="pSound">Sound</button>
+ <button class="go alt" id="pCopy">Copy save code</button>
+ <button class="go alt" id="pPaste">Paste save code</button>
  <button class="go alt" id="pReset">Start over</button>
  <div class="keys" id="pStats"></div>
+ <div class="keys" id="pVer" style="opacity:.6;font-size:11px;margin-top:2px"></div>
  <div class="keys" style="opacity:.55;font-size:10px;margin-top:6px">Map data © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright). Pedestrians: Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License. Motion: Mixamo samples from three.js.</div>
 </div></div>
+
+<div id="saveov" class="ov hide"><div class="panel">
+ <div class="logo" style="font-size:30px" id="saveH">SAVE CODE</div>
+ <div class="keys" id="saveHelp" style="margin-top:0"></div>
+ <textarea id="saveTa" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste your save code here"></textarea>
+ <div class="keys" id="saveMsg" style="margin-top:0;min-height:18px"></div>
+ <button class="go" id="saveGo">Copy code</button>
+ <button class="go alt" id="saveBack">Back</button>
+</div></div>
+<button id="upd" class="hide" aria-label="A new version is ready. Tap to restart.">New version ready · tap to restart</button>
 
 <div id="shop" class="ov hide"><div class="panel">
  <div class="logo" style="font-size:38px">TIDEWATER ARMS</div>

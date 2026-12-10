@@ -87,7 +87,7 @@ export function audioUpdate(dt, hornOn) {
     N.screech.g.gain.setTargetAtTime((c.screech || 0) * .16, t, .05); N.wind.g.gain.setTargetAtTime(Math.min(1, sp / 440) * .1, t, .2); }
   else { N.eg.gain.setTargetAtTime(0, t, .1); N.screech.g.gain.setTargetAtTime(0, t, .05); N.wind.g.gain.setTargetAtTime(.012, t, .3);
     if (G.state === 'play' && player.moving) { stepPh += dt * Math.hypot(player.vx, player.vy) * .045; if (stepPh > 1) { stepPh -= 1; sfx('step', G.wet > .3 ? 1.4 : 1); } } }
-  N.rain.g.gain.setTargetAtTime(play ? G.rain * .14 : 0, t, .4);
+  N.rain.g.gain.setTargetAtTime(play && !G.winter ? G.rain * .14 : 0, t, .4);   // snow falls without a sound
   const beach = 0; N.waves.g.gain.setTargetAtTime(play ? beach * (.05 + .035 * Math.sin(G.T * .55)) : 0, t, .3);
   N.city.g.gain.setTargetAtTime(play ? (1 - beach) * (.03 + (1 - G.night) * .02) : 0, t, .5);
   if (G.thunder) { G.thunder = 0; setTimeout(() => sfx('thunder', .8 + Math.random() * .4), 400 + Math.random() * 1600); }

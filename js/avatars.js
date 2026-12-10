@@ -7,8 +7,9 @@ import { G, groundH } from './core.js';
 import { makeArm } from './arms.js';
 
 const SCALE = 13.6;              // world units per metre, matches the crowd and the old heroes
-const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json']];
-export const AV = [null, null];
+// 0 Nova, 1 Dex (the heroes), 2 Mae (the boss at the Coral Club), 3 Pia (the cookie angel). Same rig, so the two of them borrow Nova's moves
+const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json'], ['assets/mae.gltf.json', 'assets/anim_nova.json'], ['assets/pia.gltf.json', 'assets/anim_nova.json']];
+export const AV = [null, null, null, null];
 // soft character light at night so the heroes read against dark streets (always in the scene, so shaders never recompile)
 const fillL = new THREE.PointLight(0xffd9b8, 0, 75, 1); fillL.castShadow = false; scene.add(fillL);
 export let avatarsReady = false;
@@ -109,6 +110,7 @@ function toBlobUrl(uri) { const c = uri.indexOf(','), mime = uri.slice(5, uri.in
 async function loadModel(url) {
   const r = await fetch(url); if (!r.ok) throw new Error('model ' + r.status); const json = await r.json(), made = [];
   for (const list of [json.buffers || [], json.images || []]) for (const it of list) if (it.uri && it.uri.startsWith('data:')) { it.uri = toBlobUrl(it.uri); made.push(it.uri); }
+  try { if (!window.__meshoptWorkers) { window.__meshoptWorkers = 1; MeshoptDecoder.useWorkers(2); } } catch (e) { }
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   try { return await loader.parseAsync(json, ''); } finally { setTimeout(() => made.forEach(u => URL.revokeObjectURL(u)), 4000); }
 }
@@ -137,7 +139,10 @@ async function loadOne(i) {
 }
 
 export async function loadAvatars() {
-  try { const r = await Promise.all([loadOne(0), loadOne(1)]); AV[0] = r[0]; AV[1] = r[1]; avatarsReady = true; return true; }
+  try { const r = await Promise.all([loadOne(0), loadOne(1)]); AV[0] = r[0]; AV[1] = r[1]; avatarsReady = true;
+    loadOne(3).then(m => { AV[3] = m; }).catch(e => console.warn('Pia not loaded', e));   // the side characters come after the heroes, so the game starts as fast as before
+    loadOne(2).then(m => { AV[2] = m; }).catch(e => console.warn('Mae not loaded', e));
+    return true; }
   catch (e) { console.warn('Avatars not loaded, using built-in heroes', e); return false; }
 }
 
@@ -179,11 +184,15 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   setMorph(a, 'eyeBlinkLeft', down ? 1 : bv); setMorph(a, 'eyeBlinkRight', down ? 1 : bv);
   setMorph(a, 'mouthSmileLeft', i === 0 ? .28 : .18); setMorph(a, 'mouthSmileRight', i === 0 ? .12 : .18);
   if (i === G.ci || G.state === 'cut') { const dx = camera.position.x - x, dz = camera.position.z - y, d = Math.hypot(dx, dz) || 1; fillL.position.set(x + dx / d * 14, gy + 24, y + dz / d * 14); fillL.intensity = ((G.night || 0) * 1.1 + (G.rain || 0) * .3) * 20; }
+  // every bone goes back to rest before the clips play, so a pose never lingers (legs after sitting). The mixer only
+  // writes a bone when its value changed since the last frame, which left reset limbs at rest now and then (a flicker):
+  // clearing its memory of the last frame makes it write every bone every frame
   for (const n in a.rig.bind) a.rig.bones[n].quaternion.copy(a.rig.bind[n]);
+  { const k = a.mixer._accuIndex; for (const pm of a.mixer._bindings) { const s = pm.valueSize, o = k * s + s; pm.buffer.fill(NaN, o, o + s); } }   // last frame's result
   a.mixer.update(dt * (G.ts || 1));
   if (fight && fight.seat != null && !down) seatDrop(a, gy, fight);
   if (fight && !down) { applyAct(a, fight); if (fight.over) applyAct(a, fight.over); } holdArm(a, down ? null : fight, ang); holdPhone(a, down || !fight ? null : fight.over || fight);
-  const L = G.looks && G.looks[i], O = OUTFITS[(L && L.o) || 0]; a.hue.h.value = O.h; a.hue.s.value = O.s;
+  const L = i < 2 && G.looks && G.looks[i], O = OUTFITS[(L && L.o) || 0]; a.hue.h.value = O.h; a.hue.s.value = O.s;
   const masked = i === G.ci && G.mask && G.state !== 'cut'; a.mask.visible = masked; if (masked) placeMask(a, ang);
   if (!down) blob(x, y, gy, 11, 11, 0);
 }

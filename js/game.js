@@ -1,17 +1,18 @@
 // Port Solana: player, controls, camera, police, missions, story, chatter and HUD.
 import * as THREE from 'three';
-import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, PLAY, M as MET,
-  SAFE, SPAWN, HBF, POLICE_SP, HOSP_SP, LOOKOUT, MARKET, CLUB, BANK, SIDE, SHELLS, JOBS, SHOP, shade, save, load, neon, onFoot } from './core.js';
+import { TAU, clamp, lerp, angDiff, dist, rnd, pick, clear, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, PLAY, M as MET,
+  SAFE, SPAWN, HBF, POLICE_SP, HOSP_SP, LOOKOUT, MARKET, CLUB, BOSS, BOSS_P, BANK, SIDE, SHELLS, JOBS, SHOP, shade, save, load, neon, onFoot, SEASONS, winterNow } from './core.js';
 import { CD, BLD, RE, K, nearestRoad, lanePt, linePt, CREDIT } from './city.js';
-import { camera, GQ, part, setLetterbox, setFlash } from './gfx.js';
+import { camera, GQ, part, setLetterbox, setFlash, scene } from './gfx.js';
 import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, ejectDriver } from './vehicles.js';
 import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
-import { avatarsReady, poseAvatar, hideAvatars } from './avatars.js';
+import { avatarsReady, poseAvatar, hideAvatars, AV } from './avatars.js';
 import { sfx, STATIONS, setMuted } from './audio.js';
 import { updateCombat, heroAct, combatHud } from './combat.js';
 import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, swapHeroes } from './love.js';
 import { policeTick, reported, crimeHud, crimeAction, actionLabel, mapDraw, copSaw, clearEvidence } from './crime.js';
 import { bodyTick, bodyAct, palAct, benchNear, doMove, standUp, seated, resetBody, initBody, closeMoves } from './body.js';
+import { drawMapAround, drawMapAll, mapIdle } from './mapimg.js';
 
 const $ = s => document.querySelector(s);
 const E = { cash: $('#cash'), stars: $('#stars'), clock: $('#clock'), carhud: $('#carhud'), cname: $('#cname'), spd: $('#spd'), hp: $('#hp i'), obj: $('#obj'), objt: $('#objt'), timer: $('#timer'), big: $('#big'), toast: $('#toast'), gpsA: $('#gpsA'), gpsD: $('#gpsD'), subs: $('#subs'), talk: $('#talk'), enter: $('#bEnter'), skip: $('#cutskip') };
@@ -73,7 +74,7 @@ let sample = null, chatterBusy = false, chatterNext = 0, chatterOff = false, cha
 (async () => { try { if (window.claude && window.claude.use) sample = await window.claude.use('sample'); } catch (e) { sample = null; } })();
 export async function refreshChatter(force) {
   if (!sample || chatterBusy || chatterOff || !G.chatterOn) return; if (!force && G.T < chatterNext) return; chatterBusy = true; chatterNext = G.T + 240;
-  const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60), ctx = `Time ${hh}:${String(mm).padStart(2, '0')}, ${G.rain > .3 ? 'raining' : G.hour > 20 || G.hour < 6 ? 'warm night' : 'sunny'}. The player character is ${me().full}, a stylish getaway driver.${events.length ? ' Recent events: ' + events.join('; ') + '.' : ''}${G.wanted ? ' Police are hunting the player (' + G.wanted + ' stars).' : ''}`;
+  const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60), ctx = `Time ${hh}:${String(mm).padStart(2, '0')}, ${G.rain > .3 ? (G.winter ? 'snowing' : 'raining') : G.hour > 20 || G.hour < 6 ? (G.winter ? 'cold winter night, snow on the ground' : 'warm night') : (G.winter ? 'cold and bright, snow on the ground' : 'sunny')}. The player character is ${me().full}, a stylish getaway driver.${events.length ? ' Recent events: ' + events.join('; ') + '.' : ''}${G.wanted ? ' Police are hunting the player (' + G.wanted + ' stars).' : ''}`;
   const prompt = `You write ambient lines for pedestrians and a radio DJ in an original, light-hearted open-world driving game set in Port Solana, a fictional German city in the Ruhr area with brick houses, trams, old churches, beer halls and football fever. Keep it PG-13, witty and varied. No real people, brands, places outside the game, slurs or emoji. Every line is under 50 characters, without quotation marks.
 Context: ${ctx}
 Return only a JSON object with exactly these keys, each an array of 5 fresh lines: ${CATS.join(', ')}.
@@ -152,7 +153,7 @@ function updatePlayer(dt, I) {
 }
 // cars push you out of the way (and a car rolling into you gets you up from the ground)
 function carShove() {
-  for (const c of G.cars) { if (c.gone || Math.abs(c.x - player.x) > 40 || Math.abs(c.y - player.y) > 40) continue; for (const p of carCircles(c)) { const dx = player.x - p[0], dy = player.y - p[1], d = Math.hypot(dx, dy), mm = c.w / 2 + 7; if (d < mm && d > .001) { player.x += dx / d * (mm - d); player.y += dy / d * (mm - d); if (seated()) resetBody(); } } }
+  for (const c of G.cars) { if (c.gone || Math.abs(c.x - player.x) > 40 || Math.abs(c.y - player.y) > 40) continue; for (const p of carCircles(c)) { const dx = player.x - p[0], dy = player.y - p[1], d = Math.hypot(dx, dy), mm = c.w / 2 + 7; if (d < mm && d > .001) { player.x += dx / d * (mm - d); player.y += dy / d * (mm - d); if (seated() && Math.hypot(c.vx || 0, c.vy || 0) > 15) resetBody(); } } }   // only a moving car knocks you off your seat
 }
 export function pedHit() { if (G.state !== 'play') return; let cop = false; const q = ppos(); for (const c of G.cars) if (c.driver === 'cop' && dist(c.x, c.y, q.x, q.y) < 500) { cop = true; break; } logEvent(`${me().name} knocked over a pedestrian`); if (cop) bumpWanted('Hit and run!'); }
 
@@ -191,14 +192,17 @@ const race1 = loop(8, 5200, wall, Math.PI * .9), race2 = loop(9, 8000, e => e.dr
 const raceSteps = (pts, time) => pts.map((p, i) => ({ k: 'goto', x: p[0], y: p[1], r: 70, car: 1, cp: 1, time: i === 0 ? time : 0, l: `Checkpoint ${i + 1} of ${pts.length}` }));
 const lapTime = (pts, k) => { let t = 0, a = pts[pts.length - 1]; for (const p of pts) { t += dist(a[0], a[1], p[0], p[1]); a = p; } return Math.round(t / k + 20); };
 const at = p => onFoot(p[0], p[1]);
+// a story start where the partner waits beside Mae at the club (the partner stands 14, -12 from a start)
+const AT_MAE = { x: BOSS_P.x - 14, y: BOSS_P.y + 12 };
 const STORY = [
-  { t: 'New in Town', s: onFoot(HBF.x + Math.cos(HBF.a + 1.2) * 60, HBF.y + Math.sin(HBF.a + 1.2) * 60), r: 200, intro: [['P', 'There you are. Welcome to Port Solana.'], ['M', 'Six hours on a train. Tell me there is a car.'], ['P', 'There is a car, and a flat, courtesy of Mama Coral. We owe her a favor. A big one.'], ['M', 'How big?'], ['P', 'Big enough that we start today. Take the red one by the kerb and meet me at the U Tower.']],
-    st: [{ k: 'goto', x: LOOKOUT.x, y: LOOKOUT.y, car: 1, meet: 1, l: 'Drive to the U Tower' }], outroMeet: 1,
-    outro: [['P', 'This was a brewery once. Now it is art. Crane wants the same trick for the Coral Club.'], ['M', 'Crane?'], ['P', 'Victor Crane. He wants to flatten Coral\'s bar and put up a glass tower. Coral wants him gone.'], ['M', 'So we are the help.'], ['P', 'We are the help with style.']] },
-  { t: 'Sauce Run', s: MARKET, r: 350, intro: [['P', 'Coral ran out of her secret currywurst sauce, and the club runs on it after midnight.'], ['M', 'We are sauce couriers now?'], ['P', 'Crane bought out every supplier in town. This stall on the old market is the last one. Move before his people notice.']],
-    st: [{ k: 'goto', x: CLUB.x, y: CLUB.y, car: 1, time: 70, l: 'Get the sauce to the Coral Club' }], phone: [['Mama Coral', 'My sauce! You two might be worth the trouble.']] },
-  { t: 'Sunset Sprint', s: at(race1[0]), r: 500, intro: [['P', 'Street race round the Wallring at sunset. Crane\'s nephew is driving.'], ['M', 'And if I win?'], ['P', 'We take the prize money and his pride. Coral needs both.']],
-    st: raceSteps(race1.slice(1).concat([race1[0]]), lapTime(race1, 230)), phone: [['P', 'You left him in a cloud of tyre smoke. I may have screamed a little.']] },
+  { t: 'New in Town', s: onFoot(HBF.x + Math.cos(HBF.a + 1.2) * 60, HBF.y + Math.sin(HBF.a + 1.2) * 60), r: 200, intro: [['P', 'There you are. Welcome to Port Solana.'], ['M', 'Six hours on a train. Tell me there is a car.'], ['P', 'There is a car, and a flat. Both courtesy of Mae, who runs the Coral Club. We owe her a favor. A big one.'], ['M', 'How big?'], ['P', 'Big enough that she wants to meet you today. Take the red one by the kerb and drive us to her club.']],
+    st: [{ k: 'goto', x: BOSS_P.x, y: BOSS_P.y, r: 70, car: 1, meet: 1, l: 'Drive to the Coral Club' }], outroMeet: 1,
+    outro: [['B', 'So you are the new one. Six hours on a train and still standing. I like that.'], ['M', 'You must be Mae.'], ['B', 'I own this club, the flat you sleep in, and right now, your time.'], ['P', 'Tell them about Crane.'], ['B', 'Victor Crane. He wants to flatten my club and put up a glass tower. I want him gone.'], ['M', 'So we are the help.'], ['P', 'We are the help with style.']] },
+  { t: 'Sauce Run', s: AT_MAE, r: 350, intro: [['B', 'My secret currywurst sauce is gone, and this club runs on it after midnight.'], ['M', 'We are sauce couriers now?'], ['B', 'Crane bought out every supplier in town. One stall on the old market still has a crate. Get it here before his people notice.'], ['P', 'You heard the boss.']],
+    st: [{ k: 'goto', x: MARKET.x, y: MARKET.y, l: 'Pick up the sauce at the old market' }, { k: 'goto', x: BOSS_P.x, y: BOSS_P.y, r: 70, car: 1, time: 75, meet: 1, l: 'Rush the sauce back to Mae' }], outroMeet: 1,
+    outro: [['B', 'My sauce! You two might be worth the trouble.'], ['M', 'Might?'], ['B', 'Do it again tomorrow and we drop the might.']] },
+  { t: 'Sunset Sprint', s: at(race1[0]), r: 500, intro: [['P', 'Street race round the Wallring at sunset. Crane\'s nephew is driving.'], ['M', 'And if I win?'], ['P', 'We take the prize money and his pride. Mae needs both.']],
+    st: raceSteps(race1.slice(1).concat([race1[0]]), lapTime(race1, 230)), phone: [['P', 'You left him in a cloud of tyre smoke. I may have screamed a little.'], ['B', 'Crane\'s nephew just walked into my club to cry. Drinks are on me tonight.']] },
   { t: 'Turn Up the Heat', s: onFoot(MET(216, 300).x, MET(216, 300).y), r: 450, intro: [['P', 'Crane tipped off the cops. Your face is on every patrol tablet.'], ['M', 'My good side, I hope.'], ['P', 'Lose them and dinner is on me.']],
     st: [{ k: 'evade', stars: 2, l: 'Lose the cops' }], phone: [['P', 'Clean escape. Dinner is on me. Döner, not fancy.']] },
   { t: 'Air Time', s: ramps.length ? onFoot(ramps[0].x + 260, ramps[0].y + 80) : onFoot(MET(-200, -300).x, MET(-200, -300).y), r: 300, intro: [['P', 'The street crew knows Crane\'s schedule, but they only talk to people who impress them.'], ['M', 'Define impress.'], ['P', 'Ramp. Full speed. Air.']],
@@ -208,9 +212,9 @@ const STORY = [
     outro: [['P', 'She has it. The story runs tomorrow.'], ['M', 'Then Crane gets desperate tonight.'], ['P', 'Then we get ready tonight.']] },
   { t: 'Night Moves', s: at(race2[0]), r: 800, night: 1, intro: [['P', 'Midnight race round the whole city. The winner gets Crane\'s private parking pass.'], ['M', 'Why do we need a parking pass?'], ['P', 'Because his garage is under the bank.']],
     st: raceSteps(race2.slice(1).concat([race2[0]]), lapTime(race2, 230)), phone: [['P', 'Pass secured. Tomorrow we finish this.']] },
-  { t: 'The Big Score', s: BANK, r: 2500, intro: [['P', 'Crane\'s bribe money sits behind the bank\'s side door. We take it, the cops come, we vanish.'], ['M', 'And the money?'], ['P', 'It saves the Coral Club. Every cent.'], ['M', 'I love a plan with a moral.']],
-    st: [{ k: 'goto', x: SIDE.x, y: SIDE.y, l: 'Grab the bag from the side door' }, { k: 'evade', stars: 4, l: 'Shake off the police' }, { k: 'goto', x: SAFE.x, y: SAFE.y, meet: 1, l: 'Get back to the safehouse' }], outroMeet: 1,
-    outro: [['P', 'Crane is arrested, the club is safe, and Coral says we can keep the flat.'], ['M', 'So we are staying?'], ['P', 'Port Solana kind of grew on me.'], ['M', 'Same time tomorrow?'], ['P', 'Same time tomorrow.']] }
+  { t: 'The Big Score', s: AT_MAE, r: 2500, intro: [['B', 'The paper ran the story. Crane is cornered, and cornered men do stupid things.'], ['P', 'His bribe money sits behind the bank\'s side door.'], ['B', 'Take it, lose the cops, and bring it here. Every cent of it saves this club.'], ['M', 'I love a plan with a moral.']],
+    st: [{ k: 'goto', x: SIDE.x, y: SIDE.y, l: 'Grab the bag from the side door' }, { k: 'evade', stars: 4, l: 'Shake off the police' }, { k: 'goto', x: BOSS_P.x, y: BOSS_P.y, r: 70, meet: 1, l: 'Bring the bag to Mae at the Coral Club' }], outroMeet: 1,
+    outro: [['P', 'Crane is arrested, and the club is safe.'], ['B', 'And you two just paid off the flat. It is yours.'], ['M', 'So we are staying?'], ['P', 'Port Solana kind of grew on me.'], ['B', 'Good. I always have work. Same time tomorrow?'], ['M', 'Same time tomorrow.']] }
 ];
 export const STORY_LEN = STORY.length;
 const JOBTXT = ['Got a package that needed to be across town five minutes ago.', 'A very important cake needs delivering. Avoid bumps.', 'Someone left their lucky football scarf behind. Get it to them before kick-off.', 'Hot pizza, cold customer. Move!', 'A florist needs a rush order delivered before the wedding starts.'];
@@ -249,12 +253,14 @@ function nextStep() { G.mission.si++; sfx('chime'); if (G.mission.si >= G.missio
 function passMission() {
   const d = G.mission.def; G.cash += d.r; big('MISSION PASSED', `+$${d.r.toLocaleString()}`, '#ffd23f'); sfx('pass'); logEvent(`${me().name} completed ${d.t}`);
   const last = G.mission.def.st[G.mission.def.st.length - 1]; G.mission = null;
-  if (!d.side) { G.story++; COMP.pend = G.T + 2.4; loveEvent('mission'); if (d.outro && d.outroMeet) { if (player.mode === 'car') { player.car.vx *= .2; player.car.vy *= .2; } setTimeout(() => { if (G.state === 'play') { if (player.mode === 'car') exitCar(); startCut(d.outro, last.x, last.y, null); } }, 1600); }
+  if (!d.side) { G.story++; COMP.pend = G.T + 2.4; loveEvent('mission'); PIA.pend = G.story; PIA.at = G.T + (d.outroMeet ? 4 : 12); if (d.outro && d.outroMeet) { if (player.mode === 'car') { player.car.vx *= .2; player.car.vy *= .2; } setTimeout(() => { if (G.state === 'play') { if (player.mode === 'car') exitCar(); startCut(d.outro, last.x, last.y, null); } }, 1600); }
     else if (d.phone) phoneCall(d.phone, 2.5); if (G.story === STORY.length) setTimeout(() => toast(`${pal().name}: Green $ markers keep paying. The city is ours.`, 5), 9000); }
   save(); refreshChatter();
 }
 function failMission(why, quiet) { if (G.mission && !G.mission.def.side) COMP.pend = G.T + .5; G.mission = null; if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
-function phoneCall(lines, delay) { let t = delay || 0; for (const [w, txt] of lines) { const who = w === 'P' ? pal().name : w === 'M' ? me().name : w; setTimeout(() => { sfx('text'); subtitle(who, fillT(txt), Math.max(3, txt.length * .065)); }, t * 1000); t += Math.max(3.2, txt.length * .065); } }
+// who says a line: P the partner, M me, B the boss (Mae), anything else is a name
+const spk = w => w === 'P' ? pal().name : w === 'M' ? me().name : w === 'B' ? 'Mae' : w === 'C' ? 'Pia' : w;
+function phoneCall(lines, delay) { let t = delay || 0; for (const [w, txt] of lines) { const who = spk(w); setTimeout(() => { sfx('text'); subtitle(who, fillT(txt), Math.max(3, txt.length * .065)); }, t * 1000); t += Math.max(3.2, txt.length * .065); } }
 export function targets() {
   const a = []; const M = G.mission;
   if (M) { const st = M.def.st[M.si]; if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
@@ -265,13 +271,17 @@ export function targets() {
 function mainTarget() { const t = targets().filter(x => !x.shop); if (!t.length) return null; if (G.mission) return t[0]; const q = ppos(); return t.slice().sort((a, b) => (a.col === '#ffd23f' ? -1e5 : 0) + dist(a.x, a.y, q.x, q.y) - ((b.col === '#ffd23f' ? -1e5 : 0) + dist(b.x, b.y, q.x, q.y)))[0]; }
 
 /* ---------- cutscenes ---------- */
-function startCut(lines, px, py, onEnd) {
+// npc: a side character in the scene ({ x, y }, spoken by B Mae or C Pia). nopal: the partner is not there
+function startCut(lines, px, py, onEnd, npc, nopal) {
   resetBody(); closeMoves();
-  const q = ppos(), ang = Math.atan2(py - q.y, px - q.x), mx = px - Math.cos(ang) * 18, my = py - Math.sin(ang) * 18; const r = pushOut(mx, my, 7);
-  player.x = mx + (r ? r[0] : 0); player.y = my + (r ? r[1] : 0); player.a = Math.atan2(py - player.y, px - player.x); player.moving = false;
-  G.cut = { lines, i: -1, t: 0, px, py, onEnd, shot: 0 }; G.state = 'cut'; E.toast.classList.remove('show'); toastT = 0; stopInputs(); $('#hud').classList.add('cutting'); $('#tc').classList.add('hide'); E.skip.classList.remove('hide'); $('#cuttap').classList.remove('hide'); nextLine();
+  if (npc) { player.a = Math.atan2(npc.y - player.y, npc.x - player.x); player.moving = false; }
+  else { const q = ppos(), ang = Math.atan2(py - q.y, px - q.x), mx = px - Math.cos(ang) * 18, my = py - Math.sin(ang) * 18; const r = pushOut(mx, my, 7);
+  player.x = mx + (r ? r[0] : 0); player.y = my + (r ? r[1] : 0); player.a = Math.atan2(py - player.y, px - player.x); player.moving = false; }
+  const boss = !npc && dist(px, py, BOSS.x, BOSS.y) < 90; if (boss) npc = BOSS;
+  if (boss) { const nx = Math.cos(BOSS.a), ny = Math.sin(BOSS.a); px = BOSS_P.x; py = BOSS_P.y; const p = { x: BOSS.x + nx * 2.6 * K + ny * 1.5 * K, y: BOSS.y + ny * 2.6 * K - nx * 1.5 * K }; const r2 = pushOut(p.x, p.y, 7); player.x = p.x + (r2 ? r2[0] : 0); player.y = p.y + (r2 ? r2[1] : 0); player.a = Math.atan2((BOSS.y + py) / 2 - player.y, (BOSS.x + px) / 2 - player.x); }
+  G.cut = { lines: nopal ? lines.filter(l => l[0] !== 'P') : lines, i: -1, t: 0, px, py, onEnd, shot: 0, boss, npc, nopal }; G.state = 'cut'; E.toast.classList.remove('show'); toastT = 0; stopInputs(); $('#hud').classList.add('cutting'); $('#tc').classList.add('hide'); E.skip.classList.remove('hide'); $('#cuttap').classList.remove('hide'); nextLine();
 }
-function nextLine() { const c = G.cut; if (!c) return; c.i++; if (c.i >= c.lines.length) return endCut(); const [w, txt] = c.lines[c.i]; const who = w === 'P' ? pal().name : w === 'M' ? me().name : w; c.who = w; c.t = c.dur = Math.max(2.6, txt.length * .062) + .4; c.snap = true; subtitle(who, fillT(txt), c.t); }
+function nextLine() { const c = G.cut; if (!c) return; c.i++; if (c.i >= c.lines.length) return endCut(); const [w, txt] = c.lines[c.i]; const who = spk(w); c.who = w; c.t = c.dur = Math.max(2.6, txt.length * .062) + .4; c.snap = true; subtitle(who, fillT(txt), c.t); }
 function endCut() { const c = G.cut; if (!c) return; G.cut = null; G.state = 'play'; $('#hud').classList.remove('cutting'); if (isTouch) $('#tc').classList.remove('hide'); E.skip.classList.add('hide'); $('#cuttap').classList.add('hide'); E.subs.classList.remove('show'); camS.yaw = player.a; camS.lookT = 0; if (c.onEnd) c.onEnd(); }
 function updateCut(dt) { const c = G.cut; if (!c) return; c.t -= dt; if (c.t <= 0) nextLine(); }
 
@@ -279,7 +289,11 @@ function updateCut(dt) { const c = G.cut; if (!c) return; c.t -= dt; if (c.t <= 
 export function updateCamera(dt) {
   if (window.__camO) { const o = window.__camO; camera.position.set(o.x, o.y, o.z); camera.lookAt(o.tx, o.ty, o.tz); return; }   // test hook: a fixed camera
   if (G.state === 'title') { const a = G.T * .045, c = MET(140, 20); camera.position.set(c.x + Math.cos(a) * 1500, 560 + Math.sin(G.T * .1) * 60, c.y + Math.sin(a) * 1500); camera.lookAt(c.x, 120, c.y); if (Math.abs(camera.fov - GQ.baseFov) > .1) { camera.fov = GQ.baseFov; camera.updateProjectionMatrix(); } return; }
-  if (G.state === 'cut' && G.cut) { const c = G.cut, sp = c.who === 'M' ? { x: player.x, y: player.y } : { x: c.px, y: c.py }, ls = c.who === 'M' ? { x: c.px, y: c.py } : { x: player.x, y: player.y };
+  // Pia's lines after her first one are close-ups: the camera sits just in front of her, a little to the side, at face height
+  if (G.state === 'cut' && G.cut && G.cut.who === 'C' && G.cut.npc && G.cut.i > 0) { const c = G.cut, n = c.npc, d = dist(n.x, n.y, player.x, player.y) || 1, ux = (player.x - n.x) / d, uy = (player.y - n.y) / d, gy = groundH(n.x, n.y), sd = c.i % 2 ? 1 : -1;
+    camS.x = n.x + ux * 13 - uy * 3.6 * sd; camS.z = n.y + uy * 13 + ux * 3.6 * sd; camS.y = gy + 22.7; camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(n.x, gy + 21.7, n.y); c.snap = false;
+    if (Math.abs(camera.fov - 30) > .1) { camera.fov = 30; camera.updateProjectionMatrix(); } return; }
+  if (G.state === 'cut' && G.cut) { const c = G.cut, sp = c.who === 'M' ? { x: player.x, y: player.y } : (c.who === 'B' || c.who === 'C') && c.npc ? c.npc : { x: c.px, y: c.py }, ls = c.who === 'M' ? (c.npc ? c.npc : { x: c.px, y: c.py }) : { x: player.x, y: player.y };
     const dx = ls.x - sp.x, dy = ls.y - sp.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, gy = groundH(sp.x, sp.y);
     const side = c.who === 'M' ? -1 : 1, back = 27 + 5 * clamp(c.t / (c.dur || 1), 0, 1), tx = ls.x + ux * back - uy * 13 * side, ty = ls.y + uy * back + ux * 13 * side, k = c.snap ? 1 : 1 - Math.exp(-dt * 4); c.snap = false; camS.x = lerp(camS.x, tx, k); camS.z = lerp(camS.z, ty, k); camS.y = lerp(camS.y, gy + 22.5, k);
     camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(sp.x - uy * 3 * side, gy + (avatarsReady ? 19.8 : 18.5), sp.y + ux * 3 * side); if (Math.abs(camera.fov - 40) > .1) { camera.fov = lerp(camera.fov, 40, .1); camera.updateProjectionMatrix(); } return; }
@@ -297,11 +311,75 @@ export function updateCamera(dt) {
 
 /* ---------- heroes in the world ---------- */
 let idleT = 0, clubSpot = null;
+/* ---------- Pia, the cookie angel: she shows up in a puff of sparkles when you start at the station and after every story
+   mission, walks up with a tin of cookies, hands them out (health full, two snacks) and vanishes again ---------- */
+const PIA = { pend: -1, at: 0, ph: 'off', x: 0, y: 0, a: 0, t: 0 };
+const PIA_LINES = [
+  [['C', 'Wait, wait, wait! You must be new. Nobody starts in a new city on an empty stomach.'], ['M', 'Who are you?'], ['C', 'Pia. The cookie angel. Fresh from the oven, still warm. Take two.'], ['M', 'Do you do this for everyone?'], ['C', 'Only for the ones who are going to need it. Good luck!']],
+  [['C', 'I heard you met Mae. That calls for cookies.'], ['M', 'How did you even find us?'], ['C', 'Angels know things. Chocolate chip today.']],
+  [['C', 'Saving a club\'s sauce is hungry work. Oatmeal raisin!'], ['P', 'She keeps showing up.'], ['C', 'And you keep earning cookies.']],
+  [['C', 'That race! I watched from the bridge with a whole tin. I saved you some.'], ['M', 'You saved us some?'], ['C', 'Most of them. Do not count.']],
+  [['C', 'Running from the police burns so many calories. Double portion.'], ['M', 'Are you following us?'], ['C', 'Following is a strong word. Catering.']],
+  [['C', 'You flew! People who fly get cookies with sprinkles.'], ['P', 'Is there a cookie for every stunt?'], ['C', 'There is a cookie for everything.']],
+  [['C', 'You are almost in the news. Celebrity cookies, extra butter.'], ['M', 'Extra butter is the only way.'], ['C', 'Finally, someone gets it.']],
+  [['C', 'Midnight cookies are the best cookies. Do not tell anyone I was out this late.'], ['M', 'Your secret is safe.'], ['C', 'So are the cookies. Here.']],
+  [['C', 'You saved the club! I baked all night.'], ['P', 'Pia, do you ever sleep?'], ['C', 'Angels nap. Now eat, both of you. Port Solana is yours.']]
+];
+// the tin she carries: red with a gold lid, in her right hand
+const tin = (() => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.1, 20), new THREE.MeshStandardMaterial({ color: 0xc8283c, roughness: .35, metalness: .5 })),
+  l = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, .22, 20), new THREE.MeshStandardMaterial({ color: 0xe8b84a, roughness: .3, metalness: .7 })); l.position.y = .62; g.add(b, l); g.visible = false; scene.add(g); return g; })();
+const _tp = new THREE.Vector3();
+function sparkle(x, y, n) { const gy = groundH(x, y); for (let k = 0; k < n; k++) part(x + rnd(-4, 4), y + rnd(-4, 4), gy + rnd(2, 20), rnd(-6, 6), rnd(-6, 6), rnd(4, 14), rnd(.6, 1.3), pick(['#fff6c8', '#ffd23f', '#ffb3de', '#ffffff'])); }
+function piaGone() { if (PIA.ph !== 'off') sparkle(PIA.x, PIA.y, 26); PIA.ph = 'off'; PIA.pend = -1; tin.visible = false; }
+function piaTick(dt) {
+  const q = player;
+  if (PIA.ph === 'off') {
+    if (PIA.pend < 0 || G.T < PIA.at || G.state !== 'play' || G.mission || G.wanted > 0 || player.downT > 0 || !avatarsReady || !AV[3]) return;
+    if (player.mode === 'car' && player.car && Math.hypot(player.car.vx, player.car.vy) > 12) return;   // she waits until you stop
+    const fa = player.mode === 'car' && player.car ? player.car.a : camS.yaw, src = player.mode === 'car' && player.car ? player.car : q;
+    const p = clear({ x: src.x + Math.cos(fa + .5) * 62, y: src.y + Math.sin(fa + .5) * 62 }, 6); if (pushOut(p.x, p.y, 6)) { p.x = src.x + Math.cos(fa - .5) * 40; p.y = src.y + Math.sin(fa - .5) * 40; clear(p, 6); }
+    PIA.x = p.x; PIA.y = p.y; PIA.ph = 'in'; PIA.t = 0; PIA.n = PIA.pend; sparkle(p.x, p.y, 30); sfx('chime'); return;
+  }
+  PIA.t += dt; const src = ppos(), d = dist(PIA.x, PIA.y, src.x, src.y);
+  if (PIA.ph === 'in') {
+    if (G.state !== 'play' || G.mission || G.wanted > 0 || PIA.t > 25) { const n = PIA.n; piaGone(); PIA.pend = n; PIA.at = G.T + 20; return; }   // try again later
+    PIA.a = Math.atan2(src.y - PIA.y, src.x - PIA.x);
+    if (d > 25) { const s = Math.min(d - 23.5, 22 * dt); PIA.x += Math.cos(PIA.a) * s; PIA.y += Math.sin(PIA.a) * s; const r = pushOut(PIA.x, PIA.y, 5); if (r) { PIA.x += r[0]; PIA.y += r[1]; } return; }
+    if (player.mode === 'car') exitCar();
+    // the partner joins if close by, standing on the far side so the three of you make a triangle
+    const lp = G.lastPP, withPal = PIA.n > 0 && !!(lp && dist(lp.x, lp.y, player.x, player.y) < 90), ux = (PIA.x - player.x) / (d || 1), uy = (PIA.y - player.y) / (d || 1);
+    const pp = clear({ x: (player.x + PIA.x) / 2 - uy * 20, y: (player.y + PIA.y) / 2 + ux * 20 }, 6);
+    PIA.ph = 'talk'; const lines = PIA_LINES[Math.min(PIA.n, PIA_LINES.length - 1)];
+    startCut(lines, pp.x, pp.y, () => { G.hp = 100; G.items.snack = (G.items.snack || 0) + 2; sfx('pass'); toast('Pia\'s cookies: health full, +2 snacks', 3.5); PIA.ph = 'out'; PIA.t = 0; PIA.a += Math.PI + rnd(-.6, .6); }, PIA, !withPal);
+    return;
+  }
+  if (PIA.ph === 'talk' && G.state !== 'cut') { PIA.ph = 'out'; PIA.t = 0; }
+  if (PIA.ph === 'out') { const s = 20 * dt; PIA.x += Math.cos(PIA.a) * s; PIA.y += Math.sin(PIA.a) * s; const r = pushOut(PIA.x, PIA.y, 5); if (r) { PIA.x += r[0]; PIA.y += r[1]; } if (PIA.t > 3.2) piaGone(); }
+}
+function posePia() {
+  const a = AV[3]; if (!a || PIA.ph === 'off') { tin.visible = false; return; }
+  const inCut = G.state === 'cut' && G.cut && G.cut.npc === PIA, ang = inCut ? Math.atan2(player.y - PIA.y, player.x - PIA.x) : PIA.a, a0 = posePia.a ?? ang; posePia.a = a0 + angDiff(ang, a0) * .15;
+  const walking = PIA.ph === 'out' || (PIA.ph === 'in' && dist(PIA.x, PIA.y, ppos().x, ppos().y) > 25.5);
+  poseAvatar(3, PIA.x, PIA.y, posePia.a, inCut ? (G.cut.who === 'C' ? 'talk' : 'idle') : walking ? 'walk' : 'idle', 22);
+  const h = a.rig.bones.RightHandMiddle1 || a.rig.bones.RightHand; if (!h) return; h.getWorldPosition(_tp); tin.position.set(_tp.x, _tp.y - 1, _tp.z); tin.rotation.y = posePia.a; tin.visible = true;
+}
+
+// Mae at the Coral Club: she watches the street, turns to you when you come close, says hello, and talks in her scenes
+let bossHi = 0, bossTalkT = 0, bossNear = false;
+const BOSS_HI = ['Back already? Good. I like people who show up.', 'The club opens at ten. You are early, which is fine.', 'Crane sent flowers. I sent them back. Without the vase.', 'If anyone asks, you work for me. Nobody will ask twice.', 'Drink? No? Smart. Work first.'];
+function poseBoss() {
+  if (!AV[2] || dist(BOSS.x, BOSS.y, camera.position.x, camera.position.z) > 900) return;
+  const q = player.mode === 'foot' ? player : null, d = q ? dist(q.x, q.y, BOSS.x, BOSS.y) : 1e9, inCut = G.state === 'cut' && G.cut && G.cut.boss;
+  const near = d < 55 && G.state === 'play'; if (near && !bossNear && G.T - bossHi > 40 && !G.mission) { bossHi = G.T; bossTalkT = 3.2; toast('Mae: ' + pick(BOSS_HI), 4); } bossNear = near;
+  bossTalkT = Math.max(0, bossTalkT - (G.T - (poseBoss.t || G.T))); poseBoss.t = G.T;
+  const ang = inCut || d < 110 ? Math.atan2(player.y - BOSS.y, player.x - BOSS.x) : BOSS.a, a0 = poseBoss.a ?? ang; poseBoss.a = a0 + angDiff(ang, a0) * .12;
+  poseAvatar(2, BOSS.x, BOSS.y, poseBoss.a, inCut ? (G.cut.who === 'B' ? 'talk' : 'idle') : bossTalkT > 0 ? 'talk' : 'idle', 0);
+}
 export function syncHeroes() {
   HEROES.forEach(g => g.visible = false); if (G.state === 'title') { hideAvatars(); return; }
   const real = avatarsReady, mine = HEROES[G.ci], other = HEROES[1 - G.ci];
   if (!clubSpot) clubSpot = { x: CLUB.x, y: CLUB.y };
-  if (real) hideAvatars();
+  if (real) { hideAvatars(); poseBoss(); posePia(); } else tin.visible = false;
   if (player.mode === 'foot' && !(G.state === 'dead' && deadKind === 'wrecked')) {
     idleT = player.moving || G.state !== 'play' ? 0 : idleT + Math.min(.1, G.T - (syncHeroes.t || G.T)); syncHeroes.t = G.T;
     let mode = player.downT > 0 ? 'down' : G.state === 'cut' ? (G.cut && G.cut.who === 'M' ? 'talk' : 'idle') : player.moving ? (player.run ? 'run' : 'walk') : 'idle';
@@ -315,7 +393,7 @@ export function syncHeroes() {
   const cp = G.state !== 'cut' ? compPos() : null;
   if (cp) { const pa = COMP.aim || COMP.swing > 0 ? null : palAct(), act = COMP.aim ? { pose: 'aimP', ph: 0, w: 1, wpn: 'pistol', gun: 1 } : COMP.swing > 0 ? { pose: 'punch', ph: 1 - COMP.swing / .35, w: 1, wpn: 'fist' } : pa ? pa : handHold() ? { pose: 'holdL', ph: 0, w: 1 } : COMP.hi > 0 ? { pose: 'high5', ph: 0, w: 1 } : null;
     G.lastPP = { x: cp.x, y: cp.y }; if (real) poseAvatar(1 - G.ci, cp.x, cp.y, cp.a, cp.mode, cp.spd, act); else { other.visible = true; poseHero(other, cp.x, cp.y, cp.a, cp.mode === 'dance' ? 'idle' : cp.mode, G.T * 3); } return; }
-  let pp = null; if (G.state === 'cut' && G.cut) pp = { x: G.cut.px, y: G.cut.py }; else if (COMP.on && !COMP.hide) pp = null; else if (!G.mission && G.story < STORY.length && !(COMP.arrive > 0)) { const s = STORY[G.story].s; pp = { x: s.x + 14, y: s.y - 12 }; } else if (G.mission) { const st = G.mission.def.st[G.mission.si]; if (st.meet) pp = { x: st.x, y: st.y }; }
+  let pp = null; if (G.state === 'cut' && G.cut) pp = G.cut.nopal ? null : { x: G.cut.px, y: G.cut.py }; else if (COMP.on && !COMP.hide) pp = null; else if (!G.mission && G.story < STORY.length && !(COMP.arrive > 0)) { const s = STORY[G.story].s; pp = { x: s.x + 14, y: s.y - 12 }; } else if (G.mission) { const st = G.mission.def.st[G.mission.si]; if (st.meet) pp = { x: st.x, y: st.y }; }
   if (pp) G.lastPP = pp;
   if (pp && dist(pp.x, pp.y, camera.position.x, camera.position.z) < 1400) { const q = ppos(), near = dist(q.x, q.y, pp.x, pp.y) < 120, ang = Math.atan2(q.y - pp.y, q.x - pp.x);
     const mode = G.state === 'cut' ? (G.cut.who === 'P' ? 'talk' : 'idle') : near ? 'talk' : 'idle';
@@ -324,23 +402,12 @@ export function syncHeroes() {
 
 /* ---------- minimap and full map ---------- */
 const mini = $('#mini'), mc = mini.getContext('2d');
-const MX0 = PLAY.x0 - 1600, MY0 = PLAY.y0 - 1600, MX1 = PLAY.x1 + 1600, MY1 = PLAY.y1 + 1600, MS = Math.min(.1, 2900 / Math.max(MX1 - MX0, MY1 - MY0));   // phones cap canvas size
-const mapC = document.createElement('canvas'); mapC.width = Math.ceil((MX1 - MX0) * MS); mapC.height = Math.ceil((MY1 - MY0) * MS);
-{ const m = mapC.getContext('2d'); m.setTransform(MS, 0, 0, MS, -MX0 * MS, -MY0 * MS);
-  const path = polys => { const p = new Path2D(); for (const poly of polys) for (const r of poly) { p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); p.closePath(); } return p; };
-  m.fillStyle = '#a4a28f'; m.fillRect(MX0, MY0, MX1 - MX0, MY1 - MY0);
-  m.fillStyle = '#d9d3c6'; m.fill(path(CD.pave), 'evenodd');
-  const AC = { green: '#8cc47a', wood: '#6fa860', pitch: '#7cbf6c', plaza: '#e6dfcf', dirt: '#c2ad86', water: '#5aa6c8' };
-  for (const kd of ['green', 'wood', 'pitch', 'dirt', 'plaza', 'water']) { m.fillStyle = AC[kd]; m.fill(path(CD.areas.filter(a => a[0] === kd).map(a => a.slice(1))), 'evenodd'); }
-  m.fillStyle = '#9d95ad'; m.fill(path(CD.rail), 'evenodd'); m.fill(path(CD.emb), 'evenodd');
-  m.fillStyle = '#4d515b'; m.fill(path(CD.low), 'evenodd');
-  for (const b of BLD) { if (!(b.flags & 1) || b.base > 30) continue; const c = b.wall; m.fillStyle = `rgb(${(c >> 16 & 255) * .55 + 70 | 0},${(c >> 8 & 255) * .55 + 62 | 0},${(c & 255) * .55 + 50 | 0})`; m.fill(path([[b.ring, ...b.holes]]), 'evenodd'); }
-  m.strokeStyle = 'rgba(255,255,255,.18)'; m.lineWidth = 4; m.strokeRect(PLAY.x0, PLAY.y0, PLAY.x1 - PLAY.x0, PLAY.y1 - PLAY.y0); }
+// the map pictures come in tiles from mapimg.js, drawn only where you look
 export function resizeMini() { const md = Math.min(window.devicePixelRatio || 1, 2); mini.width = mini.height = Math.round(124 * md); }
 export function drawMini() {
   const S = mini.width, Rr = 1100, k = S / (2 * Rr), q = ppos(), rot = -camS.yaw - Math.PI / 2, co = Math.cos(rot), si = Math.sin(rot), dp = S / 124;
   mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, S, S); mc.save(); mc.beginPath(); mc.arc(S / 2, S / 2, S / 2, 0, TAU); mc.clip(); mc.fillStyle = '#a4a28f'; mc.fillRect(0, 0, S, S);
-  mc.translate(S / 2, S / 2); mc.rotate(rot); mc.drawImage(mapC, (q.x - Rr * 1.45 - MX0) * MS, (q.y - Rr * 1.45 - MY0) * MS, 2.9 * Rr * MS, 2.9 * Rr * MS, -S * .725, -S * .725, S * 1.45, S * 1.45); mc.setTransform(1, 0, 0, 1, 0, 0);
+  mc.translate(S / 2, S / 2); mc.rotate(rot); drawMapAround(mc, q.x, q.y, k, Rr * 1.45); mc.setTransform(1, 0, 0, 1, 0, 0);
   const P_ = (x, y) => { const dx = (x - q.x) * k, dy = (y - q.y) * k; return [S / 2 + dx * co - dy * si, S / 2 + dx * si + dy * co]; };
   const dot = (x, y, col, r, edge, lab) => { let [a, b] = P_(x, y); const dx = a - S / 2, dy = b - S / 2, d = Math.hypot(dx, dy), lim = S / 2 - r - 2; if (d > lim) { if (!edge) return; a = S / 2 + dx / d * lim; b = S / 2 + dy / d * lim; } mc.fillStyle = col; mc.beginPath(); mc.arc(a, b, r, 0, TAU); mc.fill(); mc.lineWidth = 1.5 * dp; mc.strokeStyle = '#10171c'; mc.stroke(); if (lab) { mc.fillStyle = '#10171c'; mc.font = `900 ${r * 1.3}px Outfit,sans-serif`; mc.textAlign = 'center'; mc.textBaseline = 'middle'; mc.fillText(lab, a, b + .5); } };
   mapDraw(mc, P_, k, true, dp); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 4 * dp, false); dot(SAFE.x, SAFE.y, '#ffffff', 4.5 * dp, false);
@@ -351,7 +418,7 @@ export function drawMini() {
 function drawBigMap() {
   const c = $('#mapc'), md = Math.min(window.devicePixelRatio || 1, 2), x0 = PLAY.x0 - 200, y0 = PLAY.y0 - 200, x1 = PLAY.x1 + 200, y1 = PLAY.y1 + 200, ww = x1 - x0, hh = y1 - y0, sc = Math.min((innerWidth - 28) / ww, (innerHeight - 150) / hh);
   c.style.width = Math.round(ww * sc) + 'px'; c.style.height = Math.round(hh * sc) + 'px'; c.width = Math.round(ww * sc * md); c.height = Math.round(hh * sc * md); const g = c.getContext('2d'), k = sc * md;
-  g.drawImage(mapC, (x0 - MX0) * MS, (y0 - MY0) * MS, ww * MS, hh * MS, 0, 0, c.width, c.height); const P_ = (x, y) => [(x - x0) * k, (y - y0) * k];
+  g.fillStyle = '#a4a28f'; g.fillRect(0, 0, c.width, c.height); drawMapAll(g, x0, y0, k); const P_ = (x, y) => [(x - x0) * k, (y - y0) * k];
   const dot = (x, y, col, r, lab) => { const [a, b] = P_(x, y); g.fillStyle = col; g.beginPath(); g.arc(a, b, r * md, 0, TAU); g.fill(); g.lineWidth = 2 * md; g.strokeStyle = '#10171c'; g.stroke(); if (lab) { g.fillStyle = '#10171c'; g.font = `900 ${r * 1.25 * md}px Outfit,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, a, b + md); } };
   mapDraw(g, P_, k, false, md); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 6); for (const r of ramps) dot(r.x, r.y, '#ff9f1c', 5); dot(SAFE.x, SAFE.y, '#ffffff', 7, 'H'); for (const t of targets()) dot(t.x, t.y, t.col, t.ghost ? 6 : 9, t.lab);
   const q = ppos(), [a, b] = P_(q.x, q.y); g.save(); g.translate(a, b); g.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) + Math.PI / 2); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -11 * md); g.lineTo(-8 * md, 8 * md); g.lineTo(0, 4 * md); g.lineTo(8 * md, 8 * md); g.closePath(); g.fill(); g.strokeStyle = '#10171c'; g.lineWidth = 2 * md; g.stroke(); g.restore();
@@ -362,16 +429,21 @@ $('#bigmap').addEventListener('click', closeMap); mini.addEventListener('click',
 
 /* ---------- pause and settings ---------- */
 const QL = ['auto', 'low', 'medium', 'high'], QN = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
+let seasonT = 0;
+const seasonLabel = () => 'Season: ' + (G.season === 'auto' ? `Auto (${G.winter ? 'winter' : 'summer'})` : G.season === 'winter' ? 'Winter' : 'Summer');
 function pauseGame() { if (G.state !== 'play') return; G.state = 'pause'; stopInputs(); refreshPause(); $('#pause').classList.remove('hide'); }
-function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : 'on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : '');
+function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : 'on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
   $('#pChatter').textContent = 'Claude writes NPC lines: ' + (G.chatterOn ? (chatterOff ? 'not allowed' : sample ? 'on' : 'unavailable here') : 'off'); $('#pSubs').textContent = 'Subtitles: ' + (G.subsOn ? 'on' : 'off'); $('#pReset').textContent = 'Start over';
-  $('#pStats').textContent = `Story ${G.story} of ${STORY.length}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`; }
+  $('#pStats').textContent = `Story ${G.story} of ${STORY.length}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`;
+  $('#pChatter').classList.toggle('hide', !(window.claude && window.claude.use));   // only works inside Claude, never on GitHub Pages
+}
 function resume() { $('#pause').classList.add('hide'); G.state = 'play'; }
 function cycleRadio() { G.station = (G.station + 1) % 3; toast(STATIONS[G.station]); refreshPause(); save(); djT = 20; }
 export let onQuality = null; export function setOnQuality(f) { onQuality = f; }
 $('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pauseGame(); }); $('#bRadio').addEventListener('click', e => { e.currentTarget.blur(); if (G.state === 'play') cycleRadio(); }); $('#bCam').addEventListener('click', e => { e.currentTarget.blur(); camS.lookT = 0; camS.pitch = .28; });
 $('#pResume').addEventListener('click', resume); $('#pRadio').addEventListener('click', cycleRadio);
 $('#pQuality').addEventListener('click', () => { G.quality = QL[(QL.indexOf(G.quality) + 1) % 4]; if (onQuality) onQuality(G.quality); save(); refreshPause(); });
+$('#pSeason').addEventListener('click', () => { G.season = SEASONS[(SEASONS.indexOf(G.season) + 1) % SEASONS.length]; G.winter = winterNow(); save(); refreshPause(); });
 $('#pChatter').addEventListener('click', () => { G.chatterOn = !G.chatterOn; if (G.chatterOn) { chatterOff = false; refreshChatter(true); } save(); refreshPause(); });
 $('#pSubs').addEventListener('click', () => { G.subsOn = !G.subsOn; refreshPause(); });
 $('#pSound').addEventListener('click', () => { setMuted(!G.muted); refreshPause(); });
@@ -393,9 +465,10 @@ function sprayCheck(dt) {
     for (let k = 0; k < 30; k++) part(c.x + rnd(-20, 20), c.y + rnd(-20, 20), c.gh + rnd(2, 18), rnd(-30, 30), rnd(-30, 30), rnd(0, 20), rnd(.5, 1), [1, .5, .7], 0); save(); return; }
 }
 function weather(dt) {
-  G.weatherT -= dt; if (G.weatherT <= 0) { G.weatherT = rnd(100, 200); G.rainTarget = Math.random() < .22 ? rnd(.6, 1) : 0; }
+  seasonT -= dt; if (seasonT <= 0) { seasonT = 5; G.winter = winterNow(); }
+  G.weatherT -= dt; if (G.weatherT <= 0) { G.weatherT = rnd(100, 200); G.rainTarget = Math.random() < (G.winter ? .3 : .22) ? rnd(G.winter ? .35 : .6, 1) : 0; }   // winter brings snow showers
   G.rain = clamp(G.rain + Math.sign(G.rainTarget - G.rain) * dt * .04, 0, 1); if (Math.abs(G.rain - G.rainTarget) < .01) G.rain = G.rainTarget;
-  G.lightning = Math.max(0, G.lightning - dt * 6); if (G.rain > .7 && Math.random() < dt * .05) { G.lightning = 1; G.thunder = 1; }
+  G.lightning = Math.max(0, G.lightning - dt * 6); if (!G.winter && G.rain > .7 && Math.random() < dt * .05) { G.lightning = 1; G.thunder = 1; }
   setFlash(G.lightning * .25);
 }
 let djT = 40;
@@ -407,7 +480,7 @@ export function hud(dt) {
   streetT -= dt; if (streetT <= 0) { streetT = .5; const q = ppos(), r = nearestRoad(q.x, q.y, 32 * K, e => !!e.name); const el = $('#street'), t = r ? r.e.name : ''; if (el && el.textContent !== t) el.textContent = t; }
   combatHud(dt); bigT -= dt; if (bigT <= 0) E.big.classList.remove('show'); toastT -= dt; if (toastT <= 0) E.toast.classList.remove('show'); subT -= dt; if (subT <= 0 && G.state !== 'cut') E.subs.classList.remove('show');
   setT('cash', '$' + Math.max(0, Math.round(G.cash)).toLocaleString()); crimeHud();
-  const h = Math.floor(G.hour), m = Math.floor((G.hour - h) * 60); setT('clock', String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + (G.rain > .3 ? '  ·  rain' : ''));
+  const h = Math.floor(G.hour), m = Math.floor((G.hour - h) * 60); setT('clock', String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + (G.rain > .3 ? (G.winter ? '  ·  snow' : '  ·  rain') : ''));
   const inCar = player.mode === 'car' && player.car; E.carhud.classList.toggle('hide', !inCar);
   if (inCar) { const c = player.car; setT('cname', c.name); setT('spd', String(Math.round(Math.abs(c.vf || 0) * .38))); const pr = c.hp / c.maxhp; E.hp.style.width = Math.round(pr * 100) + '%'; E.hp.style.background = pr < .35 ? '#ff6b5b' : pr < .65 ? '#ffd23f' : '#7ee08a'; }
   const np = nearPartner(); E.talk.classList.toggle('hide', !np || G.state !== 'play'); if (np) E.talk.textContent = `Talk to ${pal().name}`;
@@ -421,18 +494,19 @@ export function hud(dt) {
 /* ---------- start and main update ---------- */
 export function startGame(ci) {
   initBody();
-  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = s.story || 0; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; } else G.cash = 150;
+  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = s.story || 0; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; } else G.cash = 150;
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');
   for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
   G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
-  setTimeout(() => toast(G.story < STORY.length ? `${pal().name} is waiting for you at the yellow marker` : 'Welcome back to Port Solana', 3.5), 700);
+  setTimeout(() => toast(s ? 'Welcome back to Port Solana' : 'Welcome to Port Solana', 3), 700);
+  PIA.ph = 'off'; PIA.pend = G.story === 0 && !window.__noPia ? 0 : -1; PIA.at = G.T + 2.2;   // a new start: Pia brings cookies at the station first   // the goal itself is already on screen
   refreshChatter(true);
 }
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
-  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
-  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); }
+  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
+  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) mapIdle(raw); }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;
 }
@@ -441,5 +515,5 @@ export { CHARS, STORY };
 export const debug = {
   enterNearest() { const c = G.cars.find(c => c.spot && c.type === 'sports' && !c.gone) || G.cars.find(c => !c.gone && c.driver === null); if (c) { player.x = c.x + 6; player.y = c.y + 24; enterCar(c); } },
   tp(x, y, a, v) { const o = ppos(); o.x = x; o.y = y; if (a != null) { o.a = a; camS.yaw = a; } if (v != null && o.vx != null) { o.vx = Math.cos(o.a) * v; o.vy = Math.sin(o.a) * v; } },
-  hour(h) { G.hour = h; }, rain(r) { G.rain = G.rainTarget = r; G.wet = r > .3 ? 1 : 0; }, wanted(n) { raiseWanted(n, 'test'); }, talk() { talkToPartner(); }
+  hour(h) { G.hour = h; }, season(s) { G.season = s; G.winter = winterNow(); G.snow = G.winter ? .82 : 0; }, rain(r) { G.rain = G.rainTarget = r; G.wet = r > .3 ? 1 : 0; }, wanted(n) { raiseWanted(n, 'test'); }, talk() { talkToPartner(); }
 };

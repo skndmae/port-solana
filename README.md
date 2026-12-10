@@ -1,14 +1,25 @@
 # Port Solana
 
-A GTA-style open-world game that runs in the browser, set in a city built from the real street plan of Dortmund's centre.
+A GTA-style open-world game that runs in the browser, set in a city built from the real street plan of Dortmund: 5 x 5 km around the centre, from the harbour in the north to Westfalenpark, its tower and the Solana Arena in the south.
 
 Play it here: https://skndmae.github.io/port-solana/
+
+## Play it like an app
+
+- On iPhone or iPad: open the link in Safari, tap Share, then Add to Home Screen. It opens full screen, and after the first visit the game is kept on the device, so it starts fast and even works without signal.
+- When a new version is out, a green "New version ready" message appears on the title screen, in the pause menu or while you roam freely (never during a mission). Tap it to restart into the new version.
+- The home-screen app keeps its own save. To bring your progress over, open Pause, Copy save code, then in the other place Pause, Paste save code.
 
 ## How to play
 
 - Desktop: WASD or arrows to walk and drive, Shift to run, E to get in or out, talk, shop, buy food or take a wallet. Space or click attacks, Q, 1 to 6 or the mouse wheel switch equipment. In a car: Space drifts, H honks. R radio, M map, P pause.
 - On foot: hold H to surrender, G to eat or use first aid, V to put a mask on or off, O to change into a spare outfit.
 - Phone and tablet: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
+
+## People you meet
+
+- Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
+- Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
 
 ## Moves
 
@@ -23,6 +34,11 @@ Play it here: https://skndmae.github.io/port-solana/
 - Up to six stars: roadblocks from four, SWAT vans and a helicopter from five. Police cars have trackers. You can surrender up to four stars and keep your gear.
 - Locals fight back. Some carry guns, take cover and shoot. Kiosks and food carts can be held up, but clerks hit silent alarms.
 
+## Seasons
+
+- From December to February Port Solana is in winter: snow on roofs, lawns and pavements, slush on the roads, bare trees with snow on their branches, snow showers instead of rain, and fewer people lingering outside. The rest of the year it is summer.
+- Pause, Season switches between Auto (follows the calendar), Summer and Winter.
+
 ## Love profile
 
 - Whoever you are not playing (Nova or Dex) can hang out with you. They walk beside you, ride along, shoot from the passenger seat in a chase and back you up in fights. Call them over from the love profile (L, or the heart button).
@@ -30,9 +46,15 @@ Play it here: https://skndmae.github.io/port-solana/
 - Romance is optional. In a quiet moment you choose: a kiss, best friends, or not now. Romance adds holding hands and warmer texts. It never changes how hard the game is.
 - While together, X switches who you play. Talk to them (T) to start the next story job. Police remember if the two of you were seen together.
 
+## Working on it
+
+- `tests/` has two scripts that open the game in a browser and check it still works (see `tests/README.md`).
+- Before pushing, run `python3 tools/release.py`: it gives the app a new version number so phones offer the update.
+- `tools/city/` turns OpenStreetMap data into the map (`assets/city.json`); its README explains how, including the 5 x 5 km map.
+
 ## Credits
 
-- Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). The city data in `js/citydata.js` is derived from OpenStreetMap and is shared under the same licence: https://www.openstreetmap.org/copyright
+- Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). The city data in `assets/city.json` is derived from OpenStreetMap and is shared under the same licence: https://www.openstreetmap.org/copyright
 - Pedestrians: Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License.
 - Motion: Mixamo samples from the three.js examples.
 - Engine: three.js (MIT License), loaded from jsDelivr.

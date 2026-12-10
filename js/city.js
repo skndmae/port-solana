@@ -1,6 +1,7 @@
 // Port Solana world model: Dortmund city centre built from OpenStreetMap data (c) OpenStreetMap contributors, ODbL.
 // Lookups for ground height, collisions, the road network with lanes and traffic lights, and the footpath network.
-import CD from './citydata.js';
+// the map data is plain JSON (faster to read than a script, and the browser keeps only one copy); index.html starts the download early
+const CD = await fetch(new URL('../assets/city.json', import.meta.url)).then(r => { if (!r.ok) throw new Error('city data ' + r.status); return r.json(); });
 export { CD };
 export const K = CD.K, HK = CD.HK, WX = CD.WX, WY = CD.WY, EMB = CD.EMB, NAMES = CD.names, CREDIT = CD.credit;
 export const PLAY = { x0: CD.PLAY[0], y0: CD.PLAY[1], x1: CD.PLAY[2], y1: CD.PLAY[3] };
@@ -25,29 +26,34 @@ function segX(ax, ay, bx, by, cx, cy, dx, dy) {
 }
 function PolySet(rings, cell, margin) {
   const E = []; for (const r of rings) { const n = r.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n; E.push(r[i * 2], r[i * 2 + 1], r[j * 2], r[j * 2 + 1]); } }
-  const ed = new Float64Array(E), ne = ed.length / 4, g = makeGrid(cell), m = margin || 0;
-  for (let e = 0; e < ne; e++) { const o = e * 4; gAdd(g, Math.min(ed[o], ed[o + 2]) - m, Math.min(ed[o + 1], ed[o + 3]) - m, Math.max(ed[o], ed[o + 2]) + m, Math.max(ed[o + 1], ed[o + 3]) + m, e); }
+  const ed = new Float64Array(E), ne = ed.length / 4, m = margin || 0;
+  // the grid covers only the area the polygons span (the embankment is a thin strip in a big map)
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9; for (let i = 0; i < ed.length; i += 2) { bx0 = Math.min(bx0, ed[i]); bx1 = Math.max(bx1, ed[i]); by0 = Math.min(by0, ed[i + 1]); by1 = Math.max(by1, ed[i + 1]); }
+  if (!ne) { bx0 = by0 = 0; bx1 = by1 = cell; }
+  const ox = Math.floor((bx0 - m) / cell) * cell - cell, oy = Math.floor((by0 - m) / cell) * cell - cell;
+  const g = { cell, nx: Math.ceil((bx1 + m - ox) / cell) + 2, ny: Math.ceil((by1 + m - oy) / cell) + 2 }; g.c = new Array(g.nx * g.ny);
+  for (let e = 0; e < ne; e++) { const o = e * 4; gAdd(g, Math.min(ed[o], ed[o + 2]) - m - ox, Math.min(ed[o + 1], ed[o + 3]) - m - oy, Math.max(ed[o], ed[o + 2]) + m - ox, Math.max(ed[o + 1], ed[o + 3]) + m - oy, e); }
   // inside state at every cell centre, from one horizontal scanline per row of cells
   const st = new Uint8Array(g.nx * g.ny), rows = Array.from({ length: g.ny }, () => []);
-  for (let e = 0; e < ne; e++) { const o = e * 4, y0 = Math.min(ed[o + 1], ed[o + 3]), y1 = Math.max(ed[o + 1], ed[o + 3]); for (let j = Math.max(0, Math.ceil(y0 / cell - .5)); j <= Math.min(g.ny - 1, Math.floor(y1 / cell - .5)); j++) rows[j].push(e); }
+  for (let e = 0; e < ne; e++) { const o = e * 4, y0 = Math.min(ed[o + 1], ed[o + 3]) - oy, y1 = Math.max(ed[o + 1], ed[o + 3]) - oy; for (let j = Math.max(0, Math.ceil(y0 / cell - .5)); j <= Math.min(g.ny - 1, Math.floor(y1 / cell - .5)); j++) rows[j].push(e); }
   for (let j = 0; j < g.ny; j++) {
-    const y = (j + .5) * cell, xs = [];
+    const y = oy + (j + .5) * cell, xs = [];
     for (const e of rows[j]) { const o = e * 4, ax = ed[o], ay = ed[o + 1], bx = ed[o + 2], by = ed[o + 3]; if ((ay <= y) !== (by <= y)) xs.push(ax + (y - ay) * (bx - ax) / (by - ay)); }
     xs.sort((a, b) => a - b); let k = 0;
-    for (let i = 0; i < g.nx; i++) { const x = (i + .5) * cell; while (k < xs.length && xs[k] < x) k++; st[j * g.nx + i] = k & 1; }
+    for (let i = 0; i < g.nx; i++) { const x = ox + (i + .5) * cell; while (k < xs.length && xs[k] < x) k++; st[j * g.nx + i] = k & 1; }
   }
   return {
     ed, g,
     inside(x, y) {
-      const i = Math.floor(x / cell), j = Math.floor(y / cell); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return false;
+      const i = Math.floor((x - ox) / cell), j = Math.floor((y - oy) / cell); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return false;
       const k = j * g.nx + i, list = g.c[k]; let s = st[k]; if (!list) return s === 1;
-      const cx = (i + .5) * cell, cy = (j + .5) * cell;
+      const cx = ox + (i + .5) * cell, cy = oy + (j + .5) * cell;
       for (const e of list) { const o = e * 4; if (segX(x, y, cx, cy, ed[o], ed[o + 1], ed[o + 2], ed[o + 3])) s ^= 1; }
       return s === 1;
     },
     // nearest boundary point among edges filed in this cell (within the margin)
     nearest(x, y) {
-      const list = gAt(g, x, y); if (!list) return null; let bd = 1e18, qx = 0, qy = 0;
+      const list = gAt(g, x - ox, y - oy); if (!list) return null; let bd = 1e18, qx = 0, qy = 0;
       for (const e of list) { const o = e * 4, ax = ed[o], ay = ed[o + 1], dx = ed[o + 2] - ax, dy = ed[o + 3] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } }
       return [qx, qy, Math.sqrt(bd)];
     },
