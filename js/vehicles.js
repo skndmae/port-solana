@@ -1,7 +1,7 @@
 // Port Solana: car models, driving physics, traffic and police AI.
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, spots, G, player, ppos, lastSeen, pushOut, groundH, solidAt3, PLAY } from './core.js';
-import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState, laneOff, K } from './city.js';
+import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState, laneOff, K, STOPS } from './city.js';
 import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL } from './gfx.js';
 import { buildCar, buildWheel, carInfo as shapeInfo } from './carmodel.js';
 import { makePed, fleeFrom, say, knock, witness, spawnArguer } from './people.js';
@@ -16,6 +16,7 @@ export const CT = {
   police: { l: 42, w: 20, bh: 9.8, cab: [-.5, .25], top: 16.6, max: 410, acc: 370, grip: 9, hp: 170, mass: 1.5, names: ['Cruiser'] },
   sports: { l: 40, w: 20.5, bh: 8, cab: [-.42, .14], top: 13.4, max: 440, acc: 400, grip: 8, hp: 95, mass: 1, names: ['Riptide', 'Flare', 'Sundart'] },
   van: { l: 46, w: 22, bh: 10.5, cab: [-.95, .42], top: 22, max: 250, acc: 200, grip: 8, hp: 150, mass: 1.7, names: ['Haulmate', 'Shoebox'] },
+  bus: { l: 112, w: 25, bh: 12, cab: [-.97, .88], top: 31, max: 215, acc: 150, grip: 7, hp: 320, mass: 4.2, names: ['City Line'] },
   pickup: { l: 44, w: 21, bh: 10.5, cab: [-.12, .36], top: 18, max: 300, acc: 260, grip: 8, hp: 140, mass: 1.4, names: ['Dune Hopper', 'Ranch Hand'] }
 };
 const CCOL = ['#d62f3a', '#1f6fd6', '#f2c230', '#1e9e5a', '#f28a2e', '#7c3fd1', '#f4f4f2', '#1d2027', '#3fb6e8', '#ff6fa8', '#b9c0c9', '#178c80', '#7a4a24', '#0e2a4a', '#5b6470'];
@@ -271,8 +272,20 @@ function mustYield(c, toEntry) {
   const yb = ai.yby; if (need && ai.yw > 3.5 && yb && yb.ai && yb.ai.yielding && (ai.yw > (yb.ai.yw || 0) + .3 || (Math.abs(ai.yw - (yb.ai.yw || 0)) <= .3 && c.uid < (yb.uid || 0)))) need = false;
   return need;
 }
+// Buses: they slow down for a bus stop on their side of the road, stand there for a few seconds with the brake on, then carry on
+const BUS_STOPS = STOPS.filter(s => s.k === 0);
+function nearBusStop(x, y, r) { for (const s of BUS_STOPS) if (Math.abs(s.x - x) < r && Math.abs(s.y - y) < r) return true; return false; }
+function busTick(c, dt) {
+  const a = c.ai; if (a.cr0 == null) a.cr0 = a.cruise;
+  if (a.dwell > 0) { a.dwell -= dt; c.inp.acc = -B_COMF * 2; c.inp.b = 1; c.inp.t = 0; c.inp.s = 0; c.inp.h = 0; c.inp.rv = 0; if (a.dwell <= 0) a.cruise = a.cr0; return true; }
+  const fx = Math.cos(c.a), fy = Math.sin(c.a), vf = c.vx * fx + c.vy * fy; let best = null, bd = 1e9;
+  for (const s of BUS_STOPS) { const dx = s.x - c.x, dy = s.y - c.y; if (Math.abs(dx) > 150 || Math.abs(dy) > 150 || s === a.last) continue; const ahead = dx * fx + dy * fy, side = dx * -fy + dy * fx; if (ahead > 0 && ahead < 140 && Math.abs(side) < 30 && ahead < bd) { bd = ahead; best = s; } }
+  if (best) { if (bd < 22 && vf < 70) { a.last = best; a.dwell = 4 + Math.random() * 3; return true; } a.cruise = Math.min(a.cr0, 38 + bd * .6); }
+  else a.cruise = a.cr0; return false;
+}
 export function trafficAI(c, dt) {
   const ai = c.ai; if (!c.uid) c.uid = uidN++;
+  if (c.type === 'bus' && busTick(c, dt)) return;
   if (ai.argueT > 0) { ai.argueT -= dt; c.inp.acc = -B_COMF * 2; c.inp.b = 1; c.inp.t = 0; c.inp.s = 0; c.inp.h = 0; c.inp.rv = 0; return; }
   if (!ai.e) { const keep = ai.cruise; toTraffic(c); if (keep) c.ai.cruise = keep; if (!c.ai.e) { c.inp.acc = -B_COMF; c.inp.b = 1; return; } return trafficAI(c, dt); }   // toTraffic gives the car a new brain: carry on with that one
   const vf = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a), v = Math.max(0, vf);
@@ -423,7 +436,8 @@ function roadSpot(f, r0, r1, ok) {
 export function spawnTraffic(f, force) {
   const s = roadSpot(f, force ? 200 : 600, 1400, e => e.drive && e.cls <= 3); if (!s) return false;
   if (!force && seenByCam(s.x, s.y, 0, .55)) return false; if (G.cars.some(c => !c.gone && (c.driver ? Math.abs(c.x - s.x) < 70 && Math.abs(c.y - s.y) < 70 : Math.hypot(c.x - s.x, c.y - s.y) < 22))) return false;
-  const c = makeCar(pickW(TT), s.x, s.y, s.a); c.driver = 'npc'; c.ai = newAI(rnd(105, 150)); setRoute(c, s.e, s.dir, s.k);
+  let type = pickW(TT), bus = false; if (!force && Math.random() < .16 && G.cars.filter(o => o.type === 'bus' && !o.gone).length < 4 && nearBusStop(s.x, s.y, 260)) { type = 'bus'; bus = true; }
+  const c = makeCar(type, s.x, s.y, s.a, bus ? pick(['#e9c32e', '#f1f3f6', '#2b6cb0']) : undefined); c.driver = 'npc'; c.ai = newAI(bus ? rnd(88, 110) : rnd(105, 150)); setRoute(c, s.e, s.dir, s.k);
   const v = c.ai.cruise * .7; c.vx = Math.cos(s.a) * v; c.vy = Math.sin(s.a) * v; G.cars.push(c); return true;
 }
 export function spawnCop(f, kind) {

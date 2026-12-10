@@ -5,6 +5,7 @@ import { updateCars, syncCars, carSpawnTick, fillSpots, spawnTraffic } from './v
 import { updatePeds, syncPeds, carPed, pedSpawnTick, witness, streetDebug } from './people.js';
 import { updateGame, updateCamera, hud, drawMini, resizeMini, syncHeroes, targets, startGame, setOnQuality, hornOn, isTouch, debug } from './game.js';
 import { initAudio, audioUpdate } from './audio.js';
+import { initTransit, tickTransit, transitDebug } from './transit.js';
 import { load, neon, player, camS, groundH, SEASONS, winterNow } from './core.js';
 import { loadAvatars } from './avatars.js';
 import { initCrowd, updateCrowd, crowdStats } from './crowd.js';
@@ -27,6 +28,7 @@ fillSpots(true, focus());
 function populate() { const f = focus(); streamCity(f.x, f.y, true); fillSpots(true, f); for (let i = 0; i < 14; i++) spawnTraffic(f, true); pedSpawnTick(f, true); }
 populate();
 streamCity(focus().x, focus().y, true);
+try { initTransit(); } catch (err) { console.warn('transit', err); }
 if (saved && (saved.story || saved.cash)) $('#cont').textContent = `Saved game: $${(saved.cash || 0).toLocaleString()} and ${saved.story || 0} of 8 story missions done. Pick anyone to continue.`;
 document.querySelectorAll('#start .go').forEach(b => b.addEventListener('click', e => { e.currentTarget.blur(); initAudio(); startGame(+e.currentTarget.dataset.c); }));
 
@@ -63,6 +65,7 @@ function frame(now) {
     try { updateGame(dt, raw); } catch (err) { simErr(err); } try { updateCars(dt); carPed(); } catch (err) { simErr(err); } try { updatePeds(dt); } catch (err) { simErr(err); }
     for (let i = G.parts.length - 1; i >= 0; i--) { const p = G.parts[i]; p.life -= dt; if (p.life <= 0) { G.parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; p.h += p.vh * dt; if (p.fire) { p.vh -= 200 * dt; if (p.h < 0) { p.h = 0; p.vh *= -.3; } } else { p.vx *= .98; p.vy *= .98; } }
     if (G.needPopulate) { G.needPopulate = false; populate(); }
+    try { tickTransit(dt); } catch (err) { simErr(err); }
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }
   }
   updateCamera(raw); updateEnv(raw * G.ts, raw);
@@ -78,4 +81,4 @@ requestAnimationFrame(frame);
 // sim(seconds): steps the game logic without drawing (used by automated tests on slow machines)
 const sim = sec => { let st = 0; for (let t = 0; t < sec; t += 1 / 30) { updateGame(1 / 30, 1 / 30); updateCars(1 / 30); carPed(); updatePeds(1 / 30); st -= 1 / 30; if (st <= 0) { st = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); } } };
 const tp = (x, y, yaw) => { if (player.car) { player.car.x = x; player.car.y = y; } player.x = x; player.y = y; if (yaw !== undefined) { camS.yaw = yaw; player.a = yaw; } camS.x = x - Math.cos(camS.yaw) * 50; camS.z = y - Math.sin(camS.yaw) * 50; camS.y = groundH(x, y) + 30; };
-window.__ps = { autoQ: { autoTune, GQ, downs }, streamStats, streamCity, G, startGame, tp, M: MET, camS, debug, neon, player, crowdStats, witness, sim, ev: streetDebug, combat: combatDebug, setAttack, selectWeapon, info: () => { const r = document.querySelector('#c'); return window.__ri ? window.__ri() : null; } };
+window.__ps = { transit: transitDebug, autoQ: { autoTune, GQ, downs }, streamStats, streamCity, G, startGame, tp, M: MET, camS, debug, neon, player, crowdStats, witness, sim, ev: streetDebug, combat: combatDebug, setAttack, selectWeapon, info: () => { const r = document.querySelector('#c'); return window.__ri ? window.__ri() : null; } };

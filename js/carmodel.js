@@ -123,7 +123,7 @@ function spec(type, t) {
   } else if (type === 'sports') {
     Object.assign(s, { noseR: 5, tailR: 3, noseDrop: 1, noseLip: .9, tailLip: .7, tailDrop: .9, hoodF: bh - .35, hoodR: bh + .35, deckF: bh + .45, deckR: bh + .3,
       crown: .3, flare: .55, fend: .7, xF: c1 + 3.6, xA: c1 - 3, xC: c0 + 3.4, xR: c0 - 4.6, rr: .8, tumble: .24, hl: [.6, .82], tl: [.55, .75], tlIn: 0, tlWrap: 50, gr: [.1, .38], grW: .55 });
-  } else if (type === 'van') {
+  } else if (type === 'van' || type === 'bus') {
     Object.assign(s, { noseR: 3.6, noseTip: .82, noseDrop: .9, hoodF: bh - .8, hoodR: bh + .25, tailR: 1.5, tailTip: .92, tailDrop: .35, tailLip: .6, deckF: bh, deckR: bh,
       ti: .45, xF: c1 + 4.6, xA: c1 - 1.6, xC: -hx + 2.8, xR: -hx + .9, rearCap: 1.6, tumble: .08, rr: 1.4, rugged: true, tl: [.32, .9], tlIn: .78, tlWrap: 70, gr: [.3, .62], grW: .4 });
   } else if (type === 'pickup') {
@@ -134,6 +134,7 @@ function spec(type, t) {
   else if (type === 'compact') { const xB = (s.xA + s.xC) / 2 + .9; s.win = [[s.xC + 1.8, xB - .55], [xB + .55, s.xF]]; }
   else if (type === 'sports') s.win = [[s.xC + .5, s.xF]];
   else if (type === 'van') s.win = [[c1 - 5.2, s.xF]];
+  else if (type === 'bus') s.win = [[-hx + 9, -hx * .34], [-hx * .26, hx * .12], [hx * .2, s.xF]];
   else if (type === 'pickup') s.win = [[s.xC + 1, s.xF]];
   s.ysN = bh - s.crown; s.yw = s.sill + .42 * (s.ysN - s.sill);
   // the cabin sits on the flat of the body top, half way along it
@@ -314,14 +315,14 @@ function cabin(B, s, q) {
     const h = secs[0].pts, poly = h.map(p => [p[0], p[1]]).concat(h.slice(0, n - 1).reverse().map(p => [-p[0], p[1]]));
     flatPoly(B, poly, s.xR, -1, PAINT);
     const yTop = cabAt(s, s.xR), zw = s.gB - s.tumble * (yTop - s.gy0) - 1.1, x = s.xR - .06;
-    if (s.type === 'van') for (const zs of [1, -1]) flatPoly(B, rrect(.35, zw - .5, s.gy0 + 3.4, yTop - 2.2, .6, q ? 1 : 3).map(p => [p[0] * zs, p[1]]), x, -1, GLASS);
+    if (s.type === 'van' || s.type === 'bus') for (const zs of [1, -1]) flatPoly(B, rrect(.35, zw - .5, s.gy0 + 3.4, yTop - 2.2, .6, q ? 1 : 3).map(p => [p[0] * zs, p[1]]), x, -1, GLASS);
     else flatPoly(B, rrect(-zw + .9, zw - .9, s.gy0 + 1.3, yTop - 1.4, .7, q ? 1 : 3), x, -1, GLASS);
   }
 }
 
 /* ---------- mirrors, wheel wells and per-type extras ---------- */
 function extras(B, s, q) {
-  const big = s.type === 'van' ? 1.35 : 1, xm = s.xF - 1.5 * big, ym = s.gy0 + 1.15 * big, zi = s.gB - .2, zo = s.hz + .45 * big;
+  const big = s.type === 'van' || s.type === 'bus' ? 1.35 : 1, xm = s.xF - 1.5 * big, ym = s.gy0 + 1.15 * big, zi = s.gB - .2, zo = s.hz + .45 * big;
   if (q < 2) for (const zs of [1, -1]) {
     const Z = (a, b) => zs > 0 ? [a, b] : [-b, -a];
     B.box(PAINT, xm - .75 * big, xm + .6 * big, ym - .48 * big, ym + .52 * big, ...Z(zi + .9, zo));
@@ -372,7 +373,7 @@ export function buildCar(type, t, q) {
 export function carInfo(type, t) {
   const s = spec(type, t), [h0, h1] = lampY(s, 1, s.hl), [t0, t1] = lampY(s, -1, s.tl), hy = (h0 + h1) / 2, ty = (t0 + t1) / 2;
   const hz = (s.hlIn * endSec(s, 1).b.hw + zAt(s, s.hx, hy)) / 2, tz = s.tlIn ? (s.tlIn * endSec(s, -1).b.hw + zAt(s, -s.hx, ty)) / 2 : zAt(s, -s.hx, ty) - 2;
-  const roofX = s.type === 'van' ? s.xA - 3.5 : (s.xA + s.xC) / 2;
+  const roofX = s.type === 'van' || s.type === 'bus' ? s.xA - 3.5 : (s.xA + s.xC) / 2;
   return { hl: [s.hx + .5, hy, hz], tl: [-s.hx - .5, ty, tz], roofX, roofY: cabAt(s, roofX) };
 }
 
