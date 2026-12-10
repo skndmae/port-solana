@@ -314,6 +314,7 @@ let idleT = 0, clubSpot = null;
 /* ---------- Pia, the cookie angel: she shows up in a puff of sparkles when you start at the station and after every story
    mission, walks up with a tin of cookies, hands them out (health full, two snacks) and vanishes again ---------- */
 const PIA = { pend: -1, at: 0, ph: 'off', x: 0, y: 0, a: 0, t: 0 };
+const PIA_BACK = [['C', 'You are back! I knew it. I baked just in case.'], ['M', 'Do you ever not have cookies?'], ['C', 'Never. Eat up, the city missed you.']];
 const PIA_LINES = [
   [['C', 'Wait, wait, wait! You must be new. Nobody starts in a new city on an empty stomach.'], ['M', 'Who are you?'], ['C', 'Pia. The cookie angel. Fresh from the oven, still warm. Take two.'], ['M', 'Do you do this for everyone?'], ['C', 'Only for the ones who are going to need it. Good luck!']],
   [['C', 'I heard you met Mae. That calls for cookies.'], ['M', 'How did you even find us?'], ['C', 'Angels know things. Chocolate chip today.']],
@@ -347,9 +348,9 @@ function piaTick(dt) {
     if (d > 25) { const s = Math.min(d - 23.5, 22 * dt); PIA.x += Math.cos(PIA.a) * s; PIA.y += Math.sin(PIA.a) * s; const r = pushOut(PIA.x, PIA.y, 5); if (r) { PIA.x += r[0]; PIA.y += r[1]; } return; }
     if (player.mode === 'car') exitCar();
     // the partner joins if close by, standing on the far side so the three of you make a triangle
-    const lp = G.lastPP, withPal = PIA.n > 0 && !!(lp && dist(lp.x, lp.y, player.x, player.y) < 90), ux = (PIA.x - player.x) / (d || 1), uy = (PIA.y - player.y) / (d || 1);
+    const lp = G.lastPP, withPal = PIA.n > 0 && PIA.n !== 99 && !!(lp && dist(lp.x, lp.y, player.x, player.y) < 90), ux = (PIA.x - player.x) / (d || 1), uy = (PIA.y - player.y) / (d || 1);
     const pp = clear({ x: (player.x + PIA.x) / 2 - uy * 20, y: (player.y + PIA.y) / 2 + ux * 20 }, 6);
-    PIA.ph = 'talk'; const lines = PIA_LINES[Math.min(PIA.n, PIA_LINES.length - 1)];
+    PIA.ph = 'talk'; const lines = PIA.n === 99 ? PIA_BACK : PIA_LINES[Math.min(PIA.n, PIA_LINES.length - 1)];
     startCut(lines, pp.x, pp.y, () => { G.hp = 100; G.items.snack = (G.items.snack || 0) + 2; sfx('pass'); toast('Pia\'s cookies: health full, +2 snacks', 3.5); PIA.ph = 'out'; PIA.t = 0; PIA.a += Math.PI + rnd(-.6, .6); }, PIA, !withPal);
     return;
   }
@@ -500,7 +501,7 @@ export function startGame(ci) {
   for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
   G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
   setTimeout(() => toast(s ? 'Welcome back to Port Solana' : 'Welcome to Port Solana', 3), 700);
-  PIA.ph = 'off'; PIA.pend = G.story === 0 && !window.__noPia ? 0 : -1; PIA.at = G.T + 2.2;   // a new start: Pia brings cookies at the station first   // the goal itself is already on screen
+  PIA.ph = 'off'; PIA.pend = window.__noPia ? -1 : G.story === 0 ? 0 : 99; PIA.at = G.T + 2.2;   // every start: Pia brings cookies at the station first (99: a welcome back)   // the goal itself is already on screen
   refreshChatter(true);
 }
 export function updateGame(dt, raw) {
