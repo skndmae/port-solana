@@ -13,6 +13,7 @@ import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, s
 import { policeTick, reported, crimeHud, crimeAction, actionLabel, mapDraw, copSaw, clearEvidence } from './crime.js';
 import { bodyTick, bodyAct, palAct, benchNear, doMove, standUp, seated, resetBody, initBody, closeMoves } from './body.js';
 import { drawMapAround, drawMapAll, mapIdle } from './mapimg.js';
+import { GPS, gpsSearch, gpsSet, gpsClear, gpsTick, gpsDraw, gpsPlaces } from './gps.js';
 
 const $ = s => document.querySelector(s);
 const E = { cash: $('#cash'), stars: $('#stars'), clock: $('#clock'), carhud: $('#carhud'), cname: $('#cname'), spd: $('#spd'), hp: $('#hp i'), obj: $('#obj'), objt: $('#objt'), timer: $('#timer'), big: $('#big'), toast: $('#toast'), gpsA: $('#gpsA'), gpsD: $('#gpsD'), subs: $('#subs'), talk: $('#talk'), enter: $('#bEnter'), skip: $('#cutskip') };
@@ -266,6 +267,7 @@ export function targets() {
   if (M) { const st = M.def.st[M.si]; if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
     if (st.k === 'jump') for (const r of ramps) a.push({ x: r.x, y: r.y, col: '#ff9f1c', lab: '^', r: 30 }); }
   else { if (G.story < STORY.length && !COMP.on && !(COMP.arrive > 0)) { const s = STORY[G.story].s; a.push({ x: s.x, y: s.y, col: '#ffd23f', lab: pal().name[0], r: 22 }); } for (const j of JOBS) a.push({ x: j.x, y: j.y, col: '#5be37d', lab: '$', r: 22 }); a.push({ x: SHOP.x, y: SHOP.y, col: '#ff5f57', lab: 'A', r: 14, shop: 1 }); }
+  if (GPS.dest) a.push({ x: GPS.dest.x, y: GPS.dest.y, col: '#c77dff', lab: 'G', r: 30, shop: 1 });   // shop: not a goal for the HUD arrow
   return a;
 }
 function mainTarget() { const t = targets().filter(x => !x.shop); if (!t.length) return null; if (G.mission) return t[0]; const q = ppos(); return t.slice().sort((a, b) => (a.col === '#ffd23f' ? -1e5 : 0) + dist(a.x, a.y, q.x, q.y) - ((b.col === '#ffd23f' ? -1e5 : 0) + dist(b.x, b.y, q.x, q.y)))[0]; }
@@ -411,22 +413,33 @@ export function drawMini() {
   mc.translate(S / 2, S / 2); mc.rotate(rot); drawMapAround(mc, q.x, q.y, k, Rr * 1.45); mc.setTransform(1, 0, 0, 1, 0, 0);
   const P_ = (x, y) => { const dx = (x - q.x) * k, dy = (y - q.y) * k; return [S / 2 + dx * co - dy * si, S / 2 + dx * si + dy * co]; };
   const dot = (x, y, col, r, edge, lab) => { let [a, b] = P_(x, y); const dx = a - S / 2, dy = b - S / 2, d = Math.hypot(dx, dy), lim = S / 2 - r - 2; if (d > lim) { if (!edge) return; a = S / 2 + dx / d * lim; b = S / 2 + dy / d * lim; } mc.fillStyle = col; mc.beginPath(); mc.arc(a, b, r, 0, TAU); mc.fill(); mc.lineWidth = 1.5 * dp; mc.strokeStyle = '#10171c'; mc.stroke(); if (lab) { mc.fillStyle = '#10171c'; mc.font = `900 ${r * 1.3}px Outfit,sans-serif`; mc.textAlign = 'center'; mc.textBaseline = 'middle'; mc.fillText(lab, a, b + .5); } };
-  mapDraw(mc, P_, k, true, dp); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 4 * dp, false); dot(SAFE.x, SAFE.y, '#ffffff', 4.5 * dp, false);
+  mapDraw(mc, P_, k, true, dp); gpsDraw(mc, P_, 3.5 * dp); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 4 * dp, false); dot(SAFE.x, SAFE.y, '#ffffff', 4.5 * dp, false);
   for (const c of G.cars) if (c.driver === 'cop' && !c.dead) dot(c.x, c.y, (G.T * 4 | 0) % 2 ? '#ff3b3b' : '#3b8bff', 3.5 * dp, false);
   for (const t of targets()) dot(t.x, t.y, t.col, (t.ghost ? 4 : 6) * dp, !t.ghost, t.ghost ? '' : t.lab);
   mc.translate(S / 2, S / 2); mc.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) - camS.yaw - Math.PI / 2); mc.fillStyle = '#fff'; mc.beginPath(); mc.moveTo(0, -8 * dp); mc.lineTo(-5.5 * dp, 6 * dp); mc.lineTo(0, 3 * dp); mc.lineTo(5.5 * dp, 6 * dp); mc.closePath(); mc.fill(); mc.strokeStyle = '#10171c'; mc.lineWidth = 1.5 * dp; mc.stroke(); mc.restore();
 }
 function drawBigMap() {
-  const c = $('#mapc'), md = Math.min(window.devicePixelRatio || 1, 2), x0 = PLAY.x0 - 200, y0 = PLAY.y0 - 200, x1 = PLAY.x1 + 200, y1 = PLAY.y1 + 200, ww = x1 - x0, hh = y1 - y0, sc = Math.min((innerWidth - 28) / ww, (innerHeight - 150) / hh);
+  const c = $('#mapc'), md = Math.min(window.devicePixelRatio || 1, 2), x0 = PLAY.x0 - 200, y0 = PLAY.y0 - 200, x1 = PLAY.x1 + 200, y1 = PLAY.y1 + 200, ww = x1 - x0, hh = y1 - y0, sc = Math.min((innerWidth - 28) / ww, (innerHeight - 200) / hh);
   c.style.width = Math.round(ww * sc) + 'px'; c.style.height = Math.round(hh * sc) + 'px'; c.width = Math.round(ww * sc * md); c.height = Math.round(hh * sc * md); const g = c.getContext('2d'), k = sc * md;
   g.fillStyle = '#a4a28f'; g.fillRect(0, 0, c.width, c.height); drawMapAll(g, x0, y0, k); const P_ = (x, y) => [(x - x0) * k, (y - y0) * k];
   const dot = (x, y, col, r, lab) => { const [a, b] = P_(x, y); g.fillStyle = col; g.beginPath(); g.arc(a, b, r * md, 0, TAU); g.fill(); g.lineWidth = 2 * md; g.strokeStyle = '#10171c'; g.stroke(); if (lab) { g.fillStyle = '#10171c'; g.font = `900 ${r * 1.25 * md}px Outfit,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, a, b + md); } };
-  mapDraw(g, P_, k, false, md); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 6); for (const r of ramps) dot(r.x, r.y, '#ff9f1c', 5); dot(SAFE.x, SAFE.y, '#ffffff', 7, 'H'); for (const t of targets()) dot(t.x, t.y, t.col, t.ghost ? 6 : 9, t.lab);
+  mapDraw(g, P_, k, false, md); gpsDraw(g, P_, 4 * md); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 6); for (const r of ramps) dot(r.x, r.y, '#ff9f1c', 5); dot(SAFE.x, SAFE.y, '#ffffff', 7, 'H'); for (const t of targets()) dot(t.x, t.y, t.col, t.ghost ? 6 : 9, t.lab);
   const q = ppos(), [a, b] = P_(q.x, q.y); g.save(); g.translate(a, b); g.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) + Math.PI / 2); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -11 * md); g.lineTo(-8 * md, 8 * md); g.lineTo(0, 4 * md); g.lineTo(8 * md, 8 * md); g.closePath(); g.fill(); g.strokeStyle = '#10171c'; g.lineWidth = 2 * md; g.stroke(); g.restore();
 }
-function openMap() { if (G.state !== 'play') return; G.state = 'map'; stopInputs(); drawBigMap(); $('#bigmap').classList.remove('hide'); }
-function closeMap() { $('#bigmap').classList.add('hide'); G.state = 'play'; }
-$('#bigmap').addEventListener('click', closeMap); mini.addEventListener('click', openMap);
+function openMap() { if (G.state !== 'play') return; G.state = 'map'; stopInputs(); drawBigMap(); $('#bigmap').classList.remove('hide'); $('#gpsq').value = ''; $('#gpsr').innerHTML = ''; $('#gpsx').classList.toggle('hide', !GPS.dest); }
+function closeMap() { $('#gpsq').blur(); $('#bigmap').classList.add('hide'); G.state = 'play'; }
+$('#bigmap').addEventListener('click', closeMap);
+// the GPS search box on the big map: typing lists matches, picking one sets the route
+gpsPlaces([{ x: CLUB.x, y: CLUB.y, name: 'Coral Club', sub: 'Mae\'s club' }, { x: SAFE.x, y: SAFE.y, name: 'Safehouse', sub: 'Your flat' }, { x: SHOP.x, y: SHOP.y, name: SHOP.name, sub: 'Shop' }, { x: HBF.x, y: HBF.y, name: 'Hauptbahnhof', sub: 'Station' }, { x: BANK.x, y: BANK.y, name: 'Bank', sub: 'Bank' }, { x: LOOKOUT.x, y: LOOKOUT.y, name: 'U Tower', sub: 'Landmark' }]);
+let gpsHits = [];
+$('#gpsbox').addEventListener('click', e => e.stopPropagation());
+$('#gpsq').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && gpsHits[0]) pickGps(gpsHits[0]); if (e.key === 'Escape') closeMap(); });
+$('#gpsq').addEventListener('keyup', e => e.stopPropagation());
+$('#gpsq').addEventListener('input', () => { gpsHits = gpsSearch($('#gpsq').value); const r = $('#gpsr'); r.innerHTML = ''; const q = ppos();
+  if (!gpsHits.length && $('#gpsq').value.trim().length > 1) { r.innerHTML = '<div class="none">Nothing found on the map</div>'; return; }
+  gpsHits.forEach(h => { const b = document.createElement('button'); b.type = 'button'; const km = dist(q.x, q.y, h.x, h.y) / K / 1000; b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = h.name; b.lastChild.textContent = `${h.sub} · ${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'}`; b.addEventListener('click', () => pickGps(h)); r.appendChild(b); }); });
+$('#gpsx').addEventListener('click', () => { gpsClear(); $('#gpsx').classList.add('hide'); drawBigMap(); });
+function pickGps(h) { gpsSet(h); sfx('chime'); gpsTick(99, ppos()); closeMap(); setTimeout(() => toast(`GPS: ${h.name}`, 3), 50); } mini.addEventListener('click', openMap);
 
 /* ---------- pause and settings ---------- */
 const QL = ['auto', 'low', 'medium', 'high'], QN = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
@@ -506,7 +519,7 @@ export function startGame(ci) {
 }
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
-  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
+  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
   if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) mapIdle(raw); }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;

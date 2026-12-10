@@ -21,6 +21,10 @@ Play it here: https://skndmae.github.io/port-solana/
 - Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
 - Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
 
+## GPS
+
+- Open the big map (M, or tap the minimap) and type an address like "Kampstraße 12", a street, or a place like "Coral Club". Pick a result and a purple route shows the way on the minimap. It clears itself when you arrive, or with Clear route.
+
 ## Moves
 
 - B (or the MOVES button on a phone) opens your moves: sit, lie down, wave, cheer, clap, dance, cross your arms, shrug, a phone call and a selfie. Walking stops a move.

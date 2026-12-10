@@ -465,6 +465,15 @@ else: emb_solid = emb_deck = None
 # ---------- things on the street ----------
 def tg(n): return N[n][2] if len(N[n]) > 2 else {}
 trees, benches, stops, lamps, founts, ents, pois = [], [], [], [], [], [], []
+# house numbers, for the address search: from building outlines and from address points
+addrs = []
+for k, w in W.items():
+    t = w.get('t', {})
+    if t.get('addr:street') and t.get('addr:housenumber'):
+        p = wpts(w)
+        if len(p) >= 3:
+            c = (sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p))
+            if FULL.contains(Point(c)): addrs.append((c, t['addr:street'], t['addr:housenumber']))
 for nid, n in N.items():
     if len(n) < 3: continue
     t = n[2]; p = xy(nid)
@@ -477,6 +486,7 @@ for nid, n in N.items():
     if t.get('railway') == 'subway_entrance' or (t.get('railway') == 'train_station_entrance'): ents.append(p)
     k = t.get('shop') or (t.get('amenity') if t.get('amenity') in ('restaurant', 'cafe', 'fast_food', 'bar', 'pub', 'nightclub', 'bank', 'pharmacy', 'police', 'hospital', 'cinema', 'theatre', 'ice_cream', 'fuel') else None)
     if k: pois.append((p, k, t.get('name', '')))
+    if t.get('addr:street') and t.get('addr:housenumber'): addrs.append((p, t['addr:street'], t['addr:housenumber']))
 for w in W.values():
     t = w['t']
     if t.get('natural') == 'tree_row':
@@ -675,6 +685,7 @@ OUT = dict(K=K, HK=HK, UPM=UPM, X0=X0, Y0=Y0, WX=round(XW * K), WY=round(YH * K)
            trees=[v for p in trees for v in g(p)], benches=[v for p, a in benches for v in (*g(p), round(a, 2))],
            stops=[[*g(p), k, name_id(nm)] for p, k, nm in stops], lamps=[v for p in lamps for v in g(p)], founts=[v for p in founts for v in g(p)],
            ents=[v for p in ents for v in g(p)], pois=[[*g(p), k, name_id(nm)] for p, k, nm in pois],
+           addr=[[*g(p), name_id(s), h] for p, s, h in sorted(set(addrs), key=lambda a: (a[1], a[2]))],
            ctrls=[[*g((c[0], c[1])), round(c[2], 3)] for c in ctrls], credit='Map data (c) OpenStreetMap contributors, ODbL')
 s = json.dumps(OUT, separators=(',', ':'))
 open(os.environ.get('DORT_OUT', os.path.join(HERE, '..', '..', 'assets', 'city.json')), 'w').write(s)   # plain JSON: the game fetches it (js/city.js)
