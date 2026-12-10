@@ -351,19 +351,22 @@ const GradeShader = { uniforms: { tDiffuse: { value: null }, uVig: { value: .9 }
 export function initGfx(canvas) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false;
   composer = new EffectComposer(renderer);
   renderPass = new RenderPass(scene, camera); composer.addPass(renderPass);
   bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), .55, .5, 1.35); composer.addPass(bloomPass);
   outPass = new OutputPass(); composer.addPass(outPass);
   gradePass = new ShaderPass(GradeShader); composer.addPass(gradePass);
   pmrem = new THREE.PMREMGenerator(renderer); loadReflections(); REFL.add(M.bldA); REFL.add(M.bldB); REFL.add(M.bldC); REFL.add(M.shop);
-  const sc = sun.shadow.camera; sc.left = -230; sc.right = 230; sc.top = 230; sc.bottom = -230; sc.near = 20; sc.far = 1800;
+  const sc = sun.shadow.camera; sc.near = 20; sc.far = 1800; setShadowSpan(190);
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .9;
   buildStatic(); landmarks();
 }
+// the sun's shadow map covers a square round the player; a smaller square means fewer things to draw into it and sharper shadows
+function setShadowSpan(r) { const sc = sun.shadow.camera; if (sc.right === r) return; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.updateProjectionMatrix(); shForce = true; }
+let shF = 0, shForce = true;
 export function applyQuality(level) {
-  GQ.level = level; const dpr = window.devicePixelRatio || 1;
+  GQ.level = level; GQ.dyn = 1; shForce = true; setShadowSpan(level === 'low' ? 150 : 190); const dpr = window.devicePixelRatio || 1;
   GQ.pr = level === 'low' ? Math.min(dpr, 1) : level === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
   const ms = level === 'low' ? 1024 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   renderer.shadowMap.enabled = true;
@@ -379,13 +382,21 @@ export function applyQuality(level) {
 }
 export function resizeGfx() {
   if (!renderer) return; const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(GQ.pr); renderer.setSize(w, h, false); composer.setPixelRatio(GQ.pr); composer.setSize(w, h);
+  const pr = GQ.pr * (GQ.dyn || 1); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); composer.setPixelRatio(pr); composer.setSize(w, h);
   camera.aspect = w / h; GQ.baseFov = w / h < .8 ? 74 : w / h < 1.25 ? 66 : 58; camera.updateProjectionMatrix();
 }
 export function setFlash(v) { gradePass.uniforms.uFlash.value = v; }
 export function setLetterbox(v) { gradePass.uniforms.uLetter.value = v; }
-export function renderFrame() { renderer.info.reset(); composer.render(); }
-window.__ri = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures });
+// Dynamic resolution: the picture is drawn at a fraction of the device's pixels, stepped down when frames run long and back up when
+// there is room. Never below one pixel per CSS pixel (or 80% of the device ratio on small screens).
+export function setDynRes(eff) { const lo = GQ.pr >= 1 ? 1 : GQ.pr * .8; eff = Math.max(lo, Math.min(GQ.pr, eff)); const d = eff / GQ.pr; if (Math.abs(d - (GQ.dyn || 1)) < .01) return false; GQ.dyn = d; resizeGfx(); return true; }
+// sun shadows are redrawn every second, third or fourth frame rather than every frame; the map keeps its own matrix in between, so the shadows stay put
+export function renderFrame() {
+  renderer.info.reset(); const every = GQ.level === 'high' ? 2 : GQ.level === 'medium' ? 3 : 4;
+  renderer.shadowMap.needsUpdate = shForce || ++shF >= every; if (renderer.shadowMap.needsUpdate) { shF = 0; shForce = false; }
+  composer.render();
+}
+window.__rd = () => renderer; window.__scene = () => scene; window.__ri = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures });
 renderer_autoReset();
 function renderer_autoReset() {}
 

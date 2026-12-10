@@ -302,13 +302,13 @@ export function updateCamera(dt) {
     camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(sp.x - uy * 3 * side, gy + (avatarsReady ? 19.8 : 18.5), sp.y + ux * 3 * side); if (Math.abs(camera.fov - 40) > .1) { camera.fov = lerp(camera.fov, 40, .1); camera.updateProjectionMatrix(); } return; }
   const inCar = player.mode === 'car' && player.car, t = ppos(), c = player.car, gy = groundH(t.x, t.y) + (inCar ? c.h : 0); let sp = 0;
   if (drag.id === null) camS.lookT -= dt;
-  if (inCar) { sp = Math.hypot(c.vx, c.vy); if (camS.lookT <= 0) camS.yaw += angDiff(c.a, camS.yaw) * Math.min(1, (2.2 + sp / 160) * dt); camS.dist = lerp(camS.dist, (66 + sp * .07) * (camera.aspect < .8 ? 1.18 : 1), dt * 2); if (camS.lookT <= 0) camS.pitch = lerp(camS.pitch, .25, dt * 2); }
+  if (inCar) { sp = Math.hypot(c.vx, c.vy); if (camS.lookT <= 0) camS.yaw += angDiff(c.a, camS.yaw) * Math.min(1, (2.2 + sp / 160) * dt); const tall = camera.aspect < .8; camS.dist = lerp(camS.dist, (66 + sp * (tall ? .12 : .07)) * (tall ? 1.55 : 1), dt * 2); if (camS.lookT <= 0) camS.pitch = lerp(camS.pitch, tall ? .3 : .25, dt * 2); }
   else { if (camS.lookT <= 0 && player.moving && player.fwd > .3) camS.yaw += angDiff(player.a, camS.yaw) * Math.min(1, 1.3 * dt); camS.dist = lerp(camS.dist, camera.aspect < .8 ? 56 : 50, dt * 2); if (camS.lookT <= 0) camS.pitch = lerp(camS.pitch, .28, dt * 1.5); }
   const ty = gy + (inCar ? 13 : 17), cd = Math.cos(camS.pitch) * camS.dist, ch = Math.sin(camS.pitch) * camS.dist; let px = t.x - Math.cos(camS.yaw) * cd, pz = t.y - Math.sin(camS.yaw) * cd, py = ty + ch;
   for (let i = 1; i <= 14; i++) { const f = i / 14, qx = lerp(t.x, px, f), qz = lerp(t.y, pz, f), qy = lerp(ty, py, f); if (solidAt3(qx, qz, qy)) { const f2 = Math.max(.12, (i - 1) / 14); px = lerp(t.x, px, f2); pz = lerp(t.y, pz, f2); py = lerp(ty, py, f2) + (1 - f2) * 14; break; } }
   py = Math.max(py, groundH(px, pz) + 4); const k = 1 - Math.exp(-dt * 9); camS.x = lerp(camS.x, px, k); camS.y = lerp(camS.y, py, k); camS.z = lerp(camS.z, pz, k);
   G.shake = Math.max(0, (G.shake || 0) - dt * 12); const s = G.shake; camera.position.set(camS.x + rnd(-s, s), camS.y + rnd(-s, s), camS.z + rnd(-s, s));
-  camera.lookAt(t.x + Math.cos(camS.yaw) * 14, ty + 2, t.y + Math.sin(camS.yaw) * 14);
+  const look = inCar && camera.aspect < .8 ? 34 : 14; camera.lookAt(t.x + Math.cos(camS.yaw) * look, ty + 2, t.y + Math.sin(camS.yaw) * look);
   const fv = GQ.baseFov + (inCar ? Math.min(14, sp / 32) : 0); if (Math.abs(camera.fov - fv) > .05) { camera.fov = lerp(camera.fov, fv, .08); camera.updateProjectionMatrix(); }
 }
 

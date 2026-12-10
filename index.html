@@ -75,6 +75,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #talk{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 260px);pointer-events:auto;border:0;border-radius:999px;background:var(--gold);color:var(--ink);font:800 16px Outfit,sans-serif;padding:12px 22px;min-height:46px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 #cutskip{position:fixed;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 13vh);z-index:6;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.4);color:#fff;border-radius:999px;padding:8px 14px;font:700 13px Outfit,sans-serif;min-height:40px}
 #cuttap{position:fixed;inset:0;z-index:5}
+@media (max-width:759px){#obj{top:calc(env(safe-area-inset-top) + 208px);max-width:92vw;font-size:14px;padding:6px 12px}#toast{top:calc(env(safe-area-inset-top) + 276px)}}
 @media (min-width:760px){#obj{top:calc(env(safe-area-inset-top) + 14px)}#toast{top:calc(env(safe-area-inset-top) + 112px)}#subs{bottom:calc(env(safe-area-inset-bottom) + 60px)}#talk{bottom:calc(env(safe-area-inset-bottom) + 120px)}}
 </style>
 <div id="hud" class="hide">

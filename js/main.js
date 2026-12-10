@@ -1,6 +1,6 @@
 // Port Solana: boot and main loop.
 import { G, ppos, clamp, lerp, rnd, M as MET } from './core.js';
-import { initGfx, applyQuality, resizeGfx, renderFrame, updateEnv, beginFx, endFx, GQ, setLetterbox, streamCity, streamStats } from './gfx.js';
+import { initGfx, applyQuality, resizeGfx, setDynRes, renderFrame, updateEnv, beginFx, endFx, GQ, setLetterbox, streamCity, streamStats } from './gfx.js';
 import { updateCars, syncCars, carSpawnTick, fillSpots, spawnTraffic } from './vehicles.js';
 import { updatePeds, syncPeds, carPed, pedSpawnTick, witness, streetDebug } from './people.js';
 import { updateGame, updateCamera, hud, drawMini, resizeMini, syncHeroes, targets, startGame, setOnQuality, hornOn, isTouch, debug } from './game.js';
@@ -41,11 +41,21 @@ function autoTune(avg, now) {
   if (i >= 0 && i < cap && avg < .02 && (downs[LV[i + 1]] || 0) < 2 && now - lastDown > 30000) { if (++fastWins >= 3) { fastWins = 0; applyQuality(LV[i + 1]); } }
   else fastWins = 0;
 }
+// dynamic resolution (automatic quality only): every 1.5 s of play, frames averaging over ~20 ms cost a quarter of a pixel of
+// resolution; a smooth, quiet stretch earns it back, but if a step up has to be taken back within 20 s that level is not tried again for a minute
+let dyW = 0, dyN = 0, dyBad = 0, dyCool = 0, dyUpAt = -1e9, dyBlock = 0;
+function dynRes(raw, now) {
+  dyW += raw; dyN++; if (raw > .026) dyBad++; dyCool -= raw; if (dyW < 1.5) return;
+  const avg = dyW / dyN, bad = dyBad; dyW = dyN = dyBad = 0; if (G.quality !== 'auto' || playT < 6 || dyCool > 0) return;
+  const eff = GQ.pr * (GQ.dyn || 1);
+  if (avg > .0205 || bad > 12) { if (setDynRes(eff - .25)) { dyCool = 3; if (now - dyUpAt < 20000) dyBlock = now + 60000; } }
+  else if (avg < .0175 && bad < 2 && now > dyBlock && eff < GQ.pr - .01) { if (setDynRes(eff + .25)) { dyCool = 6; dyUpAt = now; } }
+}
 let simErrs = 0; const simErr = err => { if (simErrs++ < 3) setTimeout(() => { throw err; }); };
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.min(.05, (now - last) / 1000); last = now; ema = lerp(ema, raw, .05);
-  if (G.state === 'play' || G.state === 'cut') { playT += raw; winSum += raw; winN++; }
+  if (G.state === 'play' || G.state === 'cut') { playT += raw; winSum += raw; winN++; dynRes(raw, now); }
   const live = G.state === 'play' || G.state === 'dead' || G.state === 'title' || G.state === 'cut';
   if (live) {
     G.slowT -= raw; const tgt = G.slowT > 0 && G.cars.some(c => c.driver === 'player' && c.air) ? .5 : G.tsTarget; G.ts = lerp(G.ts, tgt, .15); const dt = raw * G.ts;
