@@ -27,8 +27,9 @@ export function initPWA() {
   if (sw.controller) go(); else { const wait = setInterval(() => { if (avatarsReady || performance.now() - t0 > 30000) { clearInterval(wait); go(); } }, 1000); }
   askVersion();
   // the update message only shows when restarting loses nothing: title, pause, or free roaming
-  setInterval(() => { const el = $('#upd'); if (!el) return; const ok = waiting && (G.state === 'title' || G.state === 'pause' || (G.state === 'play' && !G.mission)); el.classList.toggle('hide', !ok); }, 1000);
-  const u = $('#upd'); if (u) u.addEventListener('click', e => { e.preventDefault(); if (!waiting) return; save(); wantReload = true; u.textContent = 'Updating...'; waiting.postMessage('skip'); setTimeout(() => location.reload(), 4000); });
+  let later = 0; const lt = $('#updLater'); if (lt) lt.addEventListener('click', () => { later = Date.now() + 10 * 60 * 1000; $('#upd').classList.add('hide'); lt.classList.add('hide'); });
+  setInterval(() => { const el = $('#upd'); if (!el) return; const ok = waiting && Date.now() > later && (G.state === 'title' || G.state === 'pause' || (G.state === 'play' && !G.mission)); el.classList.toggle('hide', !ok); if (lt) lt.classList.toggle('hide', !ok); }, 1000);
+  const u = $('#upd'); if (u) u.addEventListener('click', e => { e.preventDefault(); if (!waiting) return; save(); wantReload = true; u.innerHTML = '<b>Updating...</b>'; if (lt) lt.classList.add('hide'); waiting.postMessage('skip'); setTimeout(() => location.reload(), 4000); });
 }
 function askVersion() { const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (c) c.postMessage('version'); }
 function ready(w) { waiting = w; }
