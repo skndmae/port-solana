@@ -7,9 +7,9 @@ import { G, groundH } from './core.js';
 import { makeArm } from './arms.js';
 
 const SCALE = 13.6;              // world units per metre, matches the crowd and the old heroes
-// 0 Nova, 1 Dex (the heroes), 2 Mae (the boss at the Coral Club), 3 Pia (the cookie angel). Same rig, so the two of them borrow Nova's moves
-const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json'], ['assets/mae.gltf.json', 'assets/anim_nova.json'], ['assets/pia.gltf.json', 'assets/anim_nova.json']];
-export const AV = [null, null, null, null];
+// 0 Nova, 1 Dex (the heroes), 2 Mae (the boss at the Coral Club), 3 Pia (the cookie angel), 4 Juan Faraz (a villain). Same rig, so they borrow Nova's moves
+const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json'], ['assets/mae.gltf.json', 'assets/anim_nova.json'], ['assets/pia.gltf.json', 'assets/anim_nova.json'], ['assets/juan.gltf.json', 'assets/anim_nova.json']];
+export const AV = [null, null, null, null, null];
 // soft character light at night so the heroes read against dark streets (always in the scene, so shaders never recompile)
 const fillL = new THREE.PointLight(0xffd9b8, 0, 75, 1); fillL.castShadow = false; scene.add(fillL);
 export let avatarsReady = false;

@@ -8,7 +8,7 @@ import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, eject
 import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
 import { avatarsReady, poseAvatar, hideAvatars, AV, wantAvatar, warmAvatars } from './avatars.js';
 import { sfx, STATIONS, setMuted, audioState } from './audio.js';
-import { updateCombat, heroAct, combatHud } from './combat.js';
+import { updateCombat, heroAct, combatHud, meleeHook } from './combat.js';
 import { loveTick, C as COMP, compPos, handHold, stroll, loveEvent, loveDeath, swapHeroes } from './love.js';
 import { policeTick, reported, crimeHud, crimeAction, actionLabel, mapDraw, copSaw, clearEvidence } from './crime.js';
 import { bodyTick, bodyAct, palAct, benchNear, doMove, standUp, seated, resetBody, initBody, closeMoves } from './body.js';
@@ -196,8 +196,13 @@ const lapTime = (pts, k) => { let t = 0, a = pts[pts.length - 1]; for (const p o
 const at = p => onFoot(p[0], p[1]);
 // a story start where the partner waits beside Mae at the club (the partner stands 14, -12 from a start)
 const AT_MAE = { x: BOSS_P.x - 14, y: BOSS_P.y + 12 };
+const STATION_P = onFoot(HBF.x + Math.cos(HBF.a + 1.2) * 60, HBF.y + Math.sin(HBF.a + 1.2) * 60);
+const JUAN_P = { x: LOOKOUT.x + 60, y: LOOKOUT.y + 36 };   // where Juan stands (nudged out of walls when the mission starts)
 const STORY = [
-  { t: 'New in Town', s: onFoot(HBF.x + Math.cos(HBF.a + 1.2) * 60, HBF.y + Math.sin(HBF.a + 1.2) * 60), r: 200, intro: [['P', 'There you are. Welcome to Port Solana.'], ['M', 'Six hours on a train. Tell me there is a car.'], ['P', 'There is a car, and a flat. Both courtesy of Mae, who runs the Coral Club. We owe her a favor. A big one.'], ['M', 'How big?'], ['P', 'Big enough that she wants to meet you today. Take the red one by the kerb and drive us to her club.']],
+  { t: 'Rapido, Rapido', s: STATION_P, r: 150, juan: 1, intro: [['P', 'There you are. Welcome to Port Solana.'], ['M', 'Six hours on a train. Tell me there is a car.'], ['P', 'There is. The red one by the kerb. But first, do you hear that?'], ['M', 'Hear what?'], ['P', 'Juan Faraz. He has been standing at the U Tower since yesterday, shouting abuelita and rapido, rapido at everyone who walks past.'], ['M', 'Why?'], ['P', 'Nobody knows. He just does not stop. Drive up there and shut him up. A punch usually works.'], ['M', 'That is my welcome job?'], ['P', 'Welcome to Port Solana.']],
+    st: [{ k: 'goto', get x() { return JUAN_P.x; }, get y() { return JUAN_P.y; }, r: 170, car: 1, l: 'Drive to the U Tower' }, { k: 'punch', l: 'Punch Juan so he shuts up' }],
+    phone: [['P', 'Look at him go. Finally, some peace and quiet.'], ['M', 'He ran faster than the train.'], ['P', 'Rapido, rapido. Come on, there is someone I want you to meet.']] },
+  { t: 'New in Town', s: onFoot(LOOKOUT.x + 40, LOOKOUT.y - 40), r: 200, intro: [['P', 'Good. Quiet at last. Now the real reason I brought you here.'], ['M', 'There is a real reason?'], ['P', 'There is a flat, and a boss. Mae runs the Coral Club, and we owe her a favor. A big one.'], ['M', 'How big?'], ['P', 'Big enough that she wants to meet you today. Take the red one and drive us to her club.']],
     st: [{ k: 'goto', x: BOSS_P.x, y: BOSS_P.y, r: 70, car: 1, meet: 1, l: 'Drive to the Coral Club' }], outroMeet: 1,
     outro: [['B', 'So you are the new one. Six hours on a train and still standing. I like that.'], ['M', 'You must be Mae.'], ['B', 'I own this club, the flat you sleep in, and right now, your time.'], ['P', 'Tell them about Crane.'], ['B', 'Victor Crane. He wants to flatten my club and put up a glass tower. I want him gone.'], ['M', 'So we are the help.'], ['P', 'We are the help with style.']] },
   { t: 'Sauce Run', s: AT_MAE, r: 350, intro: [['B', 'My secret currywurst sauce is gone, and this club runs on it after midnight.'], ['M', 'We are sauce couriers now?'], ['B', 'Crane bought out every supplier in town. One stall on the old market still has a crate. Get it here before his people notice.'], ['P', 'You heard the boss.']],
@@ -243,13 +248,13 @@ function startsCheck() {
 }
 function openDialog(def, s) { pending = def; pendingStart = s; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = def.t; $('#dlgText').textContent = fillT(def.b); $('#dlgReward').textContent = `Pays $${def.r.toLocaleString()}`; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
 function closeDialog(ok) { $('#dlg').classList.add('hide'); G.state = 'play'; if (ok) { startMission(pending); if (!chatterOK) refreshChatter(true); } else declined = pendingStart; pending = null; }
-function startMission(def) { G.mission = { def, si: 0, timer: null }; enterStep(); }
-function enterStep() { const st = G.mission.def.st[G.mission.si]; if (st.time) G.mission.timer = st.time; if (st.stars) raiseWanted(st.stars, 'Cops are on to you!'); if (st.k === 'jump') G.jumpFlag = false; }
+function startMission(def) { G.mission = { def, si: 0, timer: null }; if (def.juan) juanReset(); enterStep(); }
+function enterStep() { const st = G.mission.def.st[G.mission.si]; if (st.time) G.mission.timer = st.time; if (st.stars) raiseWanted(st.stars, 'Cops are on to you!'); if (st.k === 'jump') G.jumpFlag = false; if (st.k === 'punch') JUAN.done = false; }
 function updateMission(dt) {
   const M = G.mission; if (!M) return; const st = M.def.st[M.si];
   if (M.timer != null) { M.timer -= dt; if (M.timer <= 0) return failMission('Out of time'); }
   const q = ppos(); if (st.k === 'goto') { if ((!st.car || player.mode === 'car') && dist(q.x, q.y, st.x, st.y) < (st.r || 45)) nextStep(); }
-  else if (st.k === 'evade') { if (G.wanted === 0) nextStep(); } else if (st.k === 'jump') { if (G.jumpFlag) nextStep(); }
+  else if (st.k === 'evade') { if (G.wanted === 0) nextStep(); } else if (st.k === 'jump') { if (G.jumpFlag) nextStep(); } else if (st.k === 'punch') { if (JUAN.done) nextStep(); }
 }
 function nextStep() { G.mission.si++; sfx('chime'); if (G.mission.si >= G.mission.def.st.length) return passMission(); enterStep(); }
 function passMission() {
@@ -259,13 +264,14 @@ function passMission() {
     else if (d.phone) phoneCall(d.phone, 2.5); if (G.story === STORY.length) setTimeout(() => toast(`${pal().name}: Green $ markers keep paying. The city is ours.`, 5), 9000); }
   save(); refreshChatter();
 }
-function failMission(why, quiet) { if (G.mission && !G.mission.def.side) COMP.pend = G.T + .5; G.mission = null; if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
+function failMission(why, quiet) { if (G.mission && !G.mission.def.side) COMP.pend = G.T + .5; if (G.mission && G.mission.def.juan) JUAN.on = false; G.mission = null; if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
 // who says a line: P the partner, M me, B the boss (Mae), anything else is a name
-const spk = w => w === 'P' ? pal().name : w === 'M' ? me().name : w === 'B' ? 'Mae' : w === 'C' ? 'Pia' : w;
+const spk = w => w === 'P' ? pal().name : w === 'M' ? me().name : w === 'B' ? 'Mae' : w === 'C' ? 'Pia' : w === 'J' ? 'Juan' : w;
 function phoneCall(lines, delay) { let t = delay || 0; for (const [w, txt] of lines) { const who = spk(w); setTimeout(() => { sfx('text'); subtitle(who, fillT(txt), Math.max(3, txt.length * .065)); }, t * 1000); t += Math.max(3.2, txt.length * .065); } }
 export function targets() {
   const a = []; const M = G.mission;
   if (M) { const st = M.def.st[M.si]; if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
+    if (st.k === 'punch' && JUAN.on) a.push({ x: JUAN.x, y: JUAN.y, col: '#ff5f57', lab: 'J', r: 26 });
     if (st.k === 'jump') for (const r of ramps) a.push({ x: r.x, y: r.y, col: '#ff9f1c', lab: '^', r: 30 }); }
   else { if (G.story < STORY.length && !COMP.on && !(COMP.arrive > 0)) { const s = STORY[G.story].s; a.push({ x: s.x, y: s.y, col: '#ffd23f', lab: pal().name[0], r: 22 }); } for (const j of JOBS) a.push({ x: j.x, y: j.y, col: '#5be37d', lab: '$', r: 22 }); a.push({ x: SHOP.x, y: SHOP.y, col: '#ff5f57', lab: 'A', r: 14, shop: 1 }); }
   if (GPS.dest) a.push({ x: GPS.dest.x, y: GPS.dest.y, col: '#c77dff', lab: 'G', r: 30, shop: 1 });   // shop: not a goal for the HUD arrow
@@ -320,6 +326,7 @@ const PIA = { pend: -1, at: 0, ph: 'off', x: 0, y: 0, a: 0, t: 0 };
 const PIA_BACK = [['C', 'You are back! I knew it. I baked just in case.'], ['M', 'Do you ever not have cookies?'], ['C', 'Never. Eat up, the city missed you.']];
 const PIA_LINES = [
   [['C', 'Wait, wait, wait! You must be new. Nobody starts in a new city on an empty stomach.'], ['M', 'Who are you?'], ['C', 'Pia. The cookie angel. Fresh from the oven, still warm. Take two.'], ['M', 'Do you do this for everyone?'], ['C', 'Only for the ones who are going to need it. Good luck!']],
+  [['C', 'I heard someone yelling at the U Tower and then someone running very fast. Was that you?'], ['M', 'I only did the punching.'], ['C', 'Punching is hungry work. Chocolate chip, still warm.']],
   [['C', 'I heard you met Mae. That calls for cookies.'], ['M', 'How did you even find us?'], ['C', 'Angels know things. Chocolate chip today.']],
   [['C', 'Saving a club\'s sauce is hungry work. Oatmeal raisin!'], ['P', 'She keeps showing up.'], ['C', 'And you keep earning cookies.']],
   [['C', 'That race! I watched from the bridge with a whole tin. I saved you some.'], ['M', 'You saved us some?'], ['C', 'Most of them. Do not count.']],
@@ -379,11 +386,49 @@ function poseBoss() {
   const ang = inCut || d < 110 ? Math.atan2(player.y - BOSS.y, player.x - BOSS.x) : BOSS.a, a0 = poseBoss.a ?? ang; poseBoss.a = a0 + angDiff(ang, a0) * .12;
   poseAvatar(2, BOSS.x, BOSS.y, poseBoss.a, inCut ? (G.cut.who === 'B' ? 'talk' : 'idle') : bossTalkT > 0 ? 'talk' : 'idle', 0);
 }
+// Juan Faraz, a villain: stands (or walks) where the story puts him. JUAN.on is false until a mission or a test places him.
+export const JUAN = { on: false, x: 0, y: 0, a: 0, mode: 'idle', done: false, hit: 0, fleeT: 0, shoutT: 0, n: 0 };
+const JUAN_SHOUT = ['Abuelita!', 'Rapido, rapido!', 'Abuelita, abuelita!', 'Rapido, rapido, abuelita!'];
+// the mission starts: he stands at the U Tower and shouts non-stop until he gets punched
+function juanReset() { const r = pushOut(JUAN_P.x, JUAN_P.y, 9); if (r) { JUAN_P.x += r[0]; JUAN_P.y += r[1]; } Object.assign(JUAN, { on: true, x: JUAN_P.x, y: JUAN_P.y, a: Math.atan2(HBF.y - JUAN_P.y, HBF.x - JUAN_P.x), mode: 'talk', done: false, hit: 0, fleeT: 0, shoutT: 1.5, n: 0 }); }
+function juanHit(px, py) {
+  JUAN.done = true; JUAN.hit = .55; JUAN.mode = 'talk'; JUAN.run = Math.atan2(JUAN.y - py, JUAN.x - px); JUAN.a = JUAN.run + Math.PI;   // runs away from the player
+  subtitle('Juan', 'ABUELITA!!', 2.2); sfx('punch'); G.shake = Math.max(G.shake || 0, 1.1);
+}
+function updateJuan(dt) {
+  if (!meleeHook.fn) meleeHook.fn = juanSwing;   // set here, not at load: game.js and combat.js import each other
+  if (!JUAN.on) return;
+  if (JUAN.hit > 0) { JUAN.hit -= dt; if (JUAN.hit <= 0) { JUAN.mode = 'run'; JUAN.fleeT = 7; } return; }
+  if (JUAN.mode === 'run') {
+    JUAN.fleeT -= dt; if (JUAN.fleeT <= 0) { JUAN.on = false; JUAN.mode = 'idle'; return; }
+    const sp = 125 * dt; let nx = JUAN.x + Math.cos(JUAN.run) * sp, ny = JUAN.y + Math.sin(JUAN.run) * sp; const r = pushOut(nx, ny, 5);
+    if (r && Math.hypot(r[0], r[1]) > 1) { JUAN.run += .9 * (Math.sin(JUAN.fleeT * 7) > 0 ? 1 : -1); nx = JUAN.x; ny = JUAN.y; } else if (r) { nx += r[0]; ny += r[1]; }
+    JUAN.x = nx; JUAN.y = ny; JUAN.a = JUAN.run; poseJuan.a = JUAN.run; return;
+  }
+  // before the punch: he keeps shouting while you are anywhere near
+  if (G.mission && G.mission.def.juan && !JUAN.done && G.state === 'play') {
+    JUAN.shoutT -= dt; const q = ppos();
+    if (JUAN.shoutT <= 0 && dist(q.x, q.y, JUAN.x, JUAN.y) < 700) { subtitle('Juan', JUAN_SHOUT[JUAN.n++ % JUAN_SHOUT.length], 1.9); JUAN.shoutT = 2.4; }
+  }
+}
+// a melee swing from combat.js: did it land on Juan?
+const juanSwing = (px, py, fa, w) => {
+  if (!JUAN.on || JUAN.done || !G.mission || !G.mission.def.juan || G.mission.def.st[G.mission.si].k !== 'punch') return false;
+  const dx = JUAN.x - px, dy = JUAN.y - py, d = Math.hypot(dx, dy); if (d > w.reach + 8) return false; if (d > 5 && Math.abs(angDiff(Math.atan2(dy, dx), fa)) > 1.45) return false;
+  juanHit(px, py); return true;
+};
+function poseJuan() {
+  if (!JUAN.on) return; const dc = dist(JUAN.x, JUAN.y, camera.position.x, camera.position.z);
+  if (!AV[4]) { if (dc < 2600) wantAvatar(4); return; } if (dc > 900) return;
+  const inCut = G.state === 'cut' && G.cut && G.cut.juan, d = dist(player.x, player.y, JUAN.x, JUAN.y);
+  const ang = inCut || (JUAN.mode !== 'run' && d < 90 && player.mode === 'foot') ? Math.atan2(player.y - JUAN.y, player.x - JUAN.x) : JUAN.a, a0 = poseJuan.a ?? ang; poseJuan.a = a0 + angDiff(ang, a0) * .12;
+  poseAvatar(4, JUAN.x, JUAN.y, poseJuan.a, JUAN.mode, JUAN.mode === 'walk' ? 22 : JUAN.mode === 'run' ? 70 : 0);
+}
 export function syncHeroes() {
   HEROES.forEach(g => g.visible = false); if (G.state === 'title') { hideAvatars(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z); return; }
   const real = avatarsReady, mine = HEROES[G.ci], other = HEROES[1 - G.ci];
   if (!clubSpot) clubSpot = { x: CLUB.x, y: CLUB.y };
-  if (real) { hideAvatars(); poseBoss(); posePia(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z, 2); } else tin.visible = false;   // Pia and Mae arrive later: warm them up out of sight first
+  if (real) { hideAvatars(); poseBoss(); posePia(); poseJuan(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z, 2); } else tin.visible = false;   // Pia and Mae arrive later: warm them up out of sight first
   if (player.mode === 'foot' && !(G.state === 'dead' && deadKind === 'wrecked')) {
     idleT = player.moving || G.state !== 'play' ? 0 : idleT + Math.min(.1, G.T - (syncHeroes.t || G.T)); syncHeroes.t = G.T;
     let mode = player.downT > 0 ? 'down' : G.state === 'cut' ? (G.cut && G.cut.who === 'M' ? 'talk' : 'idle') : player.moving ? (player.run ? 'run' : 'walk') : 'idle';
@@ -511,7 +556,7 @@ export function hud(dt) {
 /* ---------- start and main update ---------- */
 export function startGame(ci) {
   initBody();
-  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = s.story || 0; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; } else G.cash = 150;
+  G.ci = ci; const s = load(); if (s) { G.cash = s.cash || 0; G.story = (s.story || 0) + (s.sv ? 0 : s.story ? 1 : 0); if (G.story > STORY.length) G.story = STORY.length; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; } else G.cash = 150;
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');
   for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
@@ -523,7 +568,7 @@ export function startGame(ci) {
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
   const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); xmasTick(raw, toast); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
-  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) { const q = ppos(); mapIdle(raw, q.x, q.y); } }
+  if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); updateJuan(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) { const q = ppos(); mapIdle(raw, q.x, q.y); } }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;
 }
@@ -533,5 +578,8 @@ export const debug = {
   enterNearest() { const c = G.cars.find(c => c.spot && c.type === 'sports' && !c.gone) || G.cars.find(c => !c.gone && c.driver === null); if (c) { player.x = c.x + 6; player.y = c.y + 24; enterCar(c); } },
   tp(x, y, a, v) { const o = ppos(); o.x = x; o.y = y; if (a != null) { o.a = a; camS.yaw = a; } if (v != null && o.vx != null) { o.vx = Math.cos(o.a) * v; o.vy = Math.sin(o.a) * v; } },
   spawn(type, x, y, a, col) { const c = makeCar(type, x, y, a, col); G.cars.push(c); return c; },
+  story(i) { G.story = i; startMission(STORY[i]); },   // test hook: start a story mission without the intro
+  juanInfo() { return { ...JUAN, tx: JUAN_P.x, ty: JUAN_P.y, step: G.mission ? G.mission.si : -1, story: G.story, len: STORY.length, mission: G.mission ? G.mission.def.t : null }; },
+  juan(dx, dy, mode) { const o = ppos(); JUAN.on = true; JUAN.x = o.x + (dx ?? 40); JUAN.y = o.y + (dy ?? 0); JUAN.a = Math.PI; JUAN.mode = mode || 'idle'; wantAvatar(4); },
   hour(h) { G.hour = h; }, season(s) { G.season = s; G.winter = winterNow(); G.snow = G.winter ? .82 : 0; }, rain(r) { G.rain = G.rainTarget = r; G.wet = r > .3 ? 1 : 0; }, wanted(n) { raiseWanted(n, 'test'); }, talk() { talkToPartner(); }
 };

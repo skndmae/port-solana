@@ -215,7 +215,7 @@ export const SEASONS = ['auto', 'summer', 'winter'];
 export function winterNow() { if (G.season === 'winter') return true; if (G.season === 'summer') return false; const m = new Date().getMonth(); return m === 11 || m <= 1; }
 
 const SKEY = 'port-solana-v2';
-export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love })); } catch (e) { } }
+export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love })); } catch (e) { } }
 export function load() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }
 // the raw save, and replacing it (moving progress between Safari and the home-screen app)
 export function saveRaw() { try { return localStorage.getItem(SKEY); } catch (e) { return null; } }

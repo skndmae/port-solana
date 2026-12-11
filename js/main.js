@@ -7,7 +7,7 @@ import { updateGame, updateCamera, hud, drawMini, resizeMini, syncHeroes, target
 import { initAudio, audioUpdate } from './audio.js';
 import { initTransit, tickTransit, transitDebug } from './transit.js';
 import { load, neon, player, camS, groundH, SEASONS, winterNow } from './core.js';
-import { loadAvatars } from './avatars.js';
+import { loadAvatars, AV } from './avatars.js';
 import { initCrowd, updateCrowd, crowdStats } from './crowd.js';
 import { combatDebug, setAttack, selectWeapon } from './combat.js';
 import { initPWA } from './pwa.js';
@@ -81,4 +81,4 @@ requestAnimationFrame(frame);
 // sim(seconds): steps the game logic without drawing (used by automated tests on slow machines)
 const sim = sec => { let st = 0; for (let t = 0; t < sec; t += 1 / 30) { updateGame(1 / 30, 1 / 30); updateCars(1 / 30); carPed(); updatePeds(1 / 30); st -= 1 / 30; if (st <= 0) { st = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); } } };
 const tp = (x, y, yaw) => { if (player.car) { player.car.x = x; player.car.y = y; } player.x = x; player.y = y; if (yaw !== undefined) { camS.yaw = yaw; player.a = yaw; } camS.x = x - Math.cos(camS.yaw) * 50; camS.z = y - Math.sin(camS.yaw) * 50; camS.y = groundH(x, y) + 30; };
-window.__ps = { transit: transitDebug, autoQ: { autoTune, GQ, downs }, streamStats, streamCity, G, startGame, tp, M: MET, camS, debug, neon, player, crowdStats, witness, sim, ev: streetDebug, combat: combatDebug, setAttack, selectWeapon, info: () => { const r = document.querySelector('#c'); return window.__ri ? window.__ri() : null; } };
+window.__ps = { AV, transit: transitDebug, autoQ: { autoTune, GQ, downs }, streamStats, streamCity, G, startGame, tp, M: MET, camS, debug, neon, player, crowdStats, witness, sim, ev: streetDebug, combat: combatDebug, setAttack, selectWeapon, info: () => { const r = document.querySelector('#c'); return window.__ri ? window.__ri() : null; } };

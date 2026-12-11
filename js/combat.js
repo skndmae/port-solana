@@ -113,8 +113,10 @@ function startMelee(w) {
   A.t = 0; A.w = w; A.struck = false; A.cd = w.rate * (A.tired ? 1.8 : 1); A.tgt = pickTarget(w); sfx('swing');
   if (A.tgt) player.a = Math.atan2(A.tgt.y - player.y, A.tgt.x - player.x);
 }
+export const meleeHook = { fn: null };   // game.js: story targets that are not peds (Juan)
 function meleeStrike(w) {
   let hit = null, bd = 1e9; const fa = player.a;
+  if (meleeHook.fn && meleeHook.fn(player.x, player.y, fa, w)) { G.shake = Math.max(G.shake || 0, .8); return; }
   for (const p of G.peds) { if (!alive(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > w.reach + 3) continue; if (d > 5 && Math.abs(angDiff(Math.atan2(dy, dx), fa)) > 1.05) continue; if (d < bd) { bd = d; hit = p; } }
   const hx = player.x + Math.cos(fa) * 7, hy = player.y + Math.sin(fa) * 7, hh = groundH(player.x, player.y) + 15;
   if (hit) { hurtPed(hit, w.dmg * rnd(.85, 1.15) * (A.tired ? .55 : 1), w.kind, player.x, player.y); sfx(w.kind === 'heavy' ? 'thwack' : w.kind === 'blade' ? 'slash' : 'punch'); G.shake = Math.max(G.shake || 0, w.kind === 'heavy' ? 1.6 : .8); puff(hit.x, hit.y, hh, w.kind === 'blade' ? [.55, .08, .08] : [.85, .8, .7], 2); return; }

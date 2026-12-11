@@ -70,4 +70,5 @@ Play it here: https://skndmae.github.io/port-solana/
 - Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). The city data in `assets/city.json` is derived from OpenStreetMap and is shared under the same licence: https://www.openstreetmap.org/copyright
 - Pedestrians: Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License.
 - Motion: Mixamo samples from the three.js examples.
+- Juan Faraz: 3D model made with Meshy (meshy.ai), licensed CC BY 4.0, then textured and rigged by hand.
 - Engine: three.js (MIT License), loaded from jsDelivr.
