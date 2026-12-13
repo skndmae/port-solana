@@ -40,3 +40,64 @@ It writes `assets/city.json`. With the extract in `data/` the result is the same
    ```
 
 Then run `python3 tools/release.py` so phones offer the update.
+
+## Rail station data
+
+The builder retains `ents` (flat entrance x/y pairs) for existing renderers and
+adds two arrays. Coordinates use the same game units as `ents`:
+
+- `stations`: `{id, name, aliases, type, x, y, lines, wheelchair}`. `type` is
+  `u` (U-Bahn), `s` (S-Bahn), or `h` (H-Bahn), `lines` contains OSM route refs, and names are
+  literal strings. Aliases come from `alt_name`, `official_name`, `short_name`,
+  `loc_name`, and `old_name` (in that order); `wheelchair` is the station value
+  when tagged and otherwise empty.
+- `stationEntrances`: `{id, stationId, type, x, y, link}`. `stationId` is a
+  station ID or `null` when unresolved/ambiguous; `link` is `osm`, `distance`,
+  or `null`; each entrance also carries its own `wheelchair` value when tagged.
+  Entrance IDs are `<node|way>/<OSM ID>`; station IDs are
+  `<node|way|relation>/<OSM ID>:<u|s|h>` so an interchange has separate modes.
+
+Sources: `railway=station|halt`, `public_transport=station`, and
+`public_transport=stop_area` relations. Mode evidence comes from
+`station=subway|light_rail|s_bahn`, `subway=yes`, `s-bahn=yes`, subway entrance
+members, and route membership (`route=subway|light_rail|tram` with U refs;
+`route=train` with S-number refs; `station=monorail`, `monorail=yes`, and
+`route=monorail` identify H-Bahn records). Generic train stations are not automatically
+classified as S-Bahn. Stop areas use a matching station feature's ID and name
+when available, otherwise the relation's ID/name and mean member coordinate.
+Distinct OSM features are never merged just because their names or positions
+match. Station metadata includes names, modes, positions and line refs.
+Nested relation coordinates are traversed with cycle protection. If a stop area
+contains multiple same-mode station features, the stop-area relation ID is used
+as the station identity and the builder reports the competing feature IDs.
+
+Node and way entrances (`railway=subway_entrance|train_station_entrance`) first use explicit
+stop-area membership and dedicated `station`, `station:ref`, or `ref:station`
+references matching OSM IDs or station refs (`ref`, `ref:IFOPT`, `ref:station`).
+Only entrances with no explicit relationship may use the distance fallback:
+nearest same-mode station within **180 real metres**, provided the next nearest
+station is at least **75 metres farther away**. Explicit conflicts and unresolved
+references stay unlinked, as do ambiguous distance matches. The build prints
+station counts and lists of unnamed stations, unlinked entrances, duplicate
+same-mode names (retained for inspection), and multiple explicit matches.
+
+For the shipped 6.5 x 5.8 km coordinate frame, regenerate with:
+
+```
+DORT_BIG=2 python3 tools/city/build_city.py
+```
+
+The checked-in centre extract is smaller than the currently shipped larger city:
+its station pass currently produces 22 stations (19 U-Bahn, 3 S-Bahn) and 63
+entrances, versus 111 legacy entrances in the shipped asset. It can supply the
+station arrays for matching coordinates, while preserving the larger asset's
+existing roads and city coverage. Stations beyond the extract remain absent
+until a matching larger extract is supplied through `DORT_OSM`, except for the
+four campus stops in the supplement. The
+`campus_transit.json` supplement preserves four OSM-identified stops in the
+expanded map: Dortmund Universität (S1), Universität S, Campus Nord, and
+Technologiezentrum. Their node IDs and coordinates come from the OSM map API;
+H-Bahn line refs are H1/H2/H3/HB5/HB7. Their station coordinates come from the
+mapped nodes; access positions are snapped to nearby walk edges in the expanded
+map geometry so arrival uses the normal surface safety checks. Use
+`DORT_OUT=/tmp/city.json` to inspect a rebuild.

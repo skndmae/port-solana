@@ -12,7 +12,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import {
   TAU, clamp, lerp, rnd, sr, srr, shade, col3, smooth, dist, angDiff, ramps, signs, benches, carts, awnings, neon, SPRAYS, SHELLS, SHELTERS, G, camS, ppos, player, groundH
 } from './core.js';
-import { CD, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, streetLevel, nearestRoad, nearestWalk, linePt, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen } from './city.js';
+import { CD, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, streetLevel, nearestRoad, nearestWalk, linePt, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen } from './city.js';
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(62, 1, 1, 7200);
@@ -26,6 +26,19 @@ const _col = new THREE.Color();
 export function canvasTex(w, h, draw, rep, srgb = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const stationLabelMats = new Map();
+function stationLabelMat(s) {
+  if (stationLabelMats.has(s.id)) return stationLabelMats.get(s.id);
+  const lines = (s.lines || []).join(' · '), tex = canvasTex(512, 128, (c, w, h) => {
+    c.fillStyle = s.type === 's' ? '#167d3a' : s.type === 'h' ? '#be3b24' : '#1d4f9c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    let size = 36; c.font = `800 ${size}px Arial,sans-serif`;
+    while (c.measureText(s.name).width > 480 && size > 19) { size -= 2; c.font = `800 ${size}px Arial,sans-serif`; }
+    c.fillText(s.name, w / 2, lines ? 48 : 66, 480);
+    if (lines) { c.font = '700 22px Arial,sans-serif'; c.fillText(lines, w / 2, 94, 480); }
+  });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }); stationLabelMats.set(s.id, mat); return mat;
 }
 const noiseFill = (x, w, h, base, amp, n) => { for (let i = 0; i < n; i++) { const v = base + (Math.random() - .5) * amp | 0; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2); } };
 // one texture repeat covers four windows across and four storeys up
@@ -576,12 +589,22 @@ function furnInit() {
   if (FG) return; const C2 = h => col3(h), sh = g => { g.userData.shared = true; return g; };
   const cyl = (r0, r1, h, seg, y, c) => tint(new THREE.CylinderGeometry(r0, r1, h, seg).translate(0, y + h / 2, 0), C2(c)), bx = (w, h, d, x, y, z, c) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), C2(c));
   const LH = 7.5 * HK;
+  const entSignTex = new THREE.TextureLoader().load('assets/u-bahn-sign.png');
+  entSignTex.colorSpace = THREE.SRGBColorSpace; entSignTex.anisotropy = 4;
+  const sSignTex = canvasTex(128, 128, x => { x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#16823b'; x.beginPath(); x.arc(64, 64, 58, 0, TAU); x.fill(); x.fillStyle = '#fff'; x.font = '900 100px Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('S', 64, 69); });
+  const hSignTex = canvasTex(128, 128, x => { x.fillStyle = '#be3b24'; x.fillRect(4, 4, 120, 120); x.fillStyle = '#fff'; x.font = '900 100px Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('H', 64, 68); });
   FG = { LH,
+    // Separate outward-facing planes keep the supplied U readable on both sides of the board.
+    entSign: sh(mergeGeometries([new THREE.PlaneGeometry(6, 6).rotateY(Math.PI / 2).translate(15.32, 27, 8), new THREE.PlaneGeometry(6, 6).rotateY(-Math.PI / 2).translate(14.68, 27, 8)])),
+    entSignMat: new THREE.MeshBasicMaterial({ map: entSignTex, toneMapped: false }),
+    entSignSMat: new THREE.MeshBasicMaterial({ map: sSignTex, toneMapped: false }),
+    entSignHMat: new THREE.MeshBasicMaterial({ map: hSignTex, toneMapped: false }),
+    entLabel: sh(mergeGeometries([new THREE.PlaneGeometry(21, 4.5).translate(0, 6.4, 6.52), new THREE.PlaneGeometry(21, 4.5).rotateY(Math.PI).translate(0, 6.4, -6.52)])),
     shelter: sh(mergeGeometries([[.4, 22, .4, -18, 0, -3], [.4, 22, .4, 18, 0, -3], [.4, 22, .4, -18, 0, 4], [.4, 22, .4, 18, 0, 4]].map(([w, h, d, x, y, z]) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), col3('#3c4248')))
       .concat([tint(new THREE.BoxGeometry(40, .8, 10).translate(0, 22.4, .5), col3('#2f353b')), tint(new THREE.BoxGeometry(36, 15, .3).translate(0, 6, -3.2), col3('#a8c4d4')), tint(new THREE.BoxGeometry(24, .8, 3).translate(0, 4.2, -1.6), col3('#6b4a33')),
         tint(new THREE.BoxGeometry(.4, 24, .4).translate(22, 12, 5), col3('#4b5560')), tint(new THREE.BoxGeometry(.4, 5.5, 5.5).translate(22, 23, 5), col3('#ffd23f')), tint(new THREE.BoxGeometry(.5, 3.2, 3.2).translate(22, 23, 5), col3('#1f7a3a'))]))),
     ent: sh(mergeGeometries([tint(new THREE.BoxGeometry(26, 9, 1).translate(0, 4.5, -6), col3('#7d858c')), tint(new THREE.BoxGeometry(26, 9, 1).translate(0, 4.5, 6), col3('#7d858c')), tint(new THREE.BoxGeometry(1, 9, 13).translate(13, 4.5, 0), col3('#7d858c')),
-      tint(new THREE.BoxGeometry(24, .5, 11).translate(0, -1, 0), col3('#2a2c30')), tint(new THREE.CylinderGeometry(.35, .35, 28, 6).translate(15, 14, 8), col3('#5b636b')), tint(new THREE.BoxGeometry(.6, 6, 6).translate(15, 27, 8), col3('#1d4f9c')), tint(new THREE.BoxGeometry(.7, 3.4, 1).translate(15, 27.4, 7), col3('#ffffff')), tint(new THREE.BoxGeometry(.7, 3.4, 1).translate(15, 27.4, 9), col3('#ffffff')), tint(new THREE.BoxGeometry(.7, 1, 3).translate(15, 25.3, 8), col3('#ffffff'))])),
+      tint(new THREE.BoxGeometry(24, .5, 11).translate(0, -1, 0), col3('#2a2c30')), tint(new THREE.CylinderGeometry(.35, .35, 28, 6).translate(15, 14, 8), col3('#5b636b')), tint(new THREE.BoxGeometry(.6, 6, 6).translate(15, 27, 8), col3('#1d4f9c'))])),
     plane: sh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)),
     mast: sh(mergeGeometries([tint(new THREE.CylinderGeometry(.55, .9, LH, 5, 1, true).translate(0, LH / 2, 0), col3('#5b6066')), tint(new THREE.BoxGeometry(14, .8, 1).translate(7, LH, 0), col3('#5b6066'))])),
     head: sh(new THREE.BoxGeometry(6, 1.2, 3).translate(13, LH - .5, 0)),
@@ -661,7 +684,7 @@ function furnInit() {
 // the furniture sources sorted into tiles, once
 function furnBuckets() {
   if (FB) return FB; FB = new Map();
-  const bucket = k => { let b = FB.get(k); if (!b) FB.set(k, b = { lamps: [], trees: [], ents: [], shelters: [], seats: [], carts: [], founts: [], roads: [], walks: [], rails: [] }); return b; };
+  const bucket = k => { let b = FB.get(k); if (!b) FB.set(k, b = { lamps: [], trees: [], ents: [], uSigns: [], sSigns: [], hSigns: [], stationLabels: [], shelters: [], seats: [], carts: [], founts: [], roads: [], walks: [], rails: [] }); return b; };
   const at = (x, y, kind, it) => bucket(tkey(x, y))[kind].push(it);
   // lines go into every tile their outline touches; each tile keeps only the pieces that fall inside it
   const span = (P, kind, it) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < P.length; i += 2) { if (P[i] < x0) x0 = P[i]; if (P[i] > x1) x1 = P[i]; if (P[i + 1] < y0) y0 = P[i + 1]; if (P[i + 1] > y1) y1 = P[i + 1]; }
@@ -669,6 +692,16 @@ function furnBuckets() {
   for (const [x, y] of LAMPS) if (inPlayish(x, y, 2600)) at(x, y, 'lamps', [x, y]);
   for (const t of TREES) if (inPlayish(t[0], t[1], 3200)) at(t[0], t[1], 'trees', t);
   for (const [x, y] of ENTS) if (inPlayish(x, y, 2500)) at(x, y, 'ents', [x, y]);
+  const signAnchors = new Set(), labelAnchors = new Set(), anchors = ENTS, stationById = new Map(STATIONS.map(s => [s.id, s]));
+  for (const e of ENTRANCES) {
+    if (!['u', 's', 'h'].includes(e.type)) continue;
+    let x = e.x, y = e.y, bd = 120;
+    for (const p of anchors) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; x = p[0]; y = p[1]; } }
+    const key = `${e.type}:${Math.round(x)}:${Math.round(y)}`; if (signAnchors.has(key)) continue; signAnchors.add(key);
+    at(x, y, e.type === 'u' ? 'uSigns' : e.type === 's' ? 'sSigns' : 'hSigns', [x, y]);
+    const station = stationById.get(e.stationId), labelKey = `${station?.id}:${Math.round(x)}:${Math.round(y)}`;
+    if (station?.name && !labelAnchors.has(labelKey)) { labelAnchors.add(labelKey); at(x, y, 'stationLabels', [x, y, station]); }
+  }
   for (const s of SHELTERS) at(s[0], s[1], 'shelters', s);
   for (const b of benches) if (inPlayish(b.x, b.y, 3000)) at(b.x, b.y, 'seats', b);
   for (const c of carts) at(c.x, c.y, 'carts', c);
@@ -694,7 +727,17 @@ function buildFurniture(key) {
   // bus and tram shelters, U-Bahn entrances
   if (B.shelters.length) tiledInstances(FG.shelter, M.plain, B.shelters, it => put(it[0], groundH(it[0], it[1]), it[1], Math.PI / 2 - it[2]), true, null, 2000);
   if (B.ents.length) { const list = []; for (const [x, y] of B.ents) { const w = nearestWalk(x, y, 12 * K); const a = w ? linePt(w.e, w.s, 0, [])[2] : 0; list.push([x, y, a]); circle(x, y, 14); }
-    tiledInstances(FG.ent, M.plain, list, it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]), true, null, 1800); }
+    tiledInstances(FG.ent, M.plain, list, it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]), true, null, 1800);
+  }
+  for (const [items, mat] of [[B.uSigns, FG.entSignMat], [B.sSigns, FG.entSignSMat], [B.hSigns, FG.entSignHMat]]) if (items.length) {
+    const list = []; for (const [x, y] of items) { const w = nearestWalk(x, y, 12 * K), a = w ? linePt(w.e, w.s, 0, [])[2] : 0; list.push([x, y, a]); }
+    tiledInstances(FG.entSign, mat, list, it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]), false, null, 1800);
+  }
+  if (B.stationLabels.length) {
+    const groups = new Map();
+    for (const [x, y, station] of B.stationLabels) { const w = nearestWalk(x, y, 12 * K), a = w ? linePt(w.e, w.s, 0, [])[2] : 0; let list = groups.get(station); if (!list) groups.set(station, list = []); list.push([x, y, a]); }
+    for (const [station, list] of groups) tiledInstances(FG.entLabel, stationLabelMat(station), list, it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]), false, null, 1800);
+  }
   // road markings: dashed centre and lane lines, stop lines, zebra crossings and the crossings at lights
   { const dash = [], zeb = [], stopL = [];
     for (const e of B.roads) { if (!e.drive || e.cls > 3 || e.len < 12 * K) continue;
