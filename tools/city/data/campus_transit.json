@@ -1,0 +1,57 @@
+[
+  {
+    "osm_id": "309979876",
+    "name": "Dortmund Universität",
+    "type": "s",
+    "lat": 51.4927542,
+    "lon": 7.4177214,
+    "lines": [
+      "S1"
+    ],
+    "wheelchair": "limited",
+    "access_lat": 51.49276555,
+    "access_lon": 7.4177297
+  },
+  {
+    "osm_id": "6708312339",
+    "name": "Universität S",
+    "type": "h",
+    "lat": 51.4923192,
+    "lon": 7.4173487,
+    "lines": [
+      "HB5",
+      "HB7"
+    ],
+    "wheelchair": "yes",
+    "access_lat": 51.49231911,
+    "access_lon": 7.41734878
+  },
+  {
+    "osm_id": "6708312340",
+    "name": "Campus Nord",
+    "type": "h",
+    "lat": 51.4925149,
+    "lon": 7.4156644,
+    "lines": [
+      "H2",
+      "H3"
+    ],
+    "wheelchair": "yes",
+    "access_lat": 51.49246169,
+    "access_lon": 7.4152447
+  },
+  {
+    "osm_id": "1444333080",
+    "name": "Technologiezentrum",
+    "type": "h",
+    "lat": 51.493313,
+    "lon": 7.4069994,
+    "lines": [
+      "H1",
+      "HB7"
+    ],
+    "wheelchair": "yes",
+    "access_lat": 51.49332055,
+    "access_lon": 7.4069971
+  }
+]

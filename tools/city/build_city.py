@@ -466,6 +466,136 @@ if emb_u is not None:
     print('embankment m2', round(emb_u.area), 'solid', round(emb_solid.area), 'decks', round(emb_deck.area))
 else: emb_solid = emb_deck = None
 
+# ---------- named rail stations and entrance links ----------
+def build_stations(nodes, ways, relations, position, transform, bounds):
+    """Keep modes separate; identity comes from OSM, never proximity/name alone."""
+    features = {('node', str(k)): (v[2] if len(v) > 2 else {}) for k, v in nodes.items()}
+    features.update({('way', str(k)): v.get('t', {}) for k, v in ways.items()})
+    features.update({('relation', str(k)): v.get('t', {}) for k, v in relations.items()})
+    def members(r): return {(typ, str(ref)) for typ, ref, role in r.get('m', [])}
+    def coords(key, seen=None):
+        typ, ref = key
+        if typ == 'node': return [position(ref)] if ref in nodes else []
+        if typ == 'way': return [position(n) for n in ways.get(ref, {}).get('n', []) if n in nodes]
+        if ref not in relations: return []
+        seen = seen if seen is not None else set()
+        if ref in seen: return []
+        seen.add(ref)
+        return [p for child in members(relations[ref]) for p in coords(child, seen)]
+    def mode(t):
+        if t.get('station') in ('subway', 'light_rail') or t.get('subway') == 'yes': return 'u'
+        if t.get('station') == 's_bahn' or t.get('s-bahn') == 'yes': return 's'
+        if t.get('station') == 'monorail' or t.get('monorail') == 'yes': return 'h'
+    route_info = collections.defaultdict(lambda: collections.defaultdict(set))
+    for r in relations.values():
+        t = r.get('t', {}); ref = t.get('ref', '')
+        kind = 'u' if t.get('route') in ('subway', 'light_rail', 'tram') and ref.startswith('U') else 's' if t.get('route') == 'train' and ref.startswith('S') and ref[1:2].isdigit() else 'h' if t.get('route') == 'monorail' else None
+        if kind:
+            for key in members(r): route_info[key][kind].add(ref)
+    records, source_ids, claimed = {}, {}, set()
+    def tag_values(tags, keys, primary=''):
+        out = []
+        for tag in keys:
+            for value in tags.get(tag, '').split(';'):
+                value = value.strip()
+                if value and value.casefold() != primary.casefold() and value not in out: out.append(value)
+        return out
+    def add(key, kind, tags, keys, lines):
+        points = coords(key)
+        if not points: return
+        p = tuple(sum(q[i] for q in points) / len(points) for i in (0, 1))
+        if not bounds.contains(Point(p)): return
+        sid = f'{key[0]}/{key[1]}:{kind}'
+        x, y = transform(p)
+        name = tags.get('name', '')
+        records[sid] = dict(id=sid, name=name, aliases=tag_values(tags, ('alt_name', 'official_name', 'short_name', 'loc_name', 'old_name'), name), type=kind, x=x, y=y, lines=sorted(lines), wheelchair=tags.get('wheelchair', ''))
+        source_ids[sid] = (keys, tags, p)
+        claimed.update((k, kind) for k in keys)
+    multi_station_areas = []
+    for rid, r in sorted(relations.items()):
+        t = r.get('t', {})
+        if t.get('public_transport') != 'stop_area': continue
+        keys = members(r); kinds = set()
+        for key in keys:
+            kinds.update(route_info[key])
+            if mode(features.get(key, {})): kinds.add(mode(features[key]))
+            if features.get(key, {}).get('railway') == 'subway_entrance': kinds.add('u')
+        if mode(t): kinds.add(mode(t))
+        for kind in sorted(kinds):
+            station_keys = sorted(k for k in keys if features.get(k, {}).get('railway') in ('station', 'halt') and (mode(features[k]) == kind or (kind == 's' and mode(features[k]) is None)))
+            if len(station_keys) > 1:
+                # The stop area is the unambiguous identity when several station features share it.
+                multi_station_areas.append((rid, kind, station_keys))
+                key = ('relation', str(rid))
+            else: key = station_keys[0] if station_keys else ('relation', str(rid))
+            tags = dict(t); tags.update(features.get(key, {}))
+            lines = set().union(*(route_info[k].get(kind, set()) for k in keys))
+            add(key, kind, tags, keys | {('relation', str(rid))}, lines)
+    for key, t in sorted(features.items()):
+        if t.get('railway') not in ('station', 'halt') and t.get('public_transport') != 'station': continue
+        kinds = set(route_info[key])
+        if mode(t): kinds.add(mode(t))
+        for kind in sorted(kinds):
+            if (key, kind) not in claimed: add(key, kind, t, {key}, route_info[key].get(kind, set()))
+    entrances = []; conflicts = []
+    for key, t in sorted(features.items()):
+        if key[0] not in ('node', 'way'): continue
+        if t.get('railway') not in ('subway_entrance', 'train_station_entrance'): continue
+        points = coords(key)
+        if not points: continue
+        p = tuple(sum(q[i] for q in points) / len(points) for i in (0, 1))
+        if not bounds.contains(Point(p)): continue
+        kind = 'u' if t['railway'] == 'subway_entrance' else 's'
+        candidates = {sid for sid, (keys, tags, _) in source_ids.items() if key in keys and records[sid]['type'] == kind}
+        explicit = any(r.get('t', {}).get('public_transport') == 'stop_area' and key in members(r) for r in relations.values())
+        # Only interpret dedicated station references, never an entrance's own ref.
+        for tag in ('station', 'station:ref', 'ref:station'):
+            if t.get(tag) and not (tag == 'station' and t[tag] in ('subway', 'light_rail', 's_bahn')):
+                explicit = True
+                for sid, (keys, tags, _) in source_ids.items():
+                    if records[sid]['type'] == kind and (t[tag] in (tags.get('ref'), tags.get('ref:IFOPT'), tags.get('ref:station')) or any(t[tag] in (k[1], '/'.join(k)) for k in keys)):
+                        candidates.add(sid)
+        method = 'osm' if explicit else None
+        if not explicit:
+            nearby = sorted((math.dist(p, q), sid) for sid, (_, _, q) in source_ids.items() if records[sid]['type'] == kind)
+            # Real metres: max 180m; require the next station to be 75m farther away.
+            if nearby and nearby[0][0] <= 180 and (len(nearby) == 1 or nearby[1][0] - nearby[0][0] >= 75):
+                candidates = {nearby[0][1]}; method = 'distance'
+        if len(candidates) > 1: conflicts.append(('/'.join(key), sorted(candidates)))
+        x, y = transform(p)
+        entrances.append(dict(id='/'.join(key), stationId=next(iter(candidates)) if len(candidates) == 1 else None, type=kind, x=x, y=y, link=method, wheelchair=t.get('wheelchair', '')))
+    duplicates = collections.defaultdict(list)
+    for sid, r in records.items():
+        if r['name']: duplicates[(r['type'], r['name'].casefold())].append(sid)
+    print('stations', len(records), 'U-Bahn', sum(r['type'] == 'u' for r in records.values()), 'S-Bahn', sum(r['type'] == 's' for r in records.values()), 'H-Bahn', sum(r['type'] == 'h' for r in records.values()))
+    print('station validation', json.dumps(dict(unnamed=[s for s, r in records.items() if not r['name']], unlinked=[e['id'] for e in entrances if e['stationId'] is None], duplicates=[ids for ids in duplicates.values() if len(ids) > 1], multiple=conflicts, multiStationAreas=multi_station_areas), ensure_ascii=False))
+    return list(records.values()), entrances
+
+stations, station_entrances = build_stations(N, W, R, xy, g, FULL)
+# The checked-in center extract predates the expanded Dortmund map. Keep these
+# campus stops in a small OSM-ID keyed supplement so full-city rebuilds retain
+# the current S-Bahn/H-Bahn coverage even when the source extract is narrower.
+campus_transit_path = os.path.join(HERE, 'data', 'campus_transit.json')
+if os.path.exists(campus_transit_path):
+    with open(campus_transit_path, encoding='utf-8') as f: campus_transit = json.load(f)
+    station_ids = {s['id'] for s in stations}
+    for stop in campus_transit:
+        sid = f"node/{stop['osm_id']}:{stop['type']}"
+        p = ((stop['lon'] - 7.4635) * math.cos(math.radians(51.5140)) * 111320.0,
+             -(stop['lat'] - 51.5140) * 110540.0)
+        x, y = g(p)
+        if FULL.contains(Point(p)):
+            if sid not in station_ids:
+                stations.append(dict(id=sid, name=stop['name'], aliases=[], type=stop['type'], x=x, y=y, lines=stop['lines'], wheelchair=stop.get('wheelchair', '')))
+            station_ids.add(sid)
+            entrance_id = f"access/{stop['osm_id']}"
+            if not any(e['id'] == entrance_id for e in station_entrances):
+                access_p = ((stop.get('access_lon', stop['lon']) - 7.4635) * math.cos(math.radians(51.5140)) * 111320.0,
+                            -(stop.get('access_lat', stop['lat']) - 51.5140) * 110540.0)
+                ax, ay = g(access_p)
+                station_entrances.append(dict(id=entrance_id, stationId=sid, type=stop['type'], x=ax, y=ay, link='station', wheelchair=stop.get('wheelchair', '')))
+    print('campus transit additions', len(campus_transit), 'included', len(station_ids))
+
 # ---------- things on the street ----------
 def tg(n): return N[n][2] if len(N[n]) > 2 else {}
 trees, benches, stops, lamps, founts, ents, pois = [], [], [], [], [], [], []
@@ -688,7 +818,8 @@ OUT = dict(K=K, HK=HK, UPM=UPM, X0=X0, Y0=Y0, WX=round(XW * K), WY=round(YH * K)
            railLines=[gring(wpts(w)) for w in W.values() if w['t'].get('railway') in ('rail', 'light_rail', 'tram') and not w['t'].get('tunnel') and num(w['t'].get('layer'), 0) >= 0 and len(wpts(w)) >= 2],
            trees=[v for p in trees for v in g(p)], benches=[v for p, a in benches for v in (*g(p), round(a, 2))],
            stops=[[*g(p), k, name_id(nm)] for p, k, nm in stops], lamps=[v for p in lamps for v in g(p)], founts=[v for p in founts for v in g(p)],
-           ents=[v for p in ents for v in g(p)], pois=[[*g(p), k, name_id(nm)] for p, k, nm in pois],
+           stations=stations, stationEntrances=station_entrances,
+           ents=[v for p in ents for v in g(p)] + [v for e in station_entrances if e['id'].startswith('way/') for v in (e['x'], e['y'])], pois=[[*g(p), k, name_id(nm)] for p, k, nm in pois],
            addr=[[*g(p), name_id(s), h] for p, s, h in sorted(set(addrs), key=lambda a: (a[1], a[2]))],
            ctrls=[[*g((c[0], c[1])), round(c[2], 3)] for c in ctrls], credit='Map data (c) OpenStreetMap contributors, ODbL')
 from fix_trees import fix as fix_trees   # street trees out of the driving lanes (see fix_trees.py)

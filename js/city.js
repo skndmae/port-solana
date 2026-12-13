@@ -235,6 +235,12 @@ export const walkGreen = (e, T) => !(e.kind === 2 && e.ctrl >= 0) || lightState(
 /* ---------- places ---------- */
 export const STOPS = CD.stops.map(([x, y, k, n]) => ({ x, y, k, name: n >= 0 ? NAMES[n] : '' }));
 export const POIS = CD.pois.map(([x, y, kind, n]) => ({ x, y, kind, name: n >= 0 ? NAMES[n] : '' }));
+// Transit station identity stays separate from the legacy entrance coordinate list used by gfx.
+export const STATIONS = (CD.stations || []).map(s => ({ ...s, lines: Array.isArray(s.lines) ? s.lines : [] }));
+export const ENTRANCES = (CD.stationEntrances || []).map(e => ({ ...e }));
+const STATION_BY_ID = new Map(STATIONS.map(s => [s.id, s]));
+export const findStation = id => STATION_BY_ID.get(id) || null;
+export const stationEntrancesFor = id => ENTRANCES.filter(e => e.stationId === id);
 export const TREES = [], BENCHES = [], LAMPS = [], FOUNTS = [], ENTS = [];
 for (let i = 0; i < CD.trees.length; i += 2) if (!buildingAt(CD.trees[i], CD.trees[i + 1])) TREES.push([CD.trees[i], CD.trees[i + 1]]);
 for (let i = 0; i < CD.benches.length; i += 3) if (!buildingAt(CD.benches[i], CD.benches[i + 1])) BENCHES.push({ x: CD.benches[i], y: CD.benches[i + 1], a: CD.benches[i + 2] });
