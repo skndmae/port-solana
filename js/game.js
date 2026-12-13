@@ -462,7 +462,7 @@ export function drawMini() {
   mapDraw(mc, P_, k, true, dp); gpsDraw(mc, P_, 3.5 * dp); for (const z of SPRAYS) dot(z.x + z.w / 2, z.y + z.h / 2, '#ff7eb6', 4 * dp, false); dot(SAFE.x, SAFE.y, '#ffffff', 4.5 * dp, false);
   for (const c of G.cars) if (c.driver === 'cop' && !c.dead) dot(c.x, c.y, (G.T * 4 | 0) % 2 ? '#ff3b3b' : '#3b8bff', 3.5 * dp, false);
   for (const t of targets()) dot(t.x, t.y, t.col, (t.ghost ? 4 : 6) * dp, !t.ghost, t.ghost ? '' : t.lab);
-  mc.translate(S / 2, S / 2); mc.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) - camS.yaw - Math.PI / 2); mc.fillStyle = '#fff'; mc.beginPath(); mc.moveTo(0, -8 * dp); mc.lineTo(-5.5 * dp, 6 * dp); mc.lineTo(0, 3 * dp); mc.lineTo(5.5 * dp, 6 * dp); mc.closePath(); mc.fill(); mc.strokeStyle = '#10171c'; mc.lineWidth = 1.5 * dp; mc.stroke(); mc.restore();
+  mc.translate(S / 2, S / 2); mc.rotate((player.mode === 'car' && player.car ? player.car.a : player.a) - camS.yaw); mc.fillStyle = '#fff'; mc.beginPath(); mc.moveTo(0, -8 * dp); mc.lineTo(-5.5 * dp, 6 * dp); mc.lineTo(0, 3 * dp); mc.lineTo(5.5 * dp, 6 * dp); mc.closePath(); mc.fill(); mc.strokeStyle = '#10171c'; mc.lineWidth = 1.5 * dp; mc.stroke(); mc.restore();
 }
 let bigRAF = 0;
 function drawBigMap() {
