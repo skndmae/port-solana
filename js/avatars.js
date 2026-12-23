@@ -211,7 +211,7 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   const jt = talking ? Math.max(0, Math.sin(a.talkT * 11.5) * .6 + Math.sin(a.talkT * 4.3) * .35) * .38 : 0; a.jaw += (jt - a.jaw) * Math.min(1, dt * 18);
   setMorph(a, 'jawOpen', a.jaw); setMorph(a, 'mouthFunnel', a.jaw * .35);
   // blinking and a hint of a smile
-  a.blinkT -= dt; if (a.blinkT <= 0) { a.blink = .14; a.blinkT = 2 + Math.random() * 4; } let bv = 0; if (a.blink > 0) { a.blink -= dt; bv = Math.sin((1 - a.blink / .14) * Math.PI); }
+  a.blinkT -= dt; if (a.blinkT <= 0) { a.blink = .14; a.blinkT = 2 + Math.random() * 4; } let bv = 0; if (a.blink > 0) { a.blink -= dt; bv = Math.max(0, Math.sin((1 - a.blink / .14) * Math.PI)); }
   setMorph(a, 'eyeBlinkLeft', down ? 1 : bv); setMorph(a, 'eyeBlinkRight', down ? 1 : bv);
   setMorph(a, 'mouthSmileLeft', i === 0 ? .28 : .18); setMorph(a, 'mouthSmileRight', i === 0 ? .12 : .18);
   if (i === G.ci || G.state === 'cut') { const dx = camera.position.x - x, dz = camera.position.z - y, d = Math.hypot(dx, dz) || 1; fillL.position.set(x + dx / d * 14, gy + 24, y + dz / d * 14); fillL.intensity = ((G.night || 0) * 1.1 + (G.rain || 0) * .3) * 20; }
