@@ -1,0 +1,27 @@
+{
+ "stations": [
+  {"name": "Kreuzstraße", "type": "u", "lines": ["U42"], "lat": 51.5024708, "lon": 7.4499974},
+  {"name": "Westfalenpark", "type": "u", "lines": ["U45", "U49"], "lat": 51.4964929, "lon": 7.4685873},
+  {"name": "Westfalenhallen", "type": "u", "lines": ["U45", "U46"], "lat": 51.4968919, "lon": 7.4598492},
+  {"name": "Markgrafenstraße", "type": "u", "lines": ["U41", "U45", "U47", "U49"], "lat": 51.5026774, "lon": 7.4728795},
+  {"name": "Polizeipräsidium", "type": "u", "lines": ["U46"], "lat": 51.5006958, "lon": 7.4591978},
+  {"name": "Karl-Liebknecht-Straße", "type": "u", "lines": ["U41"], "lat": 51.4986397, "lon": 7.4908485},
+  {"name": "Märkische Straße", "type": "u", "lines": ["U41", "U47"], "lat": 51.5004044, "lon": 7.4818311},
+  {"name": "Münsterstraße", "type": "u", "lines": ["U41", "U45"], "lat": 51.5263214, "lon": 7.4600423},
+  {"name": "Willem-van-Vloten-Straße", "type": "u", "lines": ["U41"], "lat": 51.4946616, "lon": 7.4976349},
+  {"name": "Dortmund-Dorstfeld Süd", "type": "s", "lines": ["S1"], "lat": 51.5006671, "lon": 7.4199591}
+ ],
+ "access": [
+  {"station": "relation/227561:u", "name": "Borsigplatz", "lat": 51.5230747, "lon": 7.4808968},
+  {"station": "node/6708312340:h", "name": "Campus Nord", "lat": 51.4922137, "lon": 7.4154765},
+  {"station": "node/1458488633:s", "name": "Dortmund Hbf", "lat": 51.5170516, "lon": 7.459563},
+  {"station": "node/4890786011:s", "name": "Dortmund Möllerbrücke", "lat": 51.5069719, "lon": 7.4523054},
+  {"station": "node/181310741:s", "name": "Dortmund Stadthaus", "lat": 51.5076587, "lon": 7.4687451},
+  {"station": "node/309979876:s", "name": "Dortmund Universität", "lat": 51.492751, "lon": 7.4177076},
+  {"station": "relation/19722602:u", "name": "Enscheder Straße", "lat": 51.5214825, "lon": 7.4766306},
+  {"station": "relation/226679:u", "name": "Geschwister-Scholl-Straße", "lat": 51.5180647, "lon": 7.4744441},
+  {"station": "relation/226690:u", "name": "Lippestraße", "lat": 51.5139826, "lon": 7.4827105},
+  {"station": "node/1444333080:h", "name": "Technologiezentrum", "lat": 51.4933982, "lon": 7.4074583},
+  {"station": "node/6708312339:h", "name": "Universität S", "lat": 51.4923372, "lon": 7.4173387}
+ ]
+}

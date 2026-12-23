@@ -3,7 +3,7 @@
 // A new version downloads in the background and only takes over when the player taps "Update ready"
 // (the page shows that message, never in the middle of a mission).
 // VERSION and FILES are filled in by tools/release.py: run it before every push.
-const VERSION = '2026.12.23a';
+const VERSION = '2026.12.23b';
 // files:start
 const FILES = [
   'index.html',
@@ -39,6 +39,7 @@ const FILES = [
   'assets/pia.gltf.json',
   'assets/portrait_dex.webp',
   'assets/portrait_nova.webp',
+  'assets/u-bahn-sign.png',
   'assets/waternormals.jpg',
   'assets/tex/asphalt_c.webp',
   'assets/tex/asphalt_n.webp',

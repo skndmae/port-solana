@@ -13,7 +13,7 @@ Play it here: https://skndmae.github.io/port-solana/
 ## How to play
 
 - Desktop: WASD or arrows to walk and drive, Shift to run, E to get in or out, talk, shop, buy food or take a wallet. Space or click attacks, Q, 1 to 6 or the mouse wheel switch equipment. In a car: Space drifts, H honks. R radio, M map, P pause.
-- At a U-Bahn entrance, press E/F or tap GET IN to choose another U-Bahn station for fast travel. You must be on foot and free of an active mission or companion activity.
+- Fast travel: walk up to a U-Bahn, S-Bahn or H-Bahn sign, press E or F (or tap the button that now says U-BAHN, S-BAHN or H-BAHN) and pick a station. It works on foot, outside missions and while your partner is not with you, and not while the police are after you.
 - On foot: hold H to surrender, G to eat or use first aid, V to put a mask on or off, O to change into a spare outfit.
 - Phone and tablet: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
 

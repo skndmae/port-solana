@@ -600,6 +600,10 @@ function furnInit() {
     entSignSMat: new THREE.MeshBasicMaterial({ map: sSignTex, toneMapped: false }),
     entSignHMat: new THREE.MeshBasicMaterial({ map: hSignTex, toneMapped: false }),
     entLabel: sh(mergeGeometries([new THREE.PlaneGeometry(21, 4.5).translate(0, 6.4, 6.52), new THREE.PlaneGeometry(21, 4.5).rotateY(Math.PI).translate(0, 6.4, -6.52)])),
+    // a stop at street level has no stairs to stand next to: two legs, a name board and the U, S or H above it
+    stop: sh(mergeGeometries([bx(1.1, 13, 1.1, -10, 0, 0, '#5b636b'), bx(1.1, 13, 1.1, 10, 0, 0, '#5b636b'), bx(22.4, 5.6, .9, 0, 10.2, 0, '#2f353b'), bx(1.1, 3, 1, 0, 15.6, 0, '#5b636b'), bx(6.6, 6.6, .9, 0, 17.7, 0, '#2f353b')])),
+    stopSign: sh(mergeGeometries([new THREE.PlaneGeometry(6, 6).translate(0, 21, .5), new THREE.PlaneGeometry(6, 6).rotateY(Math.PI).translate(0, 21, -.5)])),
+    stopLabel: sh(mergeGeometries([new THREE.PlaneGeometry(21.6, 4.9).translate(0, 13, .5), new THREE.PlaneGeometry(21.6, 4.9).rotateY(Math.PI).translate(0, 13, -.5)])),
     shelter: sh(mergeGeometries([[.4, 22, .4, -18, 0, -3], [.4, 22, .4, 18, 0, -3], [.4, 22, .4, -18, 0, 4], [.4, 22, .4, 18, 0, 4]].map(([w, h, d, x, y, z]) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), col3('#3c4248')))
       .concat([tint(new THREE.BoxGeometry(40, .8, 10).translate(0, 22.4, .5), col3('#2f353b')), tint(new THREE.BoxGeometry(36, 15, .3).translate(0, 6, -3.2), col3('#a8c4d4')), tint(new THREE.BoxGeometry(24, .8, 3).translate(0, 4.2, -1.6), col3('#6b4a33')),
         tint(new THREE.BoxGeometry(.4, 24, .4).translate(22, 12, 5), col3('#4b5560')), tint(new THREE.BoxGeometry(.4, 5.5, 5.5).translate(22, 23, 5), col3('#ffd23f')), tint(new THREE.BoxGeometry(.5, 3.2, 3.2).translate(22, 23, 5), col3('#1f7a3a'))]))),
@@ -684,7 +688,7 @@ function furnInit() {
 // the furniture sources sorted into tiles, once
 function furnBuckets() {
   if (FB) return FB; FB = new Map();
-  const bucket = k => { let b = FB.get(k); if (!b) FB.set(k, b = { lamps: [], trees: [], ents: [], uSigns: [], sSigns: [], hSigns: [], stationLabels: [], shelters: [], seats: [], carts: [], founts: [], roads: [], walks: [], rails: [] }); return b; };
+  const bucket = k => { let b = FB.get(k); if (!b) FB.set(k, b = { lamps: [], trees: [], ents: [], uSigns: [], sSigns: [], hSigns: [], stationLabels: [], stops: [], shelters: [], seats: [], carts: [], founts: [], roads: [], walks: [], rails: [] }); return b; };
   const at = (x, y, kind, it) => bucket(tkey(x, y))[kind].push(it);
   // lines go into every tile their outline touches; each tile keeps only the pieces that fall inside it
   const span = (P, kind, it) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < P.length; i += 2) { if (P[i] < x0) x0 = P[i]; if (P[i] > x1) x1 = P[i]; if (P[i + 1] < y0) y0 = P[i + 1]; if (P[i + 1] > y1) y1 = P[i + 1]; }
@@ -695,6 +699,7 @@ function furnBuckets() {
   const signAnchors = new Set(), labelAnchors = new Set(), anchors = ENTS, stationById = new Map(STATIONS.map(s => [s.id, s]));
   for (const e of ENTRANCES) {
     if (!['u', 's', 'h'].includes(e.type)) continue;
+    if (e.link === 'station') { const st = stationById.get(e.stationId); if (st) at(e.x, e.y, 'stops', [e.x, e.y, st]); continue; }   // street level: its own sign, no stairs
     let x = e.x, y = e.y, bd = 120;
     for (const p of anchors) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; x = p[0]; y = p[1]; } }
     const key = `${e.type}:${Math.round(x)}:${Math.round(y)}`; if (signAnchors.has(key)) continue; signAnchors.add(key);
@@ -702,6 +707,8 @@ function furnBuckets() {
     const station = stationById.get(e.stationId), labelKey = `${station?.id}:${Math.round(x)}:${Math.round(y)}`;
     if (station?.name && !labelAnchors.has(labelKey)) { labelAnchors.add(labelKey); at(x, y, 'stationLabels', [x, y, station]); }
   }
+  // entrances right at the edge of the map belong to no station, but they still show the U
+  for (const p of ENTS) if (inPlayish(p[0], p[1], 2500) && !['u', 's', 'h'].some(t => signAnchors.has(`${t}:${Math.round(p[0])}:${Math.round(p[1])}`))) at(p[0], p[1], 'uSigns', [p[0], p[1]]);
   for (const s of SHELTERS) at(s[0], s[1], 'shelters', s);
   for (const b of benches) if (inPlayish(b.x, b.y, 3000)) at(b.x, b.y, 'seats', b);
   for (const c of carts) at(c.x, c.y, 'carts', c);
@@ -732,6 +739,11 @@ function buildFurniture(key) {
   for (const [items, mat] of [[B.uSigns, FG.entSignMat], [B.sSigns, FG.entSignSMat], [B.hSigns, FG.entSignHMat]]) if (items.length) {
     const list = []; for (const [x, y] of items) { const w = nearestWalk(x, y, 12 * K), a = w ? linePt(w.e, w.s, 0, [])[2] : 0; list.push([x, y, a]); }
     tiledInstances(FG.entSign, mat, list, it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]), false, null, 1800);
+  }
+  if (B.stops.length) {
+    const list = B.stops.map(([x, y, st]) => { const w = nearestWalk(x, y, 12 * K); circle(x, y, 9); return [x, y, w ? linePt(w.e, w.s, 0, [])[2] : 0, st]; }), stand = it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]);
+    tiledInstances(FG.stop, M.plain, list, stand, true, null, 1800);
+    for (const it of list) { tiledInstances(FG.stopSign, it[3].type === 's' ? FG.entSignSMat : it[3].type === 'h' ? FG.entSignHMat : FG.entSignMat, [it], stand, false, null, 1800); tiledInstances(FG.stopLabel, stationLabelMat(it[3]), [it], stand, false, null, 1800); }
   }
   if (B.stationLabels.length) {
     const groups = new Map();

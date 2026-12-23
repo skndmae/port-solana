@@ -7,6 +7,8 @@ Map data © OpenStreetMap contributors, available under the Open Database Licens
 - `common.py`: reads the OpenStreetMap extract.
 - `convert_overpass.py`: merges map pieces downloaded from the Overpass API into one extract.
 - `fix_trees.py`: moves street trees that the map puts inside a driving lane out to the kerb, and drops parking bays that would put a car through a trunk. `build_city.py` runs it at the end; `python3 tools/city/fix_trees.py assets/city.json` fixes an existing map without rebuilding it.
+- `link_stations.py`: names the stations outside the centre extract, links entrances that belong to no station yet, and gives street level stops a sign beside the footpath, so every station works for fast travel. `build_city.py` runs it at the end; `python3 tools/city/link_stations.py assets/city.json` fixes an existing map without rebuilding it.
+- `data/outer_transit.json`: those outer stations (names from the stops on top of them) and the sign positions.
 - `data/centre_osm.json.gz`: the extract for today's map (Dortmund city centre inside the Wallring).
 
 ## Needed once
@@ -93,7 +95,8 @@ entrances, versus 111 legacy entrances in the shipped asset. It can supply the
 station arrays for matching coordinates, while preserving the larger asset's
 existing roads and city coverage. Stations beyond the extract remain absent
 until a matching larger extract is supplied through `DORT_OSM`, except for the
-four campus stops in the supplement. The
+four campus stops in the supplement and the ten outer stations that
+`link_stations.py` adds (36 stations and 124 entrances in the shipped map). The
 `campus_transit.json` supplement preserves four OSM-identified stops in the
 expanded map: Dortmund Universität (S1), Universität S, Campus Nord, and
 Technologiezentrum. Their node IDs and coordinates come from the OSM map API;

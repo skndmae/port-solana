@@ -126,7 +126,7 @@ function readI() { const k = keys; return { up: k.KeyW || k.ArrowUp, dn: k.KeyS 
 
 /* ---------- player ---------- */
 function nearestEnterable() { let best = null, bd = 48; for (const c of G.cars) { if (c.dead || c.hp <= 0 || c.gone || c.air) continue; const d = dist(c.x, c.y, player.x, player.y); if (d < bd) { bd = d; best = c; } } return best; }
-function action() { if (G.state !== 'play') return; if (nearStation()) { openStation(); return; } if (nearPartner() && !COMP.on) { talkToPartner(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; if (seated()) { standUp(); return; } const c = nearestEnterable(); if (c) enterCar(c); else if (!crimeAction() && benchNear()) doMove('sit'); } else exitCar(); }
+function action() { if (G.state !== 'play') return; if (nearPartner() && !COMP.on) { talkToPartner(); return; } if (stationNow()) { openStation(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; if (seated()) { standUp(); return; } const c = nearestEnterable(); if (c) enterCar(c); else if (!crimeAction() && benchNear()) doMove('sit'); } else exitCar(); }
 function enterCar(c) {
   resetBody(); closeMoves();
   if (c.driver === 'npc' || c.driver === 'cop') { const wasCop = c.driver === 'cop' || c.type === 'police'; const p = ejectDriver(c); say(p, pick(['Hey! My car!', 'Seriously?!', 'Not again!', 'Somebody stop them!'])); witness(c.x, c.y, 'carjack'); logEvent(`${me().name} stole a ${c.name}`);
@@ -171,36 +171,42 @@ function transitModeName(type) { return type === 'h' ? 'H-BAHN' : type === 's' ?
 function nearStation() {
   if (G.state !== 'play' || !transitAllowed()) return null;
   let best = null, d = 38;
-  for (const e of transitEntrances()) { if (!e.stationId) continue;
-    const station = transitStations().find(s => s.id === e.stationId && s.type === e.type); if (!station) continue;
-    const n = dist(player.x, player.y, e.x, e.y); if (n < d) { d = n; best = station; } }
-  return best;
+  for (const e of transitEntrances()) { const n = dist(player.x, player.y, e.x, e.y); if (n >= d) continue; const station = CityTransit.findStation(e.stationId); if (station) { d = n; best = station; } }
+  return best && { station: best, d };
 }
+// the station, but only if the action button is for it: the partner, a shop, a snack stand or a car that is closer comes first
+function stationNow() {
+  const n = nearStation(); if (!n || nearPartner() || actionLabel()) return null;
+  const c = nearestEnterable(); return c && dist(c.x, c.y, player.x, player.y) < n.d ? null : n.station;
+}
+// a free spot on foot near one of the station's entrances: along the footpath first, then in growing circles around it
 function stationArrival(station) {
-  for (const e of linkedEntrances(station)) {
+  const free = (x, y, e) => { const d = dist(x, y, e.x, e.y); return d >= 22 && d <= 200 && inPlay([x, y], 60) && !streetLevel(x, y) && !solidAt3(x, y, groundH(x, y) + 10) && !pushOut(x, y, 6) && !G.cars.some(c => dist(c.x, c.y, x, y) < 28); };
+  const L = linkedEntrances(station);
+  for (const e of L) {
     const w = nearestWalk(e.x, e.y, 160, edge => [0, 1, 5].includes(edge.kind)); if (!w) continue;
-    for (const offset of [0, -24, 24, -48, 48, -80, 80]) {
-      const p = linePt(w.e, clamp(w.s + offset, 0, w.e.len), 0, []), x = p[0], y = p[1];
-      if (dist(x, y, e.x, e.y) > 200 || dist(x, y, e.x, e.y) < 22 || streetLevel(x, y) || solidAt3(x, y, groundH(x, y) + 10) || pushOut(x, y, 6)) continue;
-      if (G.cars.some(c => dist(c.x, c.y, x, y) < 28)) continue;
-      return { x, y, a: p[2] };
-    }
+    for (const offset of [0, -24, 24, -48, 48, -80, 80]) { const p = linePt(w.e, clamp(w.s + offset, 0, w.e.len), 0, []); if (free(p[0], p[1], e)) return { x: p[0], y: p[1], a: p[2] }; }
   }
+  for (const e of L) for (let r = 30; r <= 190; r += 20) for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, x = e.x + Math.cos(a) * r, y = e.y + Math.sin(a) * r; if (free(x, y, e)) return { x, y, a }; }
   return null;
 }
 function openStation() {
-  const origin = nearStation(); if (!origin) return;
+  const origin = nearStation()?.station; if (!origin) return;
+  if (G.wanted > 0) { toast('No trains with the police behind you. Lose them first.', 3); return; }
   stationOrigin = origin; stationFocus = document.activeElement; stationReturnState = G.state; stopInputs(); closeMoves();
   G.state = 'transit'; $('#stationTitle').textContent = origin.name;
   const list = $('#stationDestinations'); list.replaceChildren();
-  const stations = transitStations().filter(s => ['u', 's', 'h'].includes(s.type) && s.id !== origin.id && linkedEntrances(s).length && stationArrival(s)).sort((a, b) => a.name.localeCompare(b.name));
+  const stations = transitStations().filter(s => ['u', 's', 'h'].includes(s.type) && s.id !== origin.id && linkedEntrances(s).length && stationArrival(s)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   $('#stationStatus').textContent = stations.length ? 'Choose a destination. Travel is instant.' : 'No destinations with a safe surface entrance are available.';
-  for (const station of stations) { const b = document.createElement('button'); b.type = 'button'; b.className = 'go alt';
+  const el = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt) n.textContent = txt; return n; };
+  for (const station of stations) { const b = el('button', 'go alt'); b.type = 'button';
     const meters = Math.round(dist(origin.x, origin.y, station.x, station.y) / K);
     const stepFree = linkedEntrances(station).some(e => e.wheelchair === 'yes');
-    b.textContent = `${station.name} · ${transitModeName(station.type)} · ${meters < 1000 ? meters + ' m' : (meters / 1000).toFixed(1) + ' km'}${station.lines?.length ? ' · ' + station.lines.join(', ') : ''}${stepFree ? ' · step-free' : ''}`;
+    const info = [station.lines.join(', '), meters < 1000 ? meters + ' m' : (meters / 1000).toFixed(1) + ' km', stepFree ? 'step-free' : ''].filter(Boolean), words = el('span');
+    words.append(el('b', '', station.name), el('small', '', info.join(' · '))); b.append(el('i', 'sm ' + station.type, station.type.toUpperCase()), words);
+    b.setAttribute('aria-label', [station.name, transitModeName(station.type), ...info].join(', '));
     b.addEventListener('click', () => travelStation(station)); list.appendChild(b); }
-  $('#stationTravel').classList.remove('hide'); (list.firstElementChild || $('#stationCancel')).focus();
+  $('#stationTravel').classList.remove('hide'); list.scrollTop = 0; (list.firstElementChild || $('#stationCancel')).focus();
 }
 function closeStation() {
   const nextState = G.state === 'transit' ? stationReturnState : G.state;
@@ -209,7 +215,7 @@ function closeStation() {
   if (G.state === 'play' && stationFocus?.isConnected) stationFocus.focus({ preventScroll: true }); stationFocus = null;
 }
 function travelStation(station) {
-  if (G.state !== 'transit' || !stationOrigin || station.id === stationOrigin.id || !['u', 's', 'h'].includes(station.type) || !transitAllowed()) return;
+  if (G.state !== 'transit' || !stationOrigin || station.id === stationOrigin.id || !['u', 's', 'h'].includes(station.type) || !transitAllowed() || G.wanted > 0) return;
   // Build destination furniture before checking collision circles, including the entrance itself.
   const entrances = linkedEntrances(station); if (!entrances.length) return;
   streamCity(entrances[0].x, entrances[0].y, true);
@@ -221,8 +227,9 @@ function travelStation(station) {
 }
 function stationKey(e) {
   if (e.code === 'Escape') { e.preventDefault(); closeStation(); return; }
-  if (e.code !== 'Tab') return;
   const buttons = [...$('#stationTravel').querySelectorAll('button')], first = buttons[0], last = buttons[buttons.length - 1];
+  if (e.code === 'ArrowDown' || e.code === 'ArrowUp') { buttons[clamp(buttons.indexOf(document.activeElement) + (e.code === 'ArrowDown' ? 1 : -1), 0, buttons.length - 1)].focus(); return; }
+  if (e.code !== 'Tab') return;
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
@@ -615,7 +622,7 @@ export function hud(dt) {
   const inCar = player.mode === 'car' && player.car; E.carhud.classList.toggle('hide', !inCar);
   if (inCar) { const c = player.car; setT('cname', c.name); setT('spd', String(Math.round(Math.abs(c.vf || 0) * .38))); const pr = c.hp / c.maxhp; E.hp.style.width = Math.round(pr * 100) + '%'; E.hp.style.background = pr < .35 ? '#ff6b5b' : pr < .65 ? '#ffd23f' : '#7ee08a'; }
   const np = nearPartner(); E.talk.classList.toggle('hide', !np || G.state !== 'play'); if (np) E.talk.textContent = `Talk to ${pal().name}`;
-  const station = nearStation(), sat = !inCar && seated(), ctx = inCar ? null : sat ? 'STAND UP' : (station ? transitModeName(station.type) : actionLabel()) || (benchNear() ? 'SIT' : null), lab = inCar ? 'GET OUT' : ctx && (sat || station || !nearestEnterable()) ? ctx : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && (!!nearestEnterable() || !!ctx));
+  const station = stationNow(), sat = !inCar && seated(), ctx = inCar ? null : sat ? 'STAND UP' : (station ? transitModeName(station.type) : actionLabel()) || (benchNear() ? 'SIT' : null), lab = inCar ? 'GET OUT' : ctx && (sat || station || !nearestEnterable()) ? ctx : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && (!!nearestEnterable() || !!ctx));
   let txt = '', tm = ''; const M = G.mission; if (M) { const st = M.def.st[M.si]; txt = st.l + (st.car && player.mode !== 'car' ? '. Get a car first' : ''); if (M.timer != null) { const s = Math.max(0, Math.ceil(M.timer)); tm = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }
   else if (G.story < STORY.length) txt = COMP.on ? `Talk to ${pal().name} (T) to start the next job` : `${pal().name} is waiting at the yellow marker`; else txt = 'Green $ markers have side jobs';
   if (G.state === 'dead' || G.state === 'cut') txt = ''; E.obj.classList.toggle('hide', !txt); setT('objt', txt); setT('timer', tm);

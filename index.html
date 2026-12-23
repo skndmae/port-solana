@@ -204,10 +204,14 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <div id="stationDestinations"></div><button class="go" id="stationCancel">Cancel</button></div>
 </div>
 <style>
-#stationTravel .panel{max-height:85dvh;overflow-y:auto;touch-action:pan-y}
-#stationDestinations{display:grid;gap:8px;margin:16px 0}
-#stationTravel button{min-height:48px;white-space:normal;touch-action:manipulation}
-#stationTravel button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
+#stationTravel .panel{width:min(680px,92vw);max-height:88dvh;grid-template-rows:auto auto minmax(0,1fr) auto}
+#stationTravel h2,#stationTravel p{margin:0}#stationTravel h2{font:400 26px/1.1 Anton,Impact,sans-serif;letter-spacing:.5px}#stationTravel p{font-size:14px;opacity:.85}
+#stationDestinations{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:7px;align-content:start;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:4px}
+#stationTravel button{min-height:46px;touch-action:manipulation}#stationDestinations button{display:flex;align-items:center;gap:10px;padding:5px 10px;text-align:left;touch-action:pan-y}
+#stationDestinations span{min-width:0}#stationDestinations b,#stationDestinations small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#stationDestinations b{font-size:15px}#stationDestinations small{font:600 12px Outfit,sans-serif;opacity:.8}
+.sm{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:6px;font:900 18px Outfit,sans-serif;background:#1d4f9c}.sm.s{background:#16823b;border-radius:50%}.sm.h{background:#be3b24}
+#stationTravel button:focus-visible{outline:3px solid #ffd23f;outline-offset:1px}
+@media (max-height:480px){#stationTravel .panel{padding:12px 14px;gap:6px}#stationTravel h2{font-size:21px}#stationTravel p{font-size:12px}}
 </style>
 <div id="pause" class="ov hide"><div class="panel">
  <div class="logo">PAUSED</div>
