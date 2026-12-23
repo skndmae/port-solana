@@ -13,6 +13,7 @@ Play it here: https://skndmae.github.io/port-solana/
 ## How to play
 
 - Desktop: WASD or arrows to walk and drive, Shift to run, E to get in or out, talk, shop, buy food or take a wallet. Space or click attacks, Q, 1 to 6 or the mouse wheel switch equipment. In a car: Space drifts, H honks. R radio, M map, P pause.
+- At a U-Bahn entrance, press E/F or tap GET IN to choose another U-Bahn station for fast travel. You must be on foot and free of an active mission or companion activity.
 - On foot: hold H to surrender, G to eat or use first aid, V to put a mask on or off, O to change into a spare outfit.
 - Phone and tablet: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
 
@@ -68,6 +69,7 @@ Play it here: https://skndmae.github.io/port-solana/
 ## Credits
 
 - Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). The city data in `assets/city.json` is derived from OpenStreetMap and is shared under the same licence: https://www.openstreetmap.org/copyright
+- U-Bahn entrance sign image: provided by the project owner.
 - Pedestrians: Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License.
 - Motion: Mixamo samples from the three.js examples.
 - Juan Faraz: 3D model made with Meshy (meshy.ai), licensed CC BY 4.0, then textured and rigged by hand.

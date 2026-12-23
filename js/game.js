@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { CAMPUS, TAU, clamp, lerp, angDiff, dist, rnd, pick, clear, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, PLAY, M as MET,
   SAFE, SPAWN, HBF, POLICE_SP, HOSP_SP, LOOKOUT, MARKET, CLUB, BOSS, BOSS_P, BANK, SIDE, SHELLS, JOBS, SHOP, shade, save, load, neon, onFoot, SEASONS, winterNow } from './core.js';
-import { CD, BLD, RE, K, nearestRoad, lanePt, linePt, CREDIT } from './city.js';
-import { camera, GQ, part, setLetterbox, setFlash, scene } from './gfx.js';
+import { CD, BLD, RE, K, nearestRoad, nearestWalk, streetLevel, lanePt, linePt, CREDIT } from './city.js';
+import * as CityTransit from './city.js';
+import { camera, GQ, part, setLetterbox, setFlash, scene, streamCity } from './gfx.js';
 import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, ejectDriver } from './vehicles.js';
 import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
 import { avatarsReady, poseAvatar, hideAvatars, AV, wantAvatar, warmAvatars } from './avatars.js';
@@ -94,6 +95,7 @@ const cv = $('#c'), joy = $('#joy'), knob = $('#knob');
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter') && G.state !== 'play' && G.state !== 'cut') return;
   keys[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.repeat) return;
+  if (G.state === 'transit') { stationKey(e); return; }
   if (G.state === 'cut') { if (['Enter', 'Space', 'KeyE', 'KeyF'].includes(e.code)) nextLine(); if (e.code === 'Escape') endCut(); return; }
   if (G.state === 'dialog') { if (['Enter', 'KeyE', 'KeyF'].includes(e.code)) closeDialog(true); if (e.code === 'Escape') closeDialog(false); return; }
   if (G.state === 'map') { if (['KeyM', 'Escape', 'Enter'].includes(e.code)) closeMap(); return; }
@@ -124,7 +126,7 @@ function readI() { const k = keys; return { up: k.KeyW || k.ArrowUp, dn: k.KeyS 
 
 /* ---------- player ---------- */
 function nearestEnterable() { let best = null, bd = 48; for (const c of G.cars) { if (c.dead || c.hp <= 0 || c.gone || c.air) continue; const d = dist(c.x, c.y, player.x, player.y); if (d < bd) { bd = d; best = c; } } return best; }
-function action() { if (G.state !== 'play') return; if (nearPartner() && !COMP.on) { talkToPartner(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; if (seated()) { standUp(); return; } const c = nearestEnterable(); if (c) enterCar(c); else if (!crimeAction() && benchNear()) doMove('sit'); } else exitCar(); }
+function action() { if (G.state !== 'play') return; if (nearStation()) { openStation(); return; } if (nearPartner() && !COMP.on) { talkToPartner(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; if (seated()) { standUp(); return; } const c = nearestEnterable(); if (c) enterCar(c); else if (!crimeAction() && benchNear()) doMove('sit'); } else exitCar(); }
 function enterCar(c) {
   resetBody(); closeMoves();
   if (c.driver === 'npc' || c.driver === 'cop') { const wasCop = c.driver === 'cop' || c.type === 'police'; const p = ejectDriver(c); say(p, pick(['Hey! My car!', 'Seriously?!', 'Not again!', 'Somebody stop them!'])); witness(c.x, c.y, 'carjack'); logEvent(`${me().name} stole a ${c.name}`);
@@ -158,6 +160,73 @@ function carShove() {
   for (const c of G.cars) { if (c.gone || Math.abs(c.x - player.x) > 40 || Math.abs(c.y - player.y) > 40) continue; for (const p of carCircles(c)) { const dx = player.x - p[0], dy = player.y - p[1], d = Math.hypot(dx, dy), mm = c.w / 2 + 7; if (d < mm && d > .001) { player.x += dx / d * (mm - d); player.y += dy / d * (mm - d); if (seated() && Math.hypot(c.vx || 0, c.vy || 0) > 15) resetBody(); } } }   // only a moving car knocks you off your seat
 }
 export function pedHit() { if (G.state !== 'play') return; let cop = false; const q = ppos(); for (const c of G.cars) if (c.driver === 'cop' && dist(c.x, c.y, q.x, q.y) < 500) { cop = true; break; } logEvent(`${me().name} knocked over a pedestrian`); if (cop) bumpWanted('Hit and run!'); }
+
+/* ---------- U-Bahn surface entrances and fast travel ---------- */
+let stationOrigin = null, stationFocus = null, stationReturnState = 'play';
+const transitStations = () => CityTransit.STATIONS || [];
+const transitEntrances = () => CityTransit.ENTRANCES || [];
+const transitAllowed = () => player.mode === 'foot' && !seated() && !(player.downT > 0) && !player.surr && !G.cut && !G.mission && !COMP.on;
+function linkedEntrances(station) { return transitEntrances().filter(e => e.type === station.type && e.stationId === station.id).sort((a, b) => Number(b.wheelchair === 'yes') - Number(a.wheelchair === 'yes')); }
+function transitModeName(type) { return type === 'h' ? 'H-BAHN' : type === 's' ? 'S-BAHN' : 'U-BAHN'; }
+function nearStation() {
+  if (G.state !== 'play' || !transitAllowed()) return null;
+  let best = null, d = 38;
+  for (const e of transitEntrances()) { if (!e.stationId) continue;
+    const station = transitStations().find(s => s.id === e.stationId && s.type === e.type); if (!station) continue;
+    const n = dist(player.x, player.y, e.x, e.y); if (n < d) { d = n; best = station; } }
+  return best;
+}
+function stationArrival(station) {
+  for (const e of linkedEntrances(station)) {
+    const w = nearestWalk(e.x, e.y, 160, edge => [0, 1, 5].includes(edge.kind)); if (!w) continue;
+    for (const offset of [0, -24, 24, -48, 48, -80, 80]) {
+      const p = linePt(w.e, clamp(w.s + offset, 0, w.e.len), 0, []), x = p[0], y = p[1];
+      if (dist(x, y, e.x, e.y) > 200 || dist(x, y, e.x, e.y) < 22 || streetLevel(x, y) || solidAt3(x, y, groundH(x, y) + 10) || pushOut(x, y, 6)) continue;
+      if (G.cars.some(c => dist(c.x, c.y, x, y) < 28)) continue;
+      return { x, y, a: p[2] };
+    }
+  }
+  return null;
+}
+function openStation() {
+  const origin = nearStation(); if (!origin) return;
+  stationOrigin = origin; stationFocus = document.activeElement; stationReturnState = G.state; stopInputs(); closeMoves();
+  G.state = 'transit'; $('#stationTitle').textContent = origin.name;
+  const list = $('#stationDestinations'); list.replaceChildren();
+  const stations = transitStations().filter(s => ['u', 's', 'h'].includes(s.type) && s.id !== origin.id && linkedEntrances(s).length && stationArrival(s)).sort((a, b) => a.name.localeCompare(b.name));
+  $('#stationStatus').textContent = stations.length ? 'Choose a destination. Travel is instant.' : 'No destinations with a safe surface entrance are available.';
+  for (const station of stations) { const b = document.createElement('button'); b.type = 'button'; b.className = 'go alt';
+    const meters = Math.round(dist(origin.x, origin.y, station.x, station.y) / K);
+    const stepFree = linkedEntrances(station).some(e => e.wheelchair === 'yes');
+    b.textContent = `${station.name} · ${transitModeName(station.type)} · ${meters < 1000 ? meters + ' m' : (meters / 1000).toFixed(1) + ' km'}${station.lines?.length ? ' · ' + station.lines.join(', ') : ''}${stepFree ? ' · step-free' : ''}`;
+    b.addEventListener('click', () => travelStation(station)); list.appendChild(b); }
+  $('#stationTravel').classList.remove('hide'); (list.firstElementChild || $('#stationCancel')).focus();
+}
+function closeStation() {
+  const nextState = G.state === 'transit' ? stationReturnState : G.state;
+  $('#stationTravel').classList.add('hide'); stationOrigin = null; stopInputs(); G.state = nextState;
+  stationReturnState = 'play';
+  if (G.state === 'play' && stationFocus?.isConnected) stationFocus.focus({ preventScroll: true }); stationFocus = null;
+}
+function travelStation(station) {
+  if (G.state !== 'transit' || !stationOrigin || station.id === stationOrigin.id || !['u', 's', 'h'].includes(station.type) || !transitAllowed()) return;
+  // Build destination furniture before checking collision circles, including the entrance itself.
+  const entrances = linkedEntrances(station); if (!entrances.length) return;
+  streamCity(entrances[0].x, entrances[0].y, true);
+  const p = stationArrival(station); if (!p) { streamCity(player.x, player.y, true); $('#stationStatus').textContent = 'This entrance is blocked. Choose another destination or cancel.'; return; }
+  closeStation(); respawn(p.x, p.y, p.a); stopInputs(); player.moving = false; player.fwd = 0; player.run = false;
+  camS.lookT = 0; camS.pitch = .28; camS.dist = 50; G.slowT = 0; G.ts = G.tsTarget = 1; G.shake = 0;
+  camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(p.x, groundH(p.x, p.y) + 17, p.y);
+  streamCity(p.x, p.y, true); G.needPopulate = true; gpsClear(); toast(`Arrived at ${station.name}`, 3);
+}
+function stationKey(e) {
+  if (e.code === 'Escape') { e.preventDefault(); closeStation(); return; }
+  if (e.code !== 'Tab') return;
+  const buttons = [...$('#stationTravel').querySelectorAll('button')], first = buttons[0], last = buttons[buttons.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+$('#stationCancel').addEventListener('click', closeStation);
 
 /* ---------- police ---------- */
 export function raiseWanted(n, m) { if (G.state !== 'play') return; copSaw(); if (n > G.wanted) { G.wanted = Math.min(6, n); G.evade = -4; if (m) toast(m); sfx('siren1'); if (G.wanted >= 3) logEvent(`police chase with ${G.wanted} stars`); } const q = ppos(); lastSeen.x = q.x; lastSeen.y = q.y; }
@@ -546,7 +615,7 @@ export function hud(dt) {
   const inCar = player.mode === 'car' && player.car; E.carhud.classList.toggle('hide', !inCar);
   if (inCar) { const c = player.car; setT('cname', c.name); setT('spd', String(Math.round(Math.abs(c.vf || 0) * .38))); const pr = c.hp / c.maxhp; E.hp.style.width = Math.round(pr * 100) + '%'; E.hp.style.background = pr < .35 ? '#ff6b5b' : pr < .65 ? '#ffd23f' : '#7ee08a'; }
   const np = nearPartner(); E.talk.classList.toggle('hide', !np || G.state !== 'play'); if (np) E.talk.textContent = `Talk to ${pal().name}`;
-  const sat = !inCar && seated(), ctx = inCar ? null : sat ? 'STAND UP' : actionLabel() || (benchNear() ? 'SIT' : null), lab = inCar ? 'GET OUT' : ctx && (sat || !nearestEnterable()) ? ctx : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && (!!nearestEnterable() || !!ctx));
+  const station = nearStation(), sat = !inCar && seated(), ctx = inCar ? null : sat ? 'STAND UP' : (station ? transitModeName(station.type) : actionLabel()) || (benchNear() ? 'SIT' : null), lab = inCar ? 'GET OUT' : ctx && (sat || station || !nearestEnterable()) ? ctx : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && (!!nearestEnterable() || !!ctx));
   let txt = '', tm = ''; const M = G.mission; if (M) { const st = M.def.st[M.si]; txt = st.l + (st.car && player.mode !== 'car' ? '. Get a car first' : ''); if (M.timer != null) { const s = Math.max(0, Math.ceil(M.timer)); tm = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }
   else if (G.story < STORY.length) txt = COMP.on ? `Talk to ${pal().name} (T) to start the next job` : `${pal().name} is waiting at the yellow marker`; else txt = 'Green $ markers have side jobs';
   if (G.state === 'dead' || G.state === 'cut') txt = ''; E.obj.classList.toggle('hide', !txt); setT('objt', txt); setT('timer', tm);

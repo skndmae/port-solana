@@ -199,6 +199,16 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <div class="row"><button class="go alt" id="dlgNo">Later</button><button class="go" id="dlgYes">Let's go</button></div>
 </div></div>
 
+<div id="stationTravel" class="ov hide" role="dialog" aria-modal="true" aria-labelledby="stationTitle" aria-describedby="stationStatus">
+ <div class="panel"><h2 id="stationTitle">U-Bahn</h2><p id="stationStatus" role="status"></p>
+ <div id="stationDestinations"></div><button class="go" id="stationCancel">Cancel</button></div>
+</div>
+<style>
+#stationTravel .panel{max-height:85dvh;overflow-y:auto;touch-action:pan-y}
+#stationDestinations{display:grid;gap:8px;margin:16px 0}
+#stationTravel button{min-height:48px;white-space:normal;touch-action:manipulation}
+#stationTravel button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
+</style>
 <div id="pause" class="ov hide"><div class="panel">
  <div class="logo">PAUSED</div>
  <button class="go" id="pResume">Resume</button>

@@ -1,6 +1,6 @@
 // GPS: search an address (street and house number), a street or a place, then follow the purple route along the roads.
 // The route is worked out on the road network (one-way streets respected) and redrawn every couple of seconds as you drive.
-import { CD, RE, RN, NAMES, POIS, BLD, linePt, nearestRoad } from './city.js';
+import { CD, RE, RN, NAMES, POIS, BLD, STATIONS, ENTRANCES, linePt, nearestRoad } from './city.js';
 
 const fold = s => s.toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/str\.?(\s|$)/g, 'strasse$1').replace(/[^a-z0-9]+/g, ' ').trim();
 const ADDR = (CD.addr || []).map(([x, y, s, h]) => ({ x, y, street: NAMES[s] || '', h: String(h), fs: fold(NAMES[s] || ''), fh: fold(String(h)).replace(/ /g, '') }));
@@ -17,6 +17,11 @@ const KINDS = { restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Snack bar',
 const PLACES = []; { const seen = new Set(); for (const p of POIS) { if (!p.name) continue; const k = p.name + '|' + p.kind; if (seen.has(k)) continue; seen.add(k); PLACES.push({ x: p.x, y: p.y, name: p.name, sub: KINDS[p.kind] || '', f: fold(p.name) }); } }
 // named buildings (churches, halls, malls, museums...), each name once
 const BUILDINGS = []; { const seen = new Set(); for (const b of BLD) { if (!b.name || b.name.length < 3 || seen.has(b.name)) continue; seen.add(b.name); BUILDINGS.push({ x: b.cx, y: b.cy, name: b.name, sub: 'Building', f: fold(b.name) }); } }
+const RAIL_STATIONS = STATIONS.filter(s => s.name).map(s => {
+  const entrances = ENTRANCES.filter(e => e.stationId === s.id);
+  const p = entrances.sort((a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y))[0] || s;
+  return { x: p.x, y: p.y, name: s.name, sub: s.type === 's' ? 'S-Bahn station' : s.type === 'h' ? 'H-Bahn station' : 'U-Bahn station', f: fold(s.name), al: (s.aliases || []).map(fold) };
+});
 // landmarks the map has no name for, plus other ways people write the names that it has
 const LAND = [
   { x: 49466, y: 42803, name: 'Florianturm', sub: 'Landmark', al: ['florian turm', 'fernsehturm', 'florian tower', 'tv tower'] },
@@ -37,7 +42,7 @@ export function gpsSearch(q) {
   const qs = f.replace(/ /g, '');
   const sc1 = (t, sq) => t === f ? 0 : t.startsWith(f) ? 1 : t.includes(' ' + f) ? 2 : t.includes(f) ? 3 : sq.includes(qs) && qs.length >= 4 ? 4 : 9;
   const score = s => { let b = sc1(s.f, s.f.replace(/ /g, '')); if (s.al) for (const a of s.al) b = Math.min(b, sc1(a, a.replace(/ /g, ''))); return b; };
-  const LISTS = [[GAME, null], [LAND, null], [STREETS, 'Street'], [PLACES, null], [BUILDINGS, null]], seen = new Set();
+  const LISTS = [[GAME, null], [LAND, null], [STREETS, 'Street'], [PLACES, null], [RAIL_STATIONS, null], [BUILDINGS, null]], seen = new Set();
   const put = (s, sub) => { const k = s.name + '|' + Math.round(s.x / 50) + '|' + Math.round(s.y / 50); if (seen.has(k)) return; seen.add(k); out.push({ x: s.x, y: s.y, name: s.name, sub: sub || s.sub || 'Place' }); };
   for (const [list, sub] of LISTS) {
     const hits = list.map(s => [score(s), s]).filter(a => a[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length);
