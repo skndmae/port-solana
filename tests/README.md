@@ -5,6 +5,7 @@ Scripts that open the game in a browser and check it still works. Run them after
 - `smoke.py`: the game starts, you can walk, drive, sit, wave, open the moves and pause menus, and switch to winter and back. Add `phone` to check the iPhone layout.
 - `stations.py`: fast travel. Every station can be reached and left again, the action button picks the right thing next to an entrance, and there are no trains during a police chase. Add `phone` for an iPhone held sideways.
 - `minimap_heading.py`: the white arrow on the minimap points where the player looks.
+- `streets.py`: streets have their asphalt everywhere on the map.
 - `app.py`: the home-screen app parts (kept on the device, works offline, save code, "New version ready").
 
 ## Run them on a Mac
@@ -22,6 +23,7 @@ Scripts that open the game in a browser and check it still works. Run them after
    python3 tests/smoke.py phone
    python3 tests/stations.py
    python3 tests/minimap_heading.py
+   python3 tests/streets.py
    python3 tests/app.py
    ```
 

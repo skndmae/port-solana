@@ -8,6 +8,7 @@ Map data © OpenStreetMap contributors, available under the Open Database Licens
 - `convert_overpass.py`: merges map pieces downloaded from the Overpass API into one extract.
 - `fix_trees.py`: moves street trees that the map puts inside a driving lane out to the kerb, and drops parking bays that would put a car through a trunk. `build_city.py` runs it at the end; `python3 tools/city/fix_trees.py assets/city.json` fixes an existing map without rebuilding it.
 - `link_stations.py`: names the stations outside the centre extract, links entrances that belong to no station yet, and gives street level stops a sign beside the footpath, so every station works for fast travel. `build_city.py` runs it at the end; `python3 tools/city/link_stations.py assets/city.json` fixes an existing map without rebuilding it.
+- `tile_ground.py`: cuts the driving surface, pavements, lawns and squares into the squares the game streams in (needs shapely). `build_city.py` runs it at the end; `python3 tools/city/tile_ground.py assets/city.json` fixes an existing map.
 - `data/outer_transit.json`: those outer stations (names from the stops on top of them) and the sign positions.
 - `data/centre_osm.json.gz`: the extract for today's map (Dortmund city centre inside the Wallring).
 
@@ -42,6 +43,20 @@ It writes `assets/city.json`. With the extract in `data/` the result is the same
    ```
 
 Then run `python3 tools/release.py` so phones offer the update.
+
+## The official buildings and ground
+
+Since December 2026 every building comes from the state's 3D city model (LoD2: land registry outline, measured height, true roof
+surfaces, use) and the colours of roofs and open ground from the official aerial photos. Streets, footpaths, trees, stops, shops and
+names still come from OpenStreetMap. The order after `build_city.py` (or on the map before this step):
+
+1. `sh tools/city/official/fetch.sh /tmp/ps-official` downloads the 49 squares of 1 km (about 1.1 GB, delete them afterwards).
+2. `cd /tmp/ps-official && python3 <repo>/tools/city/official/extract.py` packs the buildings into `lod2.jsonl.gz` (12 MB).
+3. `python3 tools/city/official/buildings.py /tmp/ps-official/lod2.jsonl.gz /tmp/ps-official/dop assets/city.json`
+4. `python3 tools/city/official/ground.py /tmp/ps-official/dop assets/city.json assets/tex/ground.jpg`
+
+Needs `numpy shapely pyproj mapbox-earcut opencv-python-headless`. Wall colours are in neither source: they are chosen per row of houses,
+unless OpenStreetMap or `js/looks.js` knows better. To give a building its real colours, add its address to `js/looks.js`.
 
 ## Rail station data
 

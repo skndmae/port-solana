@@ -37,7 +37,7 @@ export function facade(b, px, py, minLen) { return facade1(b, px, py, minLen, 2)
 function facade1(b, px, py, minLen, strict) {
   const r = b.ring, n = r.length / 2, sg = ringSign(r); let best = null, bs = 1e18;
   for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, ax = r[i * 2], ay = r[i * 2 + 1], dx = r[j * 2] - ax, dy = r[j * 2 + 1] - ay, len = Math.hypot(dx, dy); if (len < (minLen || 2.6 * K)) continue;
+    const j = (i + 1) % n, ax = r[i * 2], ay = r[i * 2 + 1], dx = r[j * 2] - ax, dy = r[j * 2 + 1] - ay, len = Math.hypot(dx, dy); if (len < (minLen || 2.6 * K) || (strict && b.ef[i] === '1')) continue;
     const nx = dy / len * sg, ny = -dx / len * sg, mx = ax + dx / 2, my = ay + dy / 2, tx = mx + nx * 4 * K, ty = my + ny * 4 * K;
     if (strict && buildingAt(tx, ty)) continue;
     if (strict > 1) { const onStreet = streetLevel(tx, ty), w = onStreet ? null : nearestWalk(tx, ty, 5 * K, e => e.kind !== 2 && e.kind !== 4); if (!onStreet && !w) continue; }

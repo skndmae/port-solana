@@ -69,6 +69,7 @@ Play it here: https://skndmae.github.io/port-solana/
 ## Credits
 
 - Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). The city data in `assets/city.json` is derived from OpenStreetMap and is shared under the same licence: https://www.openstreetmap.org/copyright
+- Buildings (outlines, heights, roofs, use) and the colours of roofs and open ground: 3D-Gebäudemodell LoD2 and Digitale Orthophotos, Geobasis NRW, Datenlizenz Deutschland - Zero - Version 2.0 (https://www.govdata.de/dl-de/zero-2-0).
 - U-Bahn entrance sign image: provided by the project owner.
 - Pedestrians: Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License.
 - Motion: Mixamo samples from the three.js examples.

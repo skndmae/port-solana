@@ -826,6 +826,8 @@ from fix_trees import fix as fix_trees   # street trees out of the driving lanes
 fix_trees(OUT)
 from link_stations import fix as link_stations   # names, entrances and signs for every station (see link_stations.py)
 link_stations(OUT)
+from tile_ground import fix as tile_ground   # the ground cut into streaming squares (see tile_ground.py)
+tile_ground(OUT)
 s = json.dumps(OUT, separators=(',', ':'))
 open(os.environ.get('DORT_OUT', os.path.join(HERE, '..', '..', 'assets', 'city.json')), 'w').write(s)   # plain JSON: the game fetches it (js/city.js)
 print('city.json bytes', len(s))

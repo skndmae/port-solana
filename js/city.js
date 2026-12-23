@@ -69,16 +69,27 @@ export function groundH(x, y) { return LOW.inside(x, y) ? STREET : KERB; }
 /* ---------- solids: buildings, the railway embankment, trees and furniture ---------- */
 export const BLD = [];
 const BG = makeGrid(128);
-CD.blds.forEach((b, id) => {
-  const ring = b[8], holes = b[10] || [], tops = b[9];
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
-  let top = b[4]; if (tops) for (const t of tops) top = Math.max(top, b[4] + t); if (b[11]) for (let i = 2; i < b[11].length; i += 3) top = Math.max(top, b[11][i]);
-  const o = { id, style: b[0], wall: b[1], roof: b[2], base: b[3], eave: b[4], rt: b[5], flags: b[6], name: b[7] >= 0 ? NAMES[b[7]] : '', ring, holes, tops, tris: b[11] || null, x0, y0, x1, y1, top, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+// The buildings are the land registry's (tools/city/official/buildings.py): whole tenths of a unit, points relative to the first corner.
+// A few landmarks the game builds on keep their older record (bldsOld).
+const abs = (r, x, y) => { const o = new Array(r.length); for (let i = 0; i < r.length; i += 2) { o[i] = (x + r[i]) / 10; o[i + 1] = (y + r[i + 1]) / 10; } return o; };
+const bounds = o => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = o.ring; for (let i = 0; i < r.length; i += 2) { if (r[i] < x0) x0 = r[i]; if (r[i] > x1) x1 = r[i]; if (r[i + 1] < y0) y0 = r[i + 1]; if (r[i + 1] > y1) y1 = r[i + 1]; }
+  o.x0 = x0; o.y0 = y0; o.x1 = x1; o.y1 = y1; o.cx = (x0 + x1) / 2; o.cy = (y0 + y1) / 2; return o; };
+const addBuilding = o => { BLD.push(o); if ((o.flags & 2) && o.base < 22) gAdd(BG, o.x0 - 34, o.y0 - 34, o.x1 + 34, o.y1 + 34, o.id); };
+export const KIND = { home: 1, garage: 2, roof: 3, hall: 4, office: 5, public: 6, church: 7, shed: 8, tank: 9 };
+for (const [style, wall, roof, nm, kind, x, y, ring, h, tops, ef, holes, rv, rt, steps] of CD.blds) {
+  let top = h / 10; if (rv) for (let i = 2; i < rv.length; i += 3) if (rv[i] / 10 > top) top = rv[i] / 10;
+  addBuilding(bounds({ id: BLD.length, style, wall, roof, kind, base: 0, eave: h / 10, rt: rv ? 1 : 0, flags: kind === KIND.roof ? 5 : 3, name: nm >= 0 ? NAMES[nm] : '', ring: abs(ring, x, y), holes: holes ? holes.map(q => abs(q, x, y)) : [],
+    et: tops || null, ef: ef || '', tris: null, top, ox: x, oy: y, rv, ri: rt, steps }));
+}
+for (const b of CD.bldsOld || []) {
+  let top = b[4]; if (b[9]) for (const t of b[9]) top = Math.max(top, b[4] + t); if (b[11]) for (let i = 2; i < b[11].length; i += 3) top = Math.max(top, b[11][i]);
+  const o = bounds({ id: BLD.length, style: b[0], wall: b[1], roof: b[2], kind: 0, base: b[3], eave: b[4], rt: b[5], flags: b[6], name: b[7] >= 0 ? NAMES[b[7]] : '', ring: b[8], holes: b[10] || [], tops: b[9] || null, et: null, ef: '', tris: b[11] || null, top });
   // the Dortmunder U: the map only has its outline and a low height, so give it its real bulk (about 46 m)
   if (/Dortmunder U/.test(o.name)) { o.eave = 46 * HK; o.top = Math.max(o.top, o.eave); }
-  BLD.push(o);
-  if ((o.flags & 2) && o.base < 22) gAdd(BG, x0 - 34, y0 - 34, x1 + 34, y1 + 34, id);
-});
+  addBuilding(o);
+}
+// the roof as triangles [x, y, height] * 3, worked out when a square of the city is built
+export function roofTris(b) { if (b.tris || !b.rv) return b.tris; const V = b.rv, o = new Array(b.ri.length * 3); let k = 0; for (const i of b.ri) { o[k++] = (b.ox + V[i * 3]) / 10; o[k++] = (b.oy + V[i * 3 + 1]) / 10; o[k++] = V[i * 3 + 2] / 10; } return o; }
 function pipRing(r, x, y) { let c = false; const n = r.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], yi = r[i * 2 + 1], xj = r[j * 2], yj = r[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
 export function inBuilding(b, x, y) { if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) return false; if (!pipRing(b.ring, x, y)) return false; for (const h of b.holes) if (pipRing(h, x, y)) return false; return true; }
 function nearEdge(b, x, y) {
