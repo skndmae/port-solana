@@ -55,8 +55,25 @@ names still come from OpenStreetMap. The order after `build_city.py` (or on the 
 3. `python3 tools/city/official/buildings.py /tmp/ps-official/lod2.jsonl.gz /tmp/ps-official/dop assets/city.json`
 4. `python3 tools/city/official/ground.py /tmp/ps-official/dop assets/city.json assets/tex/ground.jpg`
 
-Needs `numpy shapely pyproj mapbox-earcut opencv-python-headless`. Wall colours are in neither source: they are chosen per row of houses,
-unless OpenStreetMap or `js/looks.js` knows better. To give a building its real colours, add its address to `js/looks.js`.
+Needs `numpy shapely pyproj mapbox-earcut opencv-python-headless`.
+
+### Wall colours
+
+They are read from the state's 3D photo model (3D-Mesh, flown from the air) and kept in `data/wall_colours.json.gz`, by official building
+number, so step 3 above needs nothing more. To make that file again (needs `numpy pillow shapely` and a C compiler):
+
+```
+cd tools/city/official/walls
+python3 1_fetch.py /tmp/ps-mesh                                  # about 600 MB, delete it afterwards
+python3 2_edges.py /tmp/ps-official/lod2.jsonl.gz /tmp/ps-mesh
+python3 3_sample.py /tmp/ps-mesh
+python3 4_colours.py /tmp/ps-mesh ../../data/wall_colours.json.gz
+```
+
+What to expect: light, beige and grey walls are mostly right, and about half of the brick buildings are recognised as brick. The photos are
+overexposed, so white and cream look the same in them, and a building gets one colour even if its sides differ. A colour entered in
+OpenStreetMap comes before the one from the photos, and `js/looks.js` before both: to give a building its exact colours, add its address there.
+Buildings the photos do not show (mostly garages and sheds) still get a guessed colour.
 
 ## Rail station data
 

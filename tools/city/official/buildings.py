@@ -3,7 +3,8 @@
 # registry outline of every building with its measured height and true roof surfaces, and what the building is used for.
 #   python3 tools/city/official/buildings.py lod2.jsonl.gz [aerial photos folder] assets/city.json
 # fetch.sh and extract.py make lod2.jsonl.gz (see tools/city/README.md). Names, and colours someone entered in OpenStreetMap,
-# are carried over from the old buildings; roof colours are read from the official aerial photos.
+# are carried over from the old buildings; roof colours are read from the official aerial photos and wall colours from the official 3D
+# photo model (data/wall_colours.json.gz, made by walls.py).
 #
 # A building in city.json (all numbers are whole tenths of a game unit, points relative to the first corner x0, y0):
 #   [style, wall, roof, name, kind, x0, y0, ring[dx, dy, ...], height, tops, edges, holes, rv, rt, steps]
@@ -193,6 +194,7 @@ def shape(b, bodies, tree, geoms):
 
 def main(src, photos, target):
     with open(target, encoding='utf-8') as f: C = json.load(f)
+    with gzip.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'wall_colours.json.gz'), 'rt') as f: WALLS.update(json.load(f))
     K, X0, Y0 = C['K'], C['X0'], C['Y0']; T = Transformer.from_crs(25832, 4326, always_xy=True); kx = math.cos(math.radians(51.5140)) * 111320.0
     def g(pts):
         if not len(pts): return []
@@ -293,13 +295,28 @@ RENDER = ['#efece4', '#e9e4d8', '#f1eee8', '#e6dcc8', '#ddd6c9', '#e8dfca', '#d9
 BRICK = ['#8e4b3a', '#9c5a45', '#7a3f33', '#a5674f', '#84503f', '#6f4338', '#a87358']
 
 
+WALLS = {}   # official building number -> [wall colour, 1 if brick, 1 if the photo was too bright to tell white from cream]
+
+
+def photo_wall(b):
+    """The wall colour the 3D photo model shows (walls.py), for the building itself or else for the house it belongs to."""
+    return WALLS.get(b.gid) or WALLS.get(b.main.gid)
+
+
+def mix(a, b, t): return sum(int((a >> k & 255) * (1 - t) + (b >> k & 255) * t + .5) << k for k in (16, 8, 0))
+
+
 def look_of(b):
-    """Style and wall colour. Houses built as one row share both: picked by street, height and use, not per house."""
+    """Style and wall colour. A colour someone entered by hand comes first, then the one read from the photos. Only where neither
+    exists is it a guess, and then houses built as one row share it: picked by street, height and use, not per house."""
     s = b.addr[0][0] if b.addr else ''; m = b.main; key = f'{s}|{round(m.h / 2)}|{m.kind}' if s else f'{round(m.poly.centroid.x / 60)}|{round(m.poly.centroid.y / 60)}|{m.kind}'
     h = int(hashlib.md5(key.encode()).hexdigest()[:8], 16); pick = lambda p, k=0: int(p[(h >> k) % len(p)][1:], 16)
-    c = b.colour if b.colour is not None else b.main.colour
+    c = b.colour if b.colour is not None else b.main.colour; brick = None if c is None else (c >> 16 & 255) - (c & 255) > 45 and (c >> 16 & 255) < 190
+    if c is None and (w := photo_wall(b)):
+        c, brick = int(w[0][1:], 16), bool(w[1])
+        if w[2]: c = mix(c, pick(RENDER, 9), .35)   # white in the photo: any light plaster, so neighbours differ a little
     if b.kind == HOME:
-        brick = (h >> 5) % 100 < 24 if c is None else (c >> 16 & 255) - (c & 255) > 45 and (c >> 16 & 255) < 190
+        if brick is None: brick = (h >> 5) % 100 < 8
         return (1 if brick else 0), c if c is not None else pick(BRICK if brick else RENDER, 9)
     if b.kind == OFFICE: return (2 if b.h > 24 and (h >> 5) % 2 else 6), c if c is not None else pick(PAL[2] if b.h > 24 and (h >> 5) % 2 else PAL[6], 9)
     if b.kind == PUBLIC: return 3, c if c is not None else pick(PAL[3] + PAL[6], 9)
