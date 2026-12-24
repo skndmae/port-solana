@@ -7,7 +7,8 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { scene, camera, GQ } from './gfx.js';
 import { G, groundH, dist } from './core.js';
 import { pedPoseMode } from './people.js';
-import { makeArm } from './arms.js';
+import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
+import { restOf, Body, Chat, poseAt, beat } from './hands.js';
 
 const UNIT = 13.6 / 100;   // world units per centimetre
 const DIR = 'assets/people/';
@@ -22,32 +23,21 @@ for (const [s, k] of [['Left', 'L'], ['Right', 'R']]) {
 }
 const PARENT_OF = {}; for (const p in CHILD) PARENT_OF[CHILD[p]] = p;
 
-// poses made by pointing bones in a direction (model space: facing +Z, up +Y, the body's left is +X)
+// legs and back: bones pointed in a direction (model space: facing +Z, up +Y, the body's left is +X). Arms and hands: hands.js
 const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
+const SQUAT = { LeftUpLeg: V(.15, -.45, .88), RightUpLeg: V(-.15, -.45, .88), LeftLeg: V(.03, -.8, -.6), RightLeg: V(-.03, -.8, -.6) };
 const POSES = {
-  sit: { hip: [0, -.4, -.06], dirs: { LeftUpLeg: V(.12, -.05, 1), RightUpLeg: V(-.12, -.05, 1), LeftLeg: V(0, -1, .08), RightLeg: V(0, -1, .08),
-    LeftArm: V(.25, -.9, .35), RightArm: V(-.25, -.9, .35), LeftForeArm: V(.05, -.4, .92), RightForeArm: V(-.05, -.4, .92), LeftHand: V(.05, -.4, .92), RightHand: V(-.05, -.4, .92) } },
-  phone: { dirs: { RightArm: V(-.35, -.8, .45), RightForeArm: V(.42, .85, -.28), RightHand: V(.3, .9, -.3), LeftArm: V(.18, -.98, .05), LeftForeArm: V(.12, -.95, .28) } },
-  film: { dirs: { LeftArm: V(.35, -.5, .8), RightArm: V(-.35, -.5, .8), LeftForeArm: V(-.3, .3, .9), RightForeArm: V(.3, .3, .9), LeftHand: V(-.3, .3, .9), RightHand: V(.3, .3, .9) } },
-  argue: { dirs: { LeftArm: V(.6, -.55, .55), RightArm: V(-.6, -.55, .55), LeftForeArm: V(-.1, .15, 1), RightForeArm: V(.1, .15, 1) } },
-  // both hands on a phone at chest height (texting while walking or waiting)
-  text: { dirs: { RightArm: V(-.15, -.9, .38), RightForeArm: V(.5, .45, .74), RightHand: V(.45, .3, .84), LeftArm: V(.15, -.9, .38), LeftForeArm: V(-.5, .45, .74), LeftHand: V(-.45, .3, .84) } },
-  // crouched, arms shielding the head
-  cower: { hip: [0, -.38, -.1], dirs: { LeftUpLeg: V(.15, -.45, .88), RightUpLeg: V(-.15, -.45, .88), LeftLeg: V(.03, -.8, -.6), RightLeg: V(-.03, -.8, -.6),
-    Spine: V(0, .92, .4), Spine1: V(0, .85, .53), Spine2: V(0, .8, .6), LeftArm: V(.3, .2, .93), RightArm: V(-.3, .2, .93), LeftForeArm: V(-.7, .55, .45), RightForeArm: V(.7, .6, .4), LeftHand: V(-.5, .6, .6), RightHand: V(.5, .6, .6) } },
-  // crouched behind cover, gun held low
-  crouch: { hip: [0, -.36, -.08], dirs: { LeftUpLeg: V(.15, -.45, .88), RightUpLeg: V(-.15, -.45, .88), LeftLeg: V(.03, -.8, -.6), RightLeg: V(-.03, -.8, -.6),
-    Spine: V(0, .95, .3), Spine1: V(0, .92, .38), Spine2: V(0, .9, .42), LeftArm: V(.3, -.55, .78), RightArm: V(-.3, -.55, .78), LeftForeArm: V(-.2, .2, .96), RightForeArm: V(.2, .2, .96) } },
-  // fists up, a right jab, hands raised, a two-handed pistol aim
-  guard: { dirs: { LeftArm: V(.3, -.6, .7), RightArm: V(-.3, -.6, .7), LeftForeArm: V(-.25, .85, .45), RightForeArm: V(.25, .85, .45) } },
-  punch: { dirs: { LeftArm: V(.3, -.6, .7), LeftForeArm: V(-.25, .85, .45), RightArm: V(-.08, .06, 1), RightForeArm: V(0, .06, 1) } },
-  handsup: { dirs: { LeftArm: V(.6, .72, .15), RightArm: V(-.6, .72, .15), LeftForeArm: V(.08, 1, .05), RightForeArm: V(-.08, 1, .05) } },
-  aim: { dirs: { RightArm: V(-.12, .05, 1), RightForeArm: V(-.02, .05, 1), RightHand: V(0, .05, 1), LeftArm: V(.3, 0, .95), LeftForeArm: V(-.6, .05, .8) } },
-  // holding an umbrella handle in front of the shoulder
-  umbrella: { dirs: { RightArm: V(-.22, -.75, .62), RightForeArm: V(.1, .9, .42), RightHand: V(.1, .95, .3) } },
-  // arms folded
-  fold: { dirs: { LeftArm: V(.2, -.92, .3), RightArm: V(-.2, -.92, .3), LeftForeArm: V(-.9, .15, .42), RightForeArm: V(.9, .22, .48), LeftHand: V(-.8, .1, .3), RightHand: V(.8, .15, .35) } },
+  sit: { hip: [0, -.4, -.06], dirs: { LeftUpLeg: V(.12, -.05, 1), RightUpLeg: V(-.12, -.05, 1), LeftLeg: V(0, -1, .08), RightLeg: V(0, -1, .08) } },
+  // crouched and small; crouched behind cover
+  cower: { hip: [0, -.38, -.1], dirs: { ...SQUAT, Spine: V(0, .92, .4), Spine1: V(0, .85, .53), Spine2: V(0, .8, .6) } },
+  crouch: { hip: [0, -.36, -.08], dirs: { ...SQUAT, Spine: V(0, .97, .24), Spine1: V(0, .96, .28), Spine2: V(0, .95, .3) } },
+  // sunbathing, one knee up. Knocked out, in two ways: nothing holds anything up
+  lie: { dirs: { RightUpLeg: V(-.1, -.55, .83), RightLeg: V(-.04, -.74, -.67), LeftUpLeg: V(.07, -1, 0), LeftLeg: V(.05, -1, -.02) } },
+  limp: { dirs: { Spine: V(.03, 1, 0), Spine1: V(.06, 1, 0), RightUpLeg: V(-.2, -.97, .1), RightLeg: V(-.12, -.98, -.12), RightFoot: V(-.45, -.55, .7), LeftUpLeg: V(.42, -.82, .38), LeftLeg: V(.02, -.86, -.5), LeftFoot: V(.5, -.6, .6) } },
+  limp2: { dirs: { Spine: V(-.05, 1, 0), Spine1: V(-.1, 1, 0), RightUpLeg: V(-.34, -.9, .26), RightLeg: V(.1, -.9, -.42), RightFoot: V(-.5, -.5, .7), LeftUpLeg: V(.14, -.99, .03), LeftLeg: V(.16, -.98, -.08), LeftFoot: V(.55, -.5, .66) } },
 };
+// ways to stand about, picked per person and changed now and then (null: arms at the side)
+const REST = { m: [null, null, 'fold', 'hips', 'behind', 'clasp', 'gThink'], f: [null, null, 'fold', 'hip', 'clasp', 'clasp', 'gThink'], cop: [null, 'hips', 'fold', 'behind', 'clasp'] };
 
 let motion = null, index = null, loader = null;
 const templates = new Map();   // name -> template
@@ -74,6 +64,7 @@ export async function initCrowd() {
 function prepTemplate(name, gltf) {
   const root = gltf.scene; root.updateMatrixWorld(true);
   const bones = {}, order = []; root.traverse(o => { if (o.isBone) { bones[o.name] = o; order.push(o); } });
+  const rest = restOf(bones, n => MAP[n], root, 100);
   const restW = {}, restL = {}, pos = {}; for (const b of order) { restW[b.name] = b.getWorldQuaternion(new THREE.Quaternion()); restL[b.name] = b.quaternion.clone(); pos[b.name] = b.getWorldPosition(new THREE.Vector3()); }
   const parentW = b => b.parent && b.parent.isBone ? null : b.parent.getWorldQuaternion(new THREE.Quaternion());
   // rest pose differs per body (A-pose here, T-pose in the capture): rotate each bone so it points like the capture's rest pose
@@ -112,7 +103,7 @@ function prepTemplate(name, gltf) {
       const d = new THREE.Quaternion().setFromUnitVectors(motion.restDir[s], P.dirs[s]); list.push({ name: b.name, q: d.multiply(tpose[b.name]) }); }
     poses[pn] = { list, hip: P.hip ? toRootLocal(new THREE.Vector3(...P.hip).multiplyScalar(hipH)) : null }; }
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; const mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { m.envMapIntensity = .9; if (m.alphaTest > 0) m.alphaTest = .45; } } });
-  return { name, root, clips, poses, rootName: rootBone.name, users: 0, last: 0 };
+  return { name, root, rest, clips, poses, rootName: rootBone.name, users: 0, last: 0 };
 }
 
 async function loadTemplate(name) {
@@ -136,20 +127,23 @@ function makeActor(t) {
   for (const k of ['agreeAdd', 'headShakeAdd']) { act[k].blendMode = THREE.AdditiveAnimationBlendMode; act[k].setLoop(THREE.LoopOnce); }
   const bones = {}; model.traverse(o => { if (o.isBone) bones[o.name] = o; });
   const meshes = []; model.traverse(o => { if (o.isMesh) meshes.push(o); });
-  return { t, holder, pivot, model, mixer, act, bones, meshes, rootBone: bones[t.rootName], cur: null, ped: null, gestT: 2, poseW: 0, pose: null, lx: 0, ly: 0, spd: 0, sh: true };
+  return { t, holder, pivot, model, mixer, act, bones, meshes, hb: t.rest ? new Body(t.rest, bones, model) : null, chat: new Chat(), prop: {}, rootBone: bones[t.rootName], cur: null, ped: null, gestT: 2, poseW: 0, pose: null, lx: 0, ly: 0, spd: 0, sh: true };
 }
-function release(a) { if (a.ped) a.ped.actor = null; a.ped = null; a.holder.visible = false; if (a.gun) a.gun.visible = false; if (a.umb) a.umb.visible = false; a.t.users--; a.t.last = G.T; }
+function release(a) { if (a.ped) a.ped.actor = null; a.ped = null; a.holder.visible = false; hideProps(a); a.t.users--; a.t.last = G.T; }
+const hideProps = a => { for (const k in a.prop) a.prop[k].visible = false; }, scrap = a => { scene.remove(a.holder); for (const k in a.prop) scene.remove(a.prop[k]); };
 function play(a, name, fade) { if (a.cur === name) return; const nx = a.act[name]; if (!nx) return; nx.reset(); nx.setEffectiveWeight(1); nx.play(); if (a.cur) nx.crossFadeFrom(a.act[a.cur], fade, false); a.cur = name; }
 
-const ROLE_POLICE = /^Police_/;
+const SUMMER = /^(Sports|Female_Party|Female_Adult_(03|08|12|13|17)$|Male_Adult_(01|09|11|16)$)/;
+const ROLE_POLICE = /^Police_/, ROLE_SEK = /^Police_(Male_02|Female_01)$/;   // the special unit wears helmets; street officers do not
 // who is out depends on the hour: office workers by day, party clothes at night, joggers early and late
-const WEIGHT = n => { const h = G.hour, day = h > 7 && h < 19, night = h > 21 || h < 4; let w = /^(Female_Adult|Male_Adult|Business|Sports|Female_Party)/.test(n) ? 1 : /^(Fire|Military|Pilot)/.test(n) ? .12 : .3;
-  if (/^Business/.test(n)) w *= day ? 1.4 : .3; if (/^Female_Party/.test(n)) w *= night ? 3 : .25; if (/^Sports/.test(n)) w *= (h > 6 && h < 10) || (h > 17 && h < 21) ? 1.6 : .7; if (/^(Construction|Gardener|Delivery|Chef|Wood)/.test(n)) w *= day ? 1 : .2; return w; };
+const WEIGHT = n => { const h = G.hour, day = h > 7 && h < 19, night = h > 21 || h < 4; let w = /^(Female_Adult|Male_Adult|Business|Sports|Female_Party)/.test(n) ? 1 : /^Fire/.test(n) ? .001 : /^Pilot_(Female|Male_03)/.test(n) ? .001 : /^Pilot/.test(n) ? .08 : /^Medical/.test(n) ? .12 : .3;
+  if (/^Business/.test(n)) w *= day ? 1.4 : .3; if (/^Female_Party/.test(n)) w *= night ? 3 : .25; if (G.winter && SUMMER.test(n)) w *= .04;   // no shorts in the snow
+  if (/^Sports/.test(n)) w *= (h > 6 && h < 10) || (h > 17 && h < 21) ? 1.6 : .7; if (/^(Construction|Gardener|Delivery|Chef|Wood)/.test(n)) w *= day ? 1 : .2; return w; };
 function weighted(list) { let t = 0; for (const m of list) t += WEIGHT(m.n); let r = Math.random() * t; for (const m of list) { r -= WEIGHT(m.n); if (r <= 0) return m.n; } return list[list.length - 1].n; }
 function pickModel(p) {
   // only bodies already in memory are handed out, so nobody waits; new faces stream in on the side
   if (p.pin) return templates.has(p.pin) ? p.pin : null;
-  const ready = [...templates.values()].filter(t => !pinned.has(t.name) && (p.cop ? ROLE_POLICE.test(t.name) : !ROLE_POLICE.test(t.name)) && (templates.size > 8 || t.users < 2));
+  const ready = [...templates.values()].filter(t => !pinned.has(t.name) && (p.cop ? ROLE_POLICE.test(t.name) && ROLE_SEK.test(t.name) === !!p.swat : !ROLE_POLICE.test(t.name)) && (templates.size > 8 || t.users < 2));
   if (!ready.length) return null;
   // favour bodies nobody nearby is wearing, so twins are rare
   // friends walking together never share a body
@@ -168,15 +162,16 @@ const parallel = () => templates.size < 6 ? 3 : 1;
 function pump(L) {
   for (const n of pinned) if (!templates.has(n) && !loading.has(n) && !broken.has(n)) { if (queue[0] !== n) { queue = queue.filter(q => q !== n); queue.unshift(n); } break; }
   if (queue.length || loading.size >= parallel()) return;
-  const pol = [...templates.keys(), ...loading].filter(n => ROLE_POLICE.test(n)).length;
+  const have = [...templates.keys(), ...loading], pol = have.filter(n => ROLE_POLICE.test(n) && !ROLE_SEK.test(n)).length;
+  if (G.wanted >= 4 && have.filter(n => ROLE_SEK.test(n)).length < 2) { const c = index.filter(m => ROLE_SEK.test(m.n) && !have.includes(m.n)); if (c.length) { queue.push(c[0].n); return; } }
   const fresh = index.filter(m => !templates.has(m.n) && !loading.has(m.n) && !ROLE_POLICE.test(m.n));
-  if (pol < 2) { const c = index.filter(m => ROLE_POLICE.test(m.n) && !templates.has(m.n) && !loading.has(m.n)); if (c.length) { queue.push(weighted(c)); return; } }
+  if (pol < 3) { const c = index.filter(m => ROLE_POLICE.test(m.n) && !ROLE_SEK.test(m.n) && !templates.has(m.n) && !loading.has(m.n)); if (c.length) { queue.push(weighted(c)); return; } }
   if (templates.size + loading.size < L.cache) { if (fresh.length) queue.push(weighted(fresh)); return; }
   // full: every so often swap the least used body for someone new
   if (G.T - rotateT > 20 && fresh.length) { const idle = [...templates.values()].filter(t => t.users <= 0 && !pinned.has(t.name) && !ROLE_POLICE.test(t.name)).sort((x, y) => x.last - y.last);
     if (idle.length) { rotateT = G.T; dropTemplate(idle[0]); queue.push(weighted(fresh)); } }
 }
-function dropTemplate(t) { for (let i = actors.length - 1; i >= 0; i--) if (actors[i].t === t) { if (actors[i].ped) release(actors[i]); scene.remove(actors[i].holder); if (actors[i].gun) scene.remove(actors[i].gun); if (actors[i].umb) scene.remove(actors[i].umb); actors.splice(i, 1); }
+function dropTemplate(t) { for (let i = actors.length - 1; i >= 0; i--) if (actors[i].t === t) { if (actors[i].ped) release(actors[i]); scrap(actors[i]); actors.splice(i, 1); }
   t.root.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { if (m.map) m.map.dispose(); m.dispose(); } } }); templates.delete(t.name); }
 const LIMITS = { low: { n: 8, r: 300, cache: 12 }, medium: { n: 16, r: 440, cache: 22 }, high: { n: 26, r: 580, cache: 36 } };
 
@@ -198,6 +193,33 @@ function lookBones(a, yaw, pitch, face) {
     b.parent.getWorldQuaternion(_qw); _qp.copy(_qw).invert().multiply(_qd).multiply(_qw); b.quaternion.premultiply(_qp); b.updateMatrixWorld(true); }
 }
 
+/* ---------- arms, hands and what they hold ---------- */
+// an umbrella, built round its handle: eight panels, eight ribs, a hooked grip. +z is up the stick
+let UMB = null;
+function makeUmbrella() {
+  if (!UMB) { const N = 8, P = [], I = []; P.push(0, 0, 9.9); for (let r = 1; r <= 4; r++) for (let k = 0; k < N * 2; k++) { const a = k / (N * 2) * Math.PI * 2, t = r / 4, rib = k % 2 === 0, R = 7.6 * Math.sin(t * 1.18) / Math.sin(1.18) * (rib ? 1 : .93), z = 9.9 - 3 * (1 - Math.cos(t * 1.18)) / (1 - Math.cos(1.18)) + (rib ? 0 : .34 * t); P.push(Math.cos(a) * R, Math.sin(a) * R, z); }
+    const M2 = N * 2, id = (r, k) => 1 + (r - 1) * M2 + k % M2; for (let k = 0; k < M2; k++) { I.push(0, id(1, k), id(1, k + 1)); for (let r = 1; r < 4; r++) I.push(id(r, k), id(r + 1, k), id(r + 1, k + 1), id(r, k), id(r + 1, k + 1), id(r, k + 1)); }
+    let c = new THREE.BufferGeometry(); c.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); c.setIndex(I); c = c.toNonIndexed(); c.computeVertexNormals();
+    const hook = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1.1), new THREE.Vector3(0, .12, -1.7), new THREE.Vector3(0, .62, -1.95), new THREE.Vector3(0, 1.05, -1.6)]), 16, .15, 7);
+    UMB = { c, st: new THREE.CylinderGeometry(.06, .06, 9.6, 6).rotateX(Math.PI / 2).translate(0, 0, 5.4), h: hook, sm: new THREE.MeshStandardMaterial({ color: '#8d9298', roughness: .35, metalness: .7 }), hm: new THREE.MeshStandardMaterial({ color: '#2b1d14', roughness: .5 }) }; }
+  const g = new THREE.Group(), can = new THREE.Mesh(UMB.c, new THREE.MeshStandardMaterial({ color: ['#b8433d', '#2b5f9e', '#d3a72e', '#17181b', '#17181b', '#8f5a74', '#2f7a70', '#5a5f66'][Math.random() * 8 | 0], roughness: .6, side: THREE.DoubleSide })); can.castShadow = true; g.add(can, new THREE.Mesh(UMB.st, UMB.sm), new THREE.Mesh(UMB.h, UMB.hm)); return g;
+}
+const MAKE = { phone: makePhone, umb: makeUmbrella, pistol: () => makeArm('pistol'), smg: () => makeArm('smg') }, _mz = new THREE.Vector3();
+const prop = (a, k) => { let o = a.prop[k]; if (!o) { o = a.prop[k] = MAKE[k](); scene.add(o); } return o; };
+// id: the arm pose, ph: how far through it, h: { phone, umb, gun } what is in the hands, T: how fast the arms change over
+function crowdArms(a, dt, id, ph, h, T, S) {
+  const B = a.hb; hideProps(a); if (!B) return; const P = id && poseAt(id, ph);
+  if (P) { a.armP = P; a.armK = id; a.armW = Math.min(1, a.armW + dt * (T < .1 ? 14 : 6)); } else a.armW = Math.max(0, a.armW - dt * 5); if (a.armW <= .01) { B.gk = { R: null, L: null }; return; }
+  let Q = S ? beat(a.armP, S) : a.armP; if (a.ped.dog && P) Q = { ...Q, L: LEASH }; const w = a.armW, wS = w * w * (3 - 2 * w); B.start(); B.back(Q.S, wS); if (Q.H) B.nod(Q.H, wS);
+  const umb = P && h.umb ? poseAt('umbrella', 0).R : null, key = a.armK + (umb ? '+u' : ''); B.side('R', umb || Q.R, wS); B.glide('R', key, dt, T);
+  let m = null; if (h.gun) { m = prop(a, h.gun); B.grip('R', 'gun', 1); B.held('R', 'gun', m); m.visible = true; const k = 1 - (G.T - (a.ped.shotAt ?? -9)) / .12; if (k > 0) { m.rotateX(-.13 * k); m.position.addScaledVector(_mz.set(0, 0, 1).applyQuaternion(m.quaternion), -.45 * k); } } else if (umb && w > .5) { m = prop(a, 'umb'); B.held('R', 'umb', m); m.visible = true; m = null; }
+  if (m && Q.sup) { const s2 = SECOND[h.gun]; B.join('L', m, s2.at, s2.f, s2.p, s2.g, s2.e, wS); } else B.side('L', Q.L, wS); B.glide('L', key, dt, T);
+  if (m) { m.updateMatrixWorld(true); _mz.set(...MUZZLE[h.gun]).applyMatrix4(m.matrixWorld); const z = a.ped.muz || (a.ped.muz = {}); z.x = _mz.x; z.y = _mz.z; z.h = _mz.y; z.t = G.T; }
+  if (h.phone && w > .55 && !umb) { const o = prop(a, 'phone'); B.phone('R', o); o.visible = true; }
+}
+
+// the hand that holds the dog's lead, and where it is (people.js draws the lead from there)
+const LEASH = { at: [.32, -.58, .34], w: [.15, .75, .6], k: [-.3, -.55, .78], g: 'umb', e: [.5, -.7, -.5] };
 let loadClock = 0;
 export function updateCrowd(raw) {
   if (!crowdReady) return;
@@ -214,8 +236,8 @@ export function updateCrowd(raw) {
   for (const p of keep) {
     if (p.actor) continue; p.mdl = !p.pin && templates.has(p.mdl) && templates.get(p.mdl).users < 2 ? p.mdl : pickModel(p); if (p.mdl && !p.biz && /^Business/.test(p.mdl)) { p.biz = 1; p.hurry = Math.max(p.hurry || 0, .7); p.spd = Math.max(p.spd, 22); }
     const t = p.mdl && templates.get(p.mdl); if (!t) continue;
-    let a = actors.find(x => !x.ped && x.t === t); if (!a) { if (actors.length >= L.n + 8) { const spare = actors.findIndex(x => !x.ped); if (spare >= 0) { const s = actors[spare]; scene.remove(s.holder); if (s.gun) scene.remove(s.gun); if (s.umb) scene.remove(s.umb); actors.splice(spare, 1); } } a = makeActor(t); actors.push(a); }
-    a.ped = p; p.actor = a; t.users++; a.cur = null; a.lx = p.x; a.ly = p.y; a.spd = 0; a.poseW = 0;
+    let a = actors.find(x => !x.ped && x.t === t); if (!a) { if (actors.length >= L.n + 8) { const spare = actors.findIndex(x => !x.ped); if (spare >= 0) { scrap(actors[spare]); actors.splice(spare, 1); } } a = makeActor(t); actors.push(a); }
+    a.ped = p; p.actor = a; t.users++; a.cur = null; a.lx = p.x; a.ly = p.y; a.spd = 0; a.poseW = 0; a.armW = 0; a.armP = null; a.legP = null; a.rest = undefined; a.gk = 0; if (a.hb) a.hb.gk = { R: null, L: null };
   }
   // over budget (quality lowered): forget unused bodies
   if (templates.size > L.cache) { const idle = [...templates.values()].filter(t => t.users <= 0 && !pinned.has(t.name)).sort((x, y) => x.last - y.last); for (const t of idle.slice(0, templates.size - L.cache)) dropTemplate(t); }
@@ -223,49 +245,53 @@ export function updateCrowd(raw) {
   const dt = Math.min(.1, raw) * (G.ts || 1);
   for (const a of actors) { if (!a.ped) continue; const p = a.ped, gy = groundH(p.x, p.y), sc = UNIT * (p.sc || 1);
     const mv = Math.hypot(p.x - a.lx, p.y - a.ly) / Math.max(dt, 1e-3); a.spd += (Math.min(mv, 400) - a.spd) * Math.min(1, dt * 6); a.lx = p.x; a.ly = p.y;
-    const m = pedPoseMode(p); let clip = 'idle', pose = null, lie = false, ts = 1;
+    const m = pedPoseMode(p); let clip = 'idle', pose = null, leg = null, ph = 0, lie = false, ts = 1;
     let walky = false;
     switch (m) {
       case 'walk': case 'cross': case 'return': case 'wander': case 'argueWalk': case 'textWalk': walky = true; clip = a.spd > 48 ? 'run' : 'walk'; ts = clip === 'run' ? THREE.MathUtils.clamp(a.spd / 58, .8, 1.8) : THREE.MathUtils.clamp(a.spd / 20, .6, 2); if (a.spd < 4) clip = 'idle', ts = 1; if (m === 'textWalk') pose = 'text'; break;
       case 'run': case 'jog': case 'cop': case 'dodge': clip = 'run'; ts = THREE.MathUtils.clamp((a.spd || 90) / 58, .8, 1.9); break;
-      case 'sit': pose = 'sit'; break;
-      case 'lie': case 'down': lie = true; ts = .15; break;
+      case 'sit': leg = 'sit'; pose = a.sitP === undefined ? (a.sitP = Math.random() < .3 ? 'text' : 'sit') : a.sitP; break;
+      case 'lie': lie = true; ts = .15; leg = pose = 'lie'; break;
+      case 'down': lie = true; ts = .15; leg = p.x * 7 % 2 > 1 ? 'limp2' : 'limp'; pose = 'limp'; break;
       case 'phone': case 'call': pose = 'phone'; break;
       case 'film': case 'photo': pose = 'film'; break;
-      case 'cower': pose = 'cower'; break;
-      case 'crouch': pose = 'crouch'; break;
-      case 'fold': pose = 'fold'; break;
-      case 'guard': pose = 'guard'; break;
-      case 'punch': pose = 'punch'; break;
-      case 'handsup': pose = 'handsup'; break;
-      case 'aim': pose = 'aim'; break;
+      case 'cower': pose = leg = 'cower'; break;
+      case 'crouch': pose = 'cover'; leg = 'crouch'; break;
+      case 'punch': { if (p.swingT > (a.swL || 0) + .05) a.swN = (a.swN || 0) + 1; a.swL = p.swingT; pose = ['jab', 'cross', 'hook'][(a.swN || 0) % 3]; ph = Math.min(1, Math.max(0, 1 - p.swingT / .35)); break; }
+      case 'fold': case 'guard': case 'handsup': case 'text': case 'clap': case 'cheer': case 'shrug': case 'point': case 'wave': case 'eat': pose = m; break;
+      case 'aim': pose = p.swat ? 'aimS' : 'aimP'; break;
       case 'argue': pose = 'argue'; break;
       case 'dance': clip = (p.ph || 0) % 2 > 1 ? 'samba' : 'dance'; break;
       default: clip = 'idle'; if ((m === 'wait' || m === 'idle') && p.txt > 0) pose = 'text';
     }
+    if (p.mode === 'stumble' && p.hitBy !== 'rise') pose = 'shoved';
+    if (pose === 'argue' || pose === 'clap' || pose === 'wave' || pose === 'cheer') { a.loop = (a.loop || Math.random()) + dt / (pose === 'argue' ? 3.6 : pose === 'clap' ? .42 : .8); ph = a.loop % 1; }
     const umb = G.rain > .3 && p.umb && !p.cop && (walky || m === 'wait' || m === 'idle') && !lie && clip !== 'run'; if (umb) pose = 'umbrella';
-    if (a.cur === null) { play(a, clip, 0); a.act[clip].time = Math.random() * a.act[clip].getClip().duration; } else play(a, clip, .3);
+    // somebody with nothing to do stands the way people stand; somebody talking uses the hands
+    const far = Math.hypot(p.x - cp.x, p.y - cp.z) > 330, still = !walky && clip === 'idle' && !lie && !leg; let bob = 0;
+    if (!pose && still && !far && (m === 'chat' || m === 'talk' || m === 'vendor' || p.sayT > 0)) { const g = a.chat.step(dt, true, m === 'talk' && G.state === 'cut' && G.cut && G.cut.lines[G.cut.i] ? G.cut.lines[G.cut.i][1] : undefined); if (g) { pose = g; bob = a.chat.bob(); } } else a.chat.step(dt, false);
+    if (!pose && still && !far && !(p.sayT > 0) && m !== 'talk') { if (a.rest === undefined || (a.restT -= dt) <= 0) { const L2 = p.cop ? REST.cop : /Female/.test(a.t.name) ? REST.f : REST.m; a.rest = L2[Math.random() * L2.length | 0]; a.restT = 5 + Math.random() * 12; } pose = a.rest; }
+    if (a.cur === null) { a.sitP = undefined; play(a, clip, 0); a.act[clip].time = Math.random() * a.act[clip].getClip().duration; } else play(a, clip, .3);
     a.act[a.cur].timeScale = ts;
-    const talky = m === 'chat' || m === 'talk' || m === 'vendor' || m === 'argue' || ((walky || m === 'idle' || m === 'wait') && p.sayT > 0 && !pose);
+    const talky = m === 'chat' || m === 'talk' || m === 'vendor' || m === 'argue' || ((walky || m === 'idle' || m === 'wait') && p.sayT > 0);
     if (talky) { a.gestT -= dt; if (a.gestT <= 0) { a.gestT = (m === 'argue' ? .9 : 1.8) + Math.random() * 2; const g = a.act[Math.random() < (m === 'argue' ? .35 : .7) ? 'agreeAdd' : 'headShakeAdd']; g.reset(); g.setEffectiveWeight(m === 'argue' ? .9 : walky ? .4 : .6); g.play(); } }
     const sh = GQ.level !== 'low' && Math.hypot(p.x - cp.x, p.y - cp.z) < 280; if (sh !== a.sh) { a.sh = sh; for (const o of a.meshes) o.castShadow = sh; }
-    a.holder.visible = true; a.holder.position.set(p.x, gy, p.y); a.holder.rotation.set(0, Math.PI / 2 - (p.ha ?? p.a), 0); a.holder.scale.setScalar(sc);
+    a.holder.visible = G.state !== 'play' || Math.hypot(p.x - cp.x, p.y - cp.z) > 11;   // nobody's head inside the camera
+    a.holder.position.set(p.x, gy, p.y); a.holder.rotation.set(0, Math.PI / 2 - (p.ha ?? p.a), 0); a.holder.scale.setScalar(sc);
     a.pivot.rotation.x += ((lie ? -Math.PI / 2 : 0) - a.pivot.rotation.x) * Math.min(1, dt * 8); a.pivot.position.y = lie ? 12 : 0;
     // the mixer only writes a bone when its value changed since last frame, and the pose and look-at below are added on
     // top: a bone left alone kept last frame's extra turn and the next one on top (heads twisting up, arms swinging across,
     // then snapping back). Clearing the mixer's memory of the last frame makes it write every bone every frame
     { const k = a.mixer._accuIndex; for (const pm of a.mixer._bindings) { const s = pm.valueSize, o = k * s + s; pm.buffer.fill(NaN, o, o + s); } }
     a.mixer.update(dt);
-    a.poseW += ((pose ? 1 : 0) - a.poseW) * Math.min(1, dt * 6); if (pose) a.pose = pose; if (a.pose && a.poseW > .01) applyPose(a, a.pose, a.poseW);
-    if (!lie && p.lw > .02) { a.holder.updateMatrixWorld(true); lookBones(a, p.lyaw * p.lw, p.lpitch * p.lw, p.ha ?? p.a); }
-    // umbrellas in the rain
-    if (umb && !a.umb) { const g = new THREE.Group(), col = new THREE.Color(['#ff5f57', '#2f80ed', '#ffd23f', '#111111', '#ff7eb6', '#1f9e8f'][Math.random() * 6 | 0]);
-      const can = new THREE.Mesh(new THREE.ConeGeometry(8.5, 3, 14, 1, true), new THREE.MeshStandardMaterial({ color: col, roughness: .55, side: THREE.DoubleSide })); can.position.y = 11.5; can.castShadow = true;
-      const st = new THREE.Mesh(new THREE.CylinderGeometry(.16, .16, 12, 5).translate(0, 5.5, 0), new THREE.MeshStandardMaterial({ color: '#2a2a2a', roughness: .5 })); g.add(can, st); a.umb = g; scene.add(g); }
-    if (a.umb) { a.umb.visible = umb; if (umb) { const h = a.bones.Bip01_R_Hand; if (h) h.getWorldPosition(a.umb.position); } }
-    // officers carry a pistol once they draw
-    const armed = (p.cop || p.gun) && (p.aiming || (p.inCov && p.mode !== 'ko')) && !lie; if (armed && !a.gun) { a.gun = makeArm('pistol'); scene.add(a.gun); }
-    if (a.gun) { a.gun.visible = armed; if (armed) { const h = a.bones.Bip01_R_Hand; if (h) { h.getWorldPosition(a.gun.position); a.gun.scale.setScalar(1); const ha = p.ha ?? p.a; a.gun.lookAt(a.gun.position.x + Math.cos(ha), a.gun.position.y, a.gun.position.z + Math.sin(ha)); } } }
+    a.poseW += ((leg ? 1 : 0) - a.poseW) * Math.min(1, dt * (lie ? 5 : 6)); if (leg) a.legP = leg; if (a.legP && a.poseW > .01) applyPose(a, a.legP, a.poseW);
+    if (!lie && p.lw > .02) { const k = pose === 'phone' || pose === 'text' ? .3 : 1; a.holder.updateMatrixWorld(true); lookBones(a, p.lyaw * p.lw * k, p.lpitch * p.lw * k, p.ha ?? p.a); }
+    // officers carry their gun once they draw
+    const armed = (p.cop || p.gun) && (p.aiming || (p.inCov && p.mode !== 'ko')) && !lie, gun = armed ? p.swat ? 'smg' : 'pistol' : null; if (armed && !(pose && poseAt(pose, 0).sup)) pose = p.swat ? 'lowS' : 'lowP';
+    const dog = p.dog && p.dog.lead === p && !lie && clip !== 'run' && !far; if (dog && !pose) pose = 'lead';
+    if (pose !== a.pose) { a.pose = pose; a.poseN = (a.poseN || 0) + 1; }
+    crowdArms(a, dt, pose, ph, { phone: pose === 'phone' || pose === 'film' || pose === 'text', umb, gun }, /^(jab|cross|hook|shoved)$/.test(pose) ? .06 : pose === 'guard' || armed ? .16 : .3, bob);
+    if (dog && a.hb) { const h = a.bones.Bip01_L_Finger2; if (h) p.dog.hand = h.getWorldPosition(p.dog.hand || new THREE.Vector3()), p.dog.handT = G.T; }
   }
 }
 export function crowdStats() { return { actors: actors.filter(a => a.ped).length, pooled: actors.length, templates: templates.size, queue: queue.length, times: times.slice(-6) }; }

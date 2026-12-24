@@ -7,10 +7,11 @@ import { hurtPed, witness, aimedAt } from './people.js';
 import { dmg as carDmg } from './vehicles.js';
 import { sfx } from './audio.js';
 import { toast, keys, wasted, stopInputs } from './game.js';
+import { muzzleOf } from './avatars.js';
 import { camTargets, destroyCam, heliTarget, hitHeli } from './crime.js';
 
 export const WEAPONS = [
-  { id: 'fist', name: 'Fists', short: 'FISTS', dmg: 16, reach: 10, rate: .42, dur: .42, hit: .14, pose: 'punch', kind: 'melee' },
+  { id: 'fist', name: 'Fists', short: 'FISTS', dmg: 16, reach: 10, rate: .42, dur: .42, hit: .14, pose: 'jab', kind: 'melee' },
   { id: 'bat', name: 'Bat', short: 'BAT', dmg: 42, reach: 14, rate: .72, dur: .62, hit: .3, pose: 'swing', kind: 'heavy' },
   { id: 'crowbar', name: 'Crowbar', short: 'CROWBAR', dmg: 46, reach: 13, rate: .78, dur: .62, hit: .3, pose: 'swing', kind: 'heavy' },
   { id: 'knife', name: 'Knife', short: 'KNIFE', dmg: 55, reach: 10, rate: .5, dur: .45, hit: .2, pose: 'stab', kind: 'blade' },
@@ -85,7 +86,7 @@ function trace(x0, y0, ang, R) {
     for (const c of G.cars) if (!c.gone && c !== player.car && Math.abs(c.x - x) < c.l && Math.abs(c.y - y) < c.l && inCar(c, x, y)) return { x, y, h: 8, car: c }; }
   return { x: x0 + cx * R, y: y0 + cy * R, h: 12 };
 }
-function muzzle() { const a = player.a; return { x: player.x + Math.cos(a) * 9 - Math.sin(a) * 1.6, y: player.y + Math.sin(a) * 9 + Math.cos(a) * 1.6, h: groundH(player.x, player.y) + 18.5 }; }
+function muzzle() { const a = player.a, z = muzzleOf(G.ci); if (z) return z; return { x: player.x + Math.cos(a) * 9 - Math.sin(a) * 1.6, y: player.y + Math.sin(a) * 9 + Math.cos(a) * 1.6, h: groundH(player.x, player.y) + 18.5 }; }
 export function hitCar(c, d, x, y, h) { carDmg(c, d); puff(x, y, h, [1, .82, .45], 4); }
 function fire(w) {
   const inv = ammoOf(w); if (A.reloadT > 0) return;
@@ -110,6 +111,8 @@ function startReload(w) { if (A.reloadT > 0) return; A.reloadT = w.reload; sfx('
 const STAM = { fist: 11, bat: 20, crowbar: 18, knife: 9 };
 function startMelee(w) {
   const cost = STAM[w.id] || 12; A.tired = G.stam < cost; G.stam = Math.max(0, G.stam - cost); A.restT = .7;
+  // a string of blows, not the same one over and over
+  A.combo = A.readyT > .9 ? (A.combo || 0) + 1 : 0; A.readyT = 2.2; A.move = w.id === 'fist' ? ['jab', 'cross', 'hook', 'jab', 'upper'][A.combo % 5] : w.kind === 'heavy' ? ['swing', 'swing', 'chop'][A.combo % 3] : w.pose;
   A.t = 0; A.w = w; A.struck = false; A.cd = w.rate * (A.tired ? 1.8 : 1); A.tgt = pickTarget(w); sfx('swing');
   if (A.tgt) player.a = Math.atan2(A.tgt.y - player.y, A.tgt.x - player.x);
 }
@@ -125,8 +128,10 @@ function meleeStrike(w) {
 
 /* ---------- the player gets hurt ---------- */
 // an armed local shooting back: less accurate than the police
+// the end of the barrel in somebody's hand (or about there, for people too far away to have one)
+function gunTip(p, ha) { p.shotAt = G.T; const z = p.muz; return z && G.T - z.t < .15 ? [z.x, z.y, z.h] : [p.x + Math.cos(ha) * 7, p.y + Math.sin(ha) * 7, groundH(p.x, p.y) + 18 * (p.sc || 1)]; }
 export function npcFire(p) {
-  const q = ppos(), d = dist(p.x, p.y, q.x, q.y), ha = Math.atan2(q.y - p.y, q.x - p.x), mx = p.x + Math.cos(ha) * 7, my = p.y + Math.sin(ha) * 7, mh = groundH(p.x, p.y) + 18 * (p.sc || 1);
+  const q = ppos(), d = dist(p.x, p.y, q.x, q.y), ha = Math.atan2(q.y - p.y, q.x - p.x), [mx, my, mh] = gunTip(p, ha);
   flash(mx, my, mh); sfx('copshot', clamp(1.15 - d / 500, .2, 1)); const run = player.mode === 'foot' && Math.hypot(player.vx, player.vy) > 100, th = groundH(q.x, q.y) + (player.mode === 'car' ? 8 : 15);
   if (Math.random() < (player.mode === 'car' ? .3 : run ? .12 : .22) * clamp(1.2 - d / 280, .35, 1)) { tracer(mx, my, mh, q.x, q.y, th); hitPlayer(rnd(5, 9), p); }
   else { const off = rnd(6, 14) * (Math.random() < .5 ? -1 : 1); tracer(mx, my, mh, q.x - Math.sin(ha) * off + Math.cos(ha) * 25, q.y + Math.cos(ha) * off + Math.sin(ha) * 25, th + rnd(-4, 4)); }
@@ -140,7 +145,7 @@ export function hitPlayer(d, src) {
 }
 // officers at three stars or more take aim and fire
 function copFire(p) {
-  const q = ppos(), d = dist(p.x, p.y, q.x, q.y), ha = Math.atan2(q.y - p.y, q.x - p.x), mx = p.x + Math.cos(ha) * 7, my = p.y + Math.sin(ha) * 7, mh = groundH(p.x, p.y) + 18 * (p.sc || 1);
+  const q = ppos(), d = dist(p.x, p.y, q.x, q.y), ha = Math.atan2(q.y - p.y, q.x - p.x), [mx, my, mh] = gunTip(p, ha);
   flash(mx, my, mh); sfx('copshot', clamp(1.15 - d / 500, .2, 1));
   const run = player.mode === 'foot' && Math.hypot(player.vx, player.vy) > 100, hc = player.mode === 'car' ? .45 : run ? .2 : .32, th = groundH(q.x, q.y) + (player.mode === 'car' ? 8 : 15);
   if (Math.random() < hc * clamp(1.2 - d / 300, .4, 1) * (p.inCov ? .8 : 1)) { tracer(mx, my, mh, q.x, q.y, th); hitPlayer(p.swat ? rnd(9, 14) : rnd(6, 10), p); }
@@ -189,7 +194,7 @@ function buy(it) {
 export function updateCombat(dt) {
   const w = curW(), foot = player.mode === 'foot';
   G.gunOut = !!w.gun && foot && G.state === 'play';
-  A.cd -= dt; A.noiseT -= dt; A.aimNoteT -= dt; A.lockT -= dt; A.aimT -= dt; A.shotT -= dt; A.regenT -= dt; A.outT -= dt;
+  A.cd -= dt; A.noiseT -= dt; A.aimNoteT -= dt; A.lockT -= dt; A.aimT -= dt; A.shotT -= dt; A.regenT -= dt; A.outT -= dt; A.readyT = Math.max(0, (A.readyT || 0) - dt); if (A.aimT > 0) A.readyT = 2.2; if (A.readyT < .5 && G.state === 'play' && G.peds.some(p => p.foe && p.mode === 'fight' && dist(p.x, p.y, player.x, player.y) < 60)) A.readyT = .5;
   if (G.state === 'play' && foot && player.downT <= 0) {
     if (A.reloadT > 0) { A.reloadT -= dt; if (A.reloadT <= 0 && w.gun) { const inv = ammoOf(w), take = Math.min(w.clip - inv.clip, inv.ammo); inv.clip += take; inv.ammo -= take; } }
     if (mp && !mp.held && performance.now() - mp.t > 220) { mp.held = true; setAttack(true); }   // mouse held still: keep attacking
@@ -217,9 +222,13 @@ export function updateCombat(dt) {
 export function heroAct() {
   const w = curW(); if (player.mode !== 'foot' || G.state === 'dead') return null;
   if (player.surr) return { pose: 'handsup', ph: 0, w: 1, wpn: null };
-  if (w.gun) { const aiming = A.aimT > 0 || (alive(A.tgt) && A.lockT > 0) || A.held; return { pose: w.pose, ph: 0, w: aiming ? 1 : 0, wpn: w.id, gun: 1 }; }
-  if (A.w === w && A.t < w.dur) { const ph = A.t / w.dur; return { pose: w.pose, ph, w: ph < .85 ? 1 : (1 - ph) / .15, wpn: w.id }; }
-  return { pose: w.pose, ph: 0, w: 0, wpn: w.id };
+  if (G.state !== 'play') return null;   // nobody holds a bat through a conversation
+  if (w.gun) { const aiming = A.aimT > 0 || (alive(A.tgt) && A.lockT > 0) || A.held, re = A.reloadT > 0 ? 1 - A.reloadT / w.reload : 0, run = player.moving && player.run;
+    return { on: aiming || re > 0, pose: re ? (w.id === 'smg' ? 'lowS' : 'lowP') : aiming ? w.pose : w.id === 'smg' ? 'lowS' : run ? null : A.readyT > 0 ? 'lowP' : null, ph: 0, w: 1, wpn: w.id, gun: 1, reload: re, kick: Math.max(0, A.shotT / .1), quick: aiming ? .13 : .28 }; }
+  if (A.w === w && A.t < w.dur) return { on: true, pose: A.move || w.pose, ph: A.t / w.dur, w: 1, wpn: w.id, quick: .06 };
+  // still in the fight: fists stay up, the bat stays on the shoulder
+  if (A.readyT > 0 && !(player.moving && player.run)) return { on: true, pose: w.kind === 'heavy' ? 'batReady' : w.id === 'knife' ? 'knifeReady' : 'guard', ph: 0, w: 1, wpn: w.id, quick: .16 };
+  return { pose: null, ph: 0, w: 0, wpn: w.id };
 }
 // HUD: health, armour, equipment and ammo
 const H = {}; const set = (k, v) => { if (H[k] !== v) { H[k] = v; const el = $(k); if (el) el.textContent = v; } };

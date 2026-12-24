@@ -3,6 +3,7 @@
 // passenger seat in a chase and backs you up in a fight. A heart meter grows with time and things you do together and
 // drops when you ignore their texts or leave them behind. Romance is optional: it changes the small moments
 // (holding hands, a kiss, warmer texts), never how hard the game is.
+import { muzzleOf } from './avatars.js';
 import { G, player, ppos, dist, rnd, pick, clamp, angDiff, save, groundH, pushOut, photoSpots, CLUB, LOOKOUT } from './core.js';
 import { buildingAt } from './city.js';
 import { camera } from './gfx.js';
@@ -126,7 +127,7 @@ function driveBy(dt) {
 }
 function combat(dt) {
   const t = G.wanted >= 2 || G.peds.some(p => p.mode === 'shoot' && !p.cop) ? findTarget(C.x, C.y, 240, false) : null;
-  if (t) { C.aim = t; C.mode = 'idle'; C.spd = 0; C.a = Math.atan2(t.y - C.y, t.x - C.x); C.shootT -= dt; if (C.shootT <= 0) { C.shootT = rnd(.7, 1.15); shootAt(t, C.x + Math.cos(C.a) * 6, C.y + Math.sin(C.a) * 6, groundH(C.x, C.y) + 17, t.inCov && !t.aiming ? .12 : .32); }
+  if (t) { C.aim = t; C.mode = 'idle'; C.spd = 0; C.a = Math.atan2(t.y - C.y, t.x - C.x); C.shootT -= dt; if (C.shootT <= 0) { C.shootT = rnd(.7, 1.15); const z = muzzleOf(1 - G.ci) || { x: C.x + Math.cos(C.a) * 6, y: C.y + Math.sin(C.a) * 6, h: groundH(C.x, C.y) + 17 }; shootAt(t, z.x, z.y, z.h, t.inCov && !t.aiming ? .12 : .32); }
     if (C.lineT <= 0) { C.lineT = rnd(7, 11); subtitle(pal().name, pick(['Cover me!', 'Behind the car!', 'I am with you!', 'Watch your left!'])); } return true; }
   C.aim = null;
   // someone throwing punches at you: step in
@@ -134,7 +135,7 @@ function combat(dt) {
   if (!f) return false;
   const dx = f.x - C.x, dy = f.y - C.y, d = Math.hypot(dx, dy); C.a = Math.atan2(dy, dx);
   if (d > 9) { const st = Math.min(130 * dt, d - 8); C.x += dx / d * st; C.y += dy / d * st; C.spd = 130; C.mode = 'run'; }
-  else { C.spd = 0; C.mode = 'idle'; C.punchT -= dt; if (C.punchT <= 0) { C.punchT = rnd(.75, 1.05); C.swing = .35; setTimeout(() => { if (!f.gone && f.mode !== 'ko' && dist(f.x, f.y, C.x, C.y) < 13) { hurtPed(f, rnd(11, 17), 'melee', C.x, C.y); sfx('punch'); } }, 140); } }
+  else { C.spd = 0; C.mode = 'idle'; C.punchT -= dt; if (C.punchT <= 0) { C.punchT = rnd(.75, 1.05); C.swing = .35; C.swN = (C.swN || 0) + 1; setTimeout(() => { if (!f.gone && f.mode !== 'ko' && dist(f.x, f.y, C.x, C.y) < 13) { hurtPed(f, rnd(11, 17), 'melee', C.x, C.y); sfx('punch'); } }, 140); } }
   if (C.lineT <= 0) { C.lineT = rnd(6, 9); subtitle(pal().name, pick(['Back off!', 'Hey! Hands off!', 'You picked the wrong two!'])); }
   return true;
 }

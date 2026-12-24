@@ -230,7 +230,7 @@ export function useItem() {
   if (G.state !== 'play' || G.hp <= 0) return; if (G.hp >= 100) { toast('You feel fine.', 1.5); return; }
   const kit = G.items.kit > 0 && (G.hp < 55 || !G.items.snack), snack = !kit && G.items.snack > 0;
   if (!kit && !snack) { toast('Nothing to eat. Food carts and kiosks sell snacks, Tidewater Arms sells first aid.', 4); return; }
-  if (kit) { G.items.kit--; G.hp = Math.min(100, G.hp + 50); sfx('pickup'); toast('First aid +50', 1.6); } else { G.items.snack--; G.hp = Math.min(100, G.hp + 20); sfx('eat'); toast('Snack +20', 1.6); }
+  if (kit) { G.items.kit--; G.hp = Math.min(100, G.hp + 50); sfx('pickup'); toast('First aid +50', 1.6); } else { G.items.snack--; G.hp = Math.min(100, G.hp + 20); G.eatT = 1.5; sfx('eat'); toast('Snack +20', 1.6); }
   save();
 }
 

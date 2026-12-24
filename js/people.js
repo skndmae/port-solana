@@ -893,8 +893,23 @@ const PG = {
 const IM = {}; for (const k in PG) { const n = ['thigh', 'shin', 'shoe', 'uarm', 'farm'].includes(k) ? MAXP * 2 : MAXP; IM[k] = instanced(PG[k], PM, n, k !== 'phone'); const c = new THREE.Color(1, 1, 1); for (let i = 0; i < n; i++) IM[k].setColorAt(i, c); IM[k].count = 0; }
 IM.phone.material = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: .6, roughness: .3 });
 // dogs
-const DG = { body: cap(1.6, 5).rotateZ(Math.PI / 2), head: new THREE.SphereGeometry(1.7, 10, 8), leg: cap(.5, 2.6).translate(0, -1.6, 0), tail: cap(.35, 3).translate(0, 1.6, 0) };
-const DIM = {}; for (const k in DG) { const n = k === 'leg' ? 120 : 30; DIM[k] = instanced(DG[k], PM, n, true); const c = new THREE.Color(1, 1, 1); for (let i = 0; i < n; i++) DIM[k].setColorAt(i, c); DIM[k].count = 0; }
+// a real dog shape: deep chest, tucked belly, neck, muzzle, ears, bent hind legs. The dark parts (nose, eyes) stay dark on any coat
+const DG = (() => {
+  const W = [1, 1, 1], DK = [.03, .025, .025], SH = [.72, .7, .68], at = (g, x, y, z) => g.translate(x, y, z);
+  // rings along x: [x, y, half height, half width]
+  const loft = L => { const N = 12, P = [], I = []; L.forEach(([x, y, h, w]) => { for (let k = 0; k < N; k++) { const a = k / N * TAU; P.push(x, y + Math.sin(a) * h, Math.cos(a) * w); } }); for (let r = 0; r < L.length - 1; r++) for (let k = 0; k < N; k++) { const a = r * N + k, b = r * N + (k + 1) % N; I.push(a, b, a + N, b, b + N, a + N); }
+    const c0 = P.length / 3; P.push(L[0][0] - .1, L[0][1], 0); const c1 = c0 + 1, m = (L.length - 1) * N, e = L[L.length - 1]; P.push(e[0] + .1, e[1], 0); for (let k = 0; k < N; k++) { I.push(c0, (k + 1) % N, k); I.push(c1, m + k, m + (k + 1) % N); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); return g; };
+  const ear = z => at(new THREE.SphereGeometry(.72, 8, 6).scale(.42, 1.15, .3).rotateX(z > 0 ? -.35 : .35), -.55, .35, z), one = L => mergeGeometries(L.map(([g, c]) => tint(g, c)));
+  return {
+    body: one([[loft([[-4.1, .7, .5, .45], [-3.6, .65, 1.15, 1.05], [-2.4, .45, 1.35, 1.2], [-.8, .35, 1.25, 1.1], [.9, .05, 1.65, 1.3], [2.3, .15, 1.7, 1.25], [3.2, .75, 1.35, .95], [4, 1.7, 1.05, .78], [4.5, 2.5, .8, .66]]), W], [at(new THREE.TorusGeometry(.98, .13, 6, 16).scale(1, 1, .82).rotateY(Math.PI / 2).rotateZ(-.75), 3.85, 1.75, 0), [.5, .06, .05]]]),
+    head: one([[loft([[-1.3, .1, .55, .55], [-.85, .2, 1.05, .98], [0, .22, 1.12, 1.02], [.75, .05, .85, .78], [1.15, -.18, .58, .55], [2.1, -.3, .48, .46], [2.55, -.32, .3, .32]]), W], [ear(.95), SH], [ear(-.95), SH], [at(new THREE.SphereGeometry(.24, 8, 6), 2.62, -.12, 0), DK], [at(new THREE.SphereGeometry(.17, 8, 6), .92, .42, .52), DK], [at(new THREE.SphereGeometry(.17, 8, 6), .92, .42, -.52), DK]]),
+    leg: one([[new THREE.CylinderGeometry(.62, .34, 2.2, 8).translate(0, -1, 0), W], [new THREE.CylinderGeometry(.33, .27, 1.7, 8).translate(0, -2.85, 0), W], [new THREE.SphereGeometry(.42, 8, 6).scale(1.35, .7, 1).translate(.2, -3.6, 0), W]]),
+    tail: one([[new THREE.CylinderGeometry(.14, .32, 3, 7).translate(0, 1.4, 0), W], [new THREE.SphereGeometry(.15, 7, 5).translate(0, 2.9, 0), W]]),
+  };
+})();
+const PMV = new THREE.MeshStandardMaterial({ roughness: .86, vertexColors: true }), LEAD = instanced(new THREE.CylinderGeometry(.07, .07, 1, 5).translate(0, .5, 0), new THREE.MeshStandardMaterial({ color: 0x5a1712, roughness: .7 }), 30, false); LEAD.count = 0; const _la = new THREE.Vector3(), _lb = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
+const DIM = {}; for (const k in DG) { const n = k === 'leg' ? 120 : 30; DIM[k] = instanced(DG[k], PMV, n, true); const c = new THREE.Color(1, 1, 1); for (let i = 0; i < n; i++) DIM[k].setColorAt(i, c); DIM[k].count = 0; }
 const _m = {}; for (const k of ['B', 'H', 'T', 'X', 'Y', 'Z', 'O', 'S']) _m[k] = new THREE.Matrix4();
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), _s = new THREE.Vector3(), _c = new THREE.Color();
 function seg(parent, ox, oy, oz, ex, ey, ez, out) { _e.set(ex, ey, ez, 'XYZ'); _q.setFromEuler(_e); _p.set(ox, oy, oz); _m.O.compose(_p, _q, ONE); return out.multiplyMatrices(parent, _m.O); }
@@ -936,13 +951,15 @@ export function syncPeds() {
   }
   for (const k in IM) { const m = IM[k]; m.count = ['thigh', 'shin', 'shoe', 'uarm', 'farm'].includes(k) ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (colDirty && m.instanceColor) m.instanceColor.needsUpdate = true; }
   // dogs
-  let dn = 0;
+  let dn = 0, ln = 0;
   for (const d of G.dogs) { if (dn >= 30 || Math.abs(d.x - cp.x) > 900 || Math.abs(d.y - cp.z) > 900) continue; const gy = groundH(d.x, d.y), s = Math.sin(d.ph);
     _e.set(0, -d.a, 0); _q.setFromEuler(_e); _p.set(d.x, gy, d.y); _m.B.compose(_p, _q, _s.set(d.sc, d.sc, d.sc));
-    seg(_m.B, 0, 4.6, 0, 0, 0, 0, _m.H); DIM.body.setMatrixAt(dn, _m.H); seg(_m.H, 4.6, 1.6, 0, 0, 0, 0, _m.X); DIM.head.setMatrixAt(dn, _m.X); seg(_m.H, -3.8, .6, 0, 0, 0, -.9 + Math.sin(G.T * 9) * .3, _m.X); DIM.tail.setMatrixAt(dn, _m.X);
-    let li = 0; for (const [lx, lz, ph] of [[2.8, 1.1, 0], [2.8, -1.1, Math.PI], [-2.8, 1.1, Math.PI], [-2.8, -1.1, 0]]) { seg(_m.H, lx, -.6, lz, 0, 0, Math.sin(d.ph + ph) * .6, _m.X); DIM.leg.setMatrixAt(dn * 4 + li++, _m.X); }
+    seg(_m.B, 0, 4.55 + Math.abs(s) * .12, 0, 0, 0, Math.sin(d.ph * 2) * .02, _m.H); DIM.body.setMatrixAt(dn, _m.H); seg(_m.H, 4.95, 3.15, 0, 0, Math.sin(G.T * .7 + d.x) * .25, -.12 + Math.sin(d.ph) * .05, _m.X); DIM.head.setMatrixAt(dn, _m.X); seg(_m.H, -4, 1, 0, 0, Math.sin(G.T * 11) * .35, .75, _m.X); DIM.tail.setMatrixAt(dn, _m.X);
+    let li = 0; for (const [lx, lz, ph, b0] of [[2.35, .85, 0, .02], [2.35, -.85, Math.PI, .02], [-2.7, .8, Math.PI, -.06], [-2.7, -.8, 0, -.06]]) { const walk = G.T - (d.mvT ?? -9) < .2 ? 1 : 0; if (d.lph !== d.ph) { d.lph = d.ph; d.mvT = G.T; } seg(_m.H, lx, -.62, lz, 0, 0, b0 + Math.sin(d.ph + ph) * .5 * walk, _m.X); DIM.leg.setMatrixAt(dn * 4 + li++, _m.X); }
+    if (d.hand && G.T - d.handT < .2) { _la.set(3.9, 1.9, 0).applyMatrix4(_m.H); _lb.copy(d.hand).sub(_la); const L = _lb.length(); if (L < 40) { _q.setFromUnitVectors(UPV, _lb.divideScalar(L)); _m.X.compose(_la, _q, _s.set(1, L, 1)); LEAD.setMatrixAt(ln++, _m.X); } }
     if (d.cc !== dn) { d.cc = dn; for (const k of ['body', 'head', 'tail']) setCol(DIM[k], dn, d.col); for (let l = 0; l < 4; l++) setCol(DIM.leg, dn * 4 + l, d.col); }
     blob(d.x, d.y, gy, 9, 5, d.a); dn++; }
+  LEAD.count = ln; LEAD.instanceMatrix.needsUpdate = true;
   for (const k in DIM) { const m = DIM[k]; m.count = k === 'leg' ? dn * 4 : dn; m.instanceMatrix.needsUpdate = true; if (colDirty && m.instanceColor) m.instanceColor.needsUpdate = true; }
   colDirty = false;
   talk.sort((a, b) => dist(a.x, a.y, cp.x, cp.z) - dist(b.x, b.y, cp.x, cp.z)); bubbles(G.state === 'cut' ? [] : talk);

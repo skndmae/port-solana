@@ -14,14 +14,15 @@ const col = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, stuf
 const bx = (l, h, w, x, y, z, c) => { const g = new THREE.BoxGeometry(l, h, w); g.translate(x, y, z); return tint(g, col(c)); }, cy = (r, h, x, y, z, c, r2) => { const g = new THREE.CylinderGeometry(r2 ?? r, r, h, 10); g.translate(x, y, z); return tint(g, col(c)); };
 const make = L => { const m = new THREE.Mesh(mergeGeometries(L), stuff); m.castShadow = true; m.visible = false; m.frustumCulled = false; scene.add(m); return m; };
 const KINDS = {
-  box: () => [bx(8, 6.5, 7, 0, 0, 0, '#b98d5a'), bx(8.2, .3, 1.4, 0, 3.2, 0, '#d9c69a'), bx(8.1, 1.6, .1, 0, .4, 3.55, '#8a6238')],
-  papers: () => [bx(8, 5, 6, 0, 0, 0, '#e9e6dc'), bx(8.2, 5.2, .8, 0, 0, 0, '#3a4a5a'), bx(3.4, .2, 4.6, -1.6, 2.55, 0, '#2b2b2b')],
-  tray: () => [cy(4.6, .5, 0, 0, 0, '#aeb6bd'), ...[[1.8, 0], [-1.6, 1.4], [-.6, -2], [1.2, 2.4]].map(([x, z]) => cy(.55, 2.6, x, 1.5, z, '#f0d98a', .9))],
+  box: () => [bx(5, 4.6, 6, 0, 0, 0, '#b98d5a'), bx(5.06, .12, 1.1, 0, 2.28, 0, '#d9c69a'), bx(.1, 1.2, 1.12, 2.5, 1.7, 0, '#d9c69a'), bx(2.2, .9, .08, 0, .2, 3.01, '#8a6238')],
+  papers: () => [bx(4.2, 3.4, 5.6, 0, 0, 0, '#e9e6dc'), bx(4.3, 3.5, .7, 0, 0, 0, '#3a4a5a'), bx(2.9, .2, 4.2, -.4, 1.75, 0, '#2b2b2b')],
+  tray: () => [cy(2.9, .18, 0, 0, 0, '#aeb6bd'), cy(3, .1, 0, .12, 0, '#c9d0d6'), ...[[1.2, 0], [-1, .9], [-.4, -1.3], [.7, 1.6]].map(([x, z]) => cy(.3, 1.7, x, 1, z, '#f0d98a', .48))],
 };
 const POOL = {}; let used = {};
-export function thing(kind, x, h, y, a = 0) { const L = POOL[kind] || (POOL[kind] = []), i = used[kind] = (used[kind] ?? -1) + 1, m = L[i] || (L[i] = make(KINDS[kind]())); m.visible = true; m.position.set(x, h, y); m.rotation.y = -a; }
+export function thing(kind, x, h, y, a = 0) { const L = POOL[kind] || (POOL[kind] = []), i = used[kind] = (used[kind] ?? -1) + 1, m = L[i] || (L[i] = make(KINDS[kind]())); m.visible = true; m.position.set(x, h, y); m.rotation.set(0, -a, 0); return m; }
 export function thingsClear() { for (const k in POOL) for (const m of POOL[k]) m.visible = false; used = {}; }
-export const inHands = kind => { if (player.mode === 'foot') thing(kind, player.x + Math.cos(player.a) * 6.4, groundH(player.x, player.y) + (kind === 'tray' ? 13.4 : 11.6), player.y + Math.sin(player.a) * 6.4, player.a); };
+// carried by the hero: a first guess here, then syncHeroes (game.js) puts it between the hands
+export const inHands = kind => { if (player.mode === 'foot') G.carry = { kind, t: G.T, m: thing(kind, player.x + Math.cos(player.a) * 6.4, groundH(player.x, player.y) + (kind === 'tray' ? 13.4 : 11.6), player.y + Math.sin(player.a) * 6.4, player.a) }; };
 
 // yellow flags over a crowd
 let flagM = null, flagN = 0; const FL = 40, dm = new THREE.Object3D();
@@ -97,7 +98,7 @@ Object.assign(BL, {
     enter(st, M) { M.items = (typeof st.items === 'function' ? st.items() : st.items).map(p => ({ ...clear({ x: p.x, y: p.y }, 5), got: false })); M.has = null; M.n = 0; M.palT = st.pal || 15; },
     tick(st, M, dt) {
       const to = typeof st.to === 'function' ? st.to() : st.to, foot = player.mode === 'foot', K = st.kind || 'box'; M.to = to; thingsClear(); G.load = !!M.has;
-      for (const p of M.items) if (!p.got) thing(K, p.x, groundH(p.x, p.y) + 3.4, p.y, p.x * .37); if (M.has) inHands(K); for (let i = 0; i < Math.min(M.n, 6); i++) thing(K, to.x + (i % 3 - 1) * 9, groundH(to.x, to.y) + 3.4 + (i / 3 | 0) * 6.6, to.y + 2, 0);
+      for (const p of M.items) if (!p.got) thing(K, p.x, groundH(p.x, p.y) + (K === 'box' ? 2.35 : 1.8), p.y, p.x * .37); if (M.has) inHands(K); for (let i = 0; i < Math.min(M.n, 6); i++) thing(K, to.x + (i % 3 - 1) * 9, groundH(to.x, to.y) + (K === 'box' ? 2.35 : 1.8) + (i / 3 | 0) * (K === 'box' ? 4.7 : 3.7), to.y + 2, 0);
       if (foot && !M.has) { const p = M.items.find(p => !p.got && near(p, player, 15)); if (p) { p.got = true; M.has = p; sfx('step'); if (st.say && Math.random() < .7) { const l = pick(st.say); subtitle(l[0], l[1], 3); } } }
       else if (foot && M.has && near(to, player, st.r || 26)) { M.has = null; M.n++; sfx('chime'); }
       if ((M.palT -= dt) <= 0) { const p = M.items.find(p => !p.got); if (p) { p.got = true; M.n++; sfx('step'); } M.palT = st.pal || 15; }

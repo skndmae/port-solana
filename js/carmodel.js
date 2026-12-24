@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const PAINT = 0, GLASS = 1, LAMP = 2, TRIM = 3;
+const PAINT = 0, GLASS = 1, LAMP = 2, TRIM = 3, BLUE = 4;   // blue: the band along a German police car
 const D = Math.PI / 180, WHITE = [1, 1, 1], TRIMC = [.011, .012, .014];   // linear, so this is near black
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -19,7 +19,7 @@ class Builder {
   constructor(groups) { this.g = []; for (let i = 0; i < groups; i++) this.g.push({ p: [], n: [], c: [] }); }
   // the winding follows the normals, so callers never need to care about it
   tri(m, a, b, c, na, nb, nc, col) {
-    if (m === TRIM) { m = PAINT; col = TRIMC; }
+    if (m === TRIM) { m = PAINT; col = TRIMC; } else if (m === BLUE) { m = PAINT; col = [.012, .08, .415]; }
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
     if (fx * fx + fy * fy + fz * fz < 1e-10) return;
@@ -207,7 +207,7 @@ function body(B, s, q) {
     if (h === s0) return s.rugged || !arch ? TRIM : PAINT;     // sills and bumper lips
     if (h < s1) {
       if (s.rugged && arch) return TRIM;                       // black wheel arch flares
-      if (s.type === 'police' && xm > lo && xm < hi) return GLASS; // black doors
+      if (s.type === 'police' && xm > lo && xm < hi) return BLUE;
     }
     return PAINT;
   };
@@ -374,7 +374,8 @@ export function carInfo(type, t) {
   const s = spec(type, t), [h0, h1] = lampY(s, 1, s.hl), [t0, t1] = lampY(s, -1, s.tl), hy = (h0 + h1) / 2, ty = (t0 + t1) / 2;
   const hz = (s.hlIn * endSec(s, 1).b.hw + zAt(s, s.hx, hy)) / 2, tz = s.tlIn ? (s.tlIn * endSec(s, -1).b.hw + zAt(s, -s.hx, ty)) / 2 : zAt(s, -s.hx, ty) - 2;
   const roofX = s.type === 'van' || s.type === 'bus' ? s.xA - 3.5 : (s.xA + s.xC) / 2;
-  return { hl: [s.hx + .5, hy, hz], tl: [-s.hx - .5, ty, tz], roofX, roofY: cabAt(s, roofX) };
+  const dy = (s.sill + s.bh) / 2 + .7, dx = (s.wx[0] + s.wx[1]) / 2;
+  return { door: [dx, dy, Math.max(...[-4.5, 0, 4.5].flatMap(d => [-.9, 0, .9].map(e => zAt(s, dx + d, dy + e))))], hl: [s.hx + .5, hy, hz], tl: [-s.hx - .5, ty, tz], roofX, roofY: cabAt(s, roofX) };
 }
 
 // wheel: groups 0 rubber (tyre and the dark inner barrel), 1 metal (rim, spokes, hub)

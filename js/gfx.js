@@ -351,6 +351,12 @@ function prism(g, cx, cz, r, y0, y1, n, cs, ct) {
 }
 const flat = (g, x0, x1, z0, z1, y, c) => face(g, [[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], [0, 1, 0], col3(c), null);
 function toGeo(g) { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3)); b.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3)); b.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2)); b.computeBoundingSphere(); return b; }
+// things that hang over the pavement (awnings, shop boards) melt away when the camera is right behind them, instead of filling the picture
+function nearFade(m, from, to) {
+  const prev = m.onBeforeCompile, key = prev ? prev.toString() : ''; m.customProgramCacheKey = () => key + 'near' + from + '-' + to;
+  m.onBeforeCompile = (sh, r) => { if (prev) prev.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  { float nz = smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, 1.0 / gl_FragCoord.w); if (nz < .999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= nz) discard; }`); }; return m;
+}
 export function instanced(geom, mat, n, shadow) { const m = new THREE.InstancedMesh(geom, mat, n); m.frustumCulled = false; if (shadow) { m.castShadow = true; m.receiveShadow = true; } scene.add(m); return m; }
 // colour a geometry (non-indexed) for merging with vertex colours
 export function tint(geo, rgb) { const g = geo.index ? geo.toNonIndexed() : geo; const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = rgb[0]; a[i * 3 + 1] = rgb[1]; a[i * 3 + 2] = rgb[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); return g; }
@@ -583,7 +589,7 @@ function buildStatic() {
   const atlas = canvasTex(CW * cols, CH * rows, x => { x.fillStyle = '#16181c'; x.fillRect(0, 0, CW * cols, CH * rows);
     names.forEach((n, i) => { const X = (i % cols) * CW, Y = (i / cols | 0) * CH, hue = [...n].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 6; x.fillStyle = ['#f4efe4', '#ffd23f', '#7fd3ff', '#ff8f8f', '#9cf2b8', '#ffb46b'][hue];
       x.font = `800 ${n.length > 14 ? 34 : 44}px Outfit, Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, X + CW / 2, Y + CH / 2 + 2, CW - 20); }); });
-  const sg = GB(), ag = GB(), signMat = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true }); signGlowMats.push(signMat);
+  const sg = GB(), ag = GB(), signMat = nearFade(new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true }), 34, 52); signGlowMats.push(signMat);
   for (const a of awnings) {
     const i = names.indexOf(a.name), u0 = (i % cols) / cols, u1 = u0 + 1 / cols, v1 = 1 - (i / cols | 0) / rows, v0 = v1 - 1 / rows, tx = a.ny, tz = -a.nx, w = a.w, h = .55 * HK * 1.2;
     const sw = Math.min(w, Math.max(3.2 * K, a.name.length * .55 * K)), y0 = a.awn ? KB + 3.45 * HK : KB + 2.66 * HK, bh = a.awn ? h * 1.6 : .66 * HK, ox = a.x + a.nx * .25, oz = a.y + a.ny * .25;   // boards without an awning sit on the shop's fascia
@@ -598,7 +604,7 @@ function buildStatic() {
       // valance
       wallQ(ag, D[0], D[2], Cc[0], Cc[2], yA - .35 * HK, yA, yA - .35 * HK, yA, a.nx, a.ny, c, .005, .005, .005, .005, .005, .005); }
   }
-  { const m = new THREE.Mesh(toGeo(sg), signMat); scene.add(m); const am = new THREE.Mesh(toGeo(ag), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, side: THREE.DoubleSide })); am.castShadow = true; am.receiveShadow = true; scene.add(am); }
+  { const m = new THREE.Mesh(toGeo(sg), signMat); scene.add(m); const am = new THREE.Mesh(toGeo(ag), nearFade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, side: THREE.DoubleSide }), 34, 52)); am.castShadow = true; am.receiveShadow = true; scene.add(am); }
   // wall signs and neon
   for (const s of signs) { const tex = canvasTex(512, 100, x => { x.fillStyle = s.bg; x.fillRect(0, 0, 512, 100); x.fillStyle = s.fg; x.font = '900 60px Outfit, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s.t, 256, 54, 490); });
     const mat = new THREE.MeshBasicMaterial({ map: tex }); if (s.glow) signGlowMats.push(mat); const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat); m.position.set(s.x, s.y, s.z); m.rotation.y = Math.atan2(Math.cos(s.a), Math.sin(s.a)); scene.add(m);
@@ -1143,7 +1149,7 @@ function streaks() {
   STREAK.count = n; STREAK.instanceMatrix.needsUpdate = true; if (STREAK.instanceColor) STREAK.instanceColor.needsUpdate = true;
 }
 export function glow(x, h, y, r, g, b, big) { if (big) { if (gbI >= MAXPT) return; gbP[gbI * 3] = x; gbP[gbI * 3 + 1] = h; gbP[gbI * 3 + 2] = y; gbC[gbI * 3] = r; gbC[gbI * 3 + 1] = g; gbC[gbI * 3 + 2] = b; gbI++; } else { if (gsI >= MAXPT) return; gsP[gsI * 3] = x; gsP[gsI * 3 + 1] = h; gsP[gsI * 3 + 2] = y; gsC[gsI * 3] = r; gsC[gsI * 3 + 1] = g; gsC[gsI * 3 + 2] = b; gsI++; } }
-export function bubbles(list) { for (let i = 0; i < BUB.length; i++) { const s = BUB[i], p = list[i]; if (!p) { s.visible = false; continue; } s.visible = true; const bt = bubTex(p.say); if (s.material.map !== bt) { s.material.map = bt; s.material.needsUpdate = true; } s.position.set(p.x, groundH(p.x, p.y) + 30, p.y); } }
+export function bubbles(list) { for (let i = 0; i < BUB.length; i++) { const s = BUB[i], p = list[i]; if (!p || Math.hypot(p.x - camera.position.x, p.y - camera.position.z) < 34) { s.visible = false; continue; } s.visible = true; const bt = bubTex(p.say); if (s.material.map !== bt) { s.material.map = bt; s.material.needsUpdate = true; } s.position.set(p.x, groundH(p.x, p.y) + 30, p.y); } }
 
 export function endFx(dt, targets) {
   streaks();

@@ -7,7 +7,8 @@ import * as CityTransit from './city.js';
 import { camera, GQ, part, setLetterbox, setFlash, scene, streamCity } from './gfx.js';
 import { CT, makeCar, removeCar, carCircles, toTraffic, spawnCop, repaint, ejectDriver } from './vehicles.js';
 import { witness, poseHero, HEROES, fleeFrom, say } from './people.js';
-import { avatarsReady, poseAvatar, hideAvatars, AV, wantAvatar, warmAvatars } from './avatars.js';
+import { avatarsReady, poseAvatar, hideAvatars, AV, wantAvatar, warmAvatars, palm } from './avatars.js';
+import { rideIn, rideOut, rideTick, riding, rideClear } from './ride.js';
 import { sfx, STATIONS, setMuted, audioState } from './audio.js';
 import { updateCombat, heroAct, combatHud, meleeHook } from './combat.js';
 import { loveTick, C as COMP, join as joinPal, bond, compPos, handHold, stroll, loveEvent, loveDeath, swapHeroes } from './love.js';
@@ -423,7 +424,7 @@ export function juanOff() { if (JUAN.story) { JUAN.on = false; JUAN.story = fals
 const spk = w => w === 'P' ? pal().name : w === 'M' ? me().name : w === 'B' ? 'Mae' : w === 'C' ? 'Pia' : w === 'J' ? 'Juan' : WHO[w] ? WHO[w].n : w;
 let CALL = null;   // a phone call after a job: one line at a time, only while you play (a scene or the next job ends it)
 function phoneCall(lines, delay) { CALL = { q: lines.slice(), t: delay || 0 }; }
-function callTick(dt) { if (!CALL) return; CALL.t -= dt; if (CALL.t > 0) return; const l = CALL.q.shift(); if (!l) { CALL = null; return; } const d = Math.max(3, l[1].length * .065); sfx('text'); subtitle(spk(l[0]), fillT(l[1]), d); CALL.t = d + .2; }
+function callTick(dt) { if (!CALL) return; CALL.t -= dt; if (CALL.t > 0) return; const l = CALL.q.shift(); if (!l) { CALL = null; return; } CALL.live = true; const d = Math.max(3, l[1].length * .065); sfx('text'); subtitle(spk(l[0]), fillT(l[1]), d); CALL.t = d + .2; }
 export function targets() {
   const a = []; const M = G.mission;
   if (M) { const st = M.def.st[M.si]; const bl = BL[st.k]; if (bl && bl.targets) a.push(...bl.targets(st, M)); if (st.k === 'goto' && st.with && player.car !== VEH[st.with]) { const c = VEH[st.with]; if (c) a.push({ x: c.x, y: c.y, col: '#ffd23f', lab: '!', r: 26 }); } else if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
@@ -581,12 +582,24 @@ function piaTick(dt) {
   if (PIA.ph === 'talk' && G.state !== 'cut') { PIA.ph = 'out'; PIA.t = 0; }
   if (PIA.ph === 'out') { const s = 20 * dt; PIA.x += Math.cos(PIA.a) * s; PIA.y += Math.sin(PIA.a) * s; const r = pushOut(PIA.x, PIA.y, 5); if (r) { PIA.x += r[0]; PIA.y += r[1]; } if (PIA.t > 3.2) piaGone(); }
 }
+// the middle between somebody's two hands
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(); function between(i, out) { if (!palm(i, 'R', _pa) || !palm(i, 'L', _pb)) return null; return out.copy(_pa).add(_pb).multiplyScalar(.5); }
+// a bite to eat
+const bite = (() => { const m = new THREE.Mesh(new THREE.TorusGeometry(.42, .2, 8, 16), new THREE.MeshStandardMaterial({ color: 0xb9743a, roughness: .7 })); m.visible = false; m.castShadow = true; scene.add(m); return m; })();
+// after the hero is posed: what they carry goes between the hands (or onto the flat one), the snack between finger and thumb
+function handsFull(act) {
+  const c = G.carry, a = AV[G.ci]; bite.visible = false; if (!a) return;
+  if (act && act.carry && c && c.m) { if (c.kind === 'tray') { if (palm(G.ci, 'R', _tp)) c.m.position.set(_tp.x + Math.cos(player.a) * .5, _tp.y + .28, _tp.z + Math.sin(player.a) * .5); } else if (between(G.ci, _tp)) c.m.position.set(_tp.x + Math.cos(player.a) * .5, _tp.y + (c.kind === 'box' ? 1.1 : .7), _tp.z + Math.sin(player.a) * .5); c.m.rotation.set(0, -player.a, 0); }
+  if (act && act.pose === 'eat') { const b = a.rig.bones, t = b.RightHandThumb3, f = b.RightHandIndex3; if (t && f) { t.getWorldPosition(_pa); f.getWorldPosition(_pb); bite.position.copy(_pa).add(_pb).multiplyScalar(.5); bite.position.y += .3; bite.rotation.set(.4, -player.a, .3); bite.scale.setScalar(G.eatT > .55 ? 1 : .7); bite.visible = true; } }
+}
+// two people whose hands meet: holding hands, a high five. The point in the world where they do
+const _hm = new THREE.Vector3(), _h5 = new THREE.Vector3();
 function posePia() {
   const a = AV[3]; if (!a || PIA.ph === 'off') { tin.visible = false; return; }
   const inCut = G.state === 'cut' && G.cut && (G.cut.npc === PIA || (G.cut.cast && G.cut.cast.C)), ang = inCut ? Math.atan2(player.y - PIA.y, player.x - PIA.x) : PIA.a, a0 = posePia.a ?? ang; posePia.a = a0 + angDiff(ang, a0) * .15;
   const walking = PIA.ph === 'out' || (PIA.ph === 'in' && dist(PIA.x, PIA.y, ppos().x, ppos().y) > 25.5);
-  poseAvatar(3, PIA.x, PIA.y, posePia.a, inCut ? (G.cut.who === 'C' ? 'talk' : 'idle') : walking ? 'walk' : 'idle', 22);
-  const h = a.rig.bones.RightHandMiddle1 || a.rig.bones.RightHand; if (!h) return; h.getWorldPosition(_tp); tin.position.set(_tp.x, _tp.y - 1, _tp.z); tin.rotation.y = posePia.a; tin.visible = true;
+  poseAvatar(3, PIA.x, PIA.y, posePia.a, inCut ? (G.cut.who === 'C' ? 'talk' : 'idle') : walking ? 'walk' : 'idle', 22, { pose: 'tin', ph: 0, w: 1 });
+  if (!between(3, _tp)) return; tin.position.set(_tp.x, _tp.y + .1, _tp.z); tin.rotation.y = -posePia.a; tin.visible = true;
 }
 
 // Mae at the Coral Club: she watches the street, turns to you when you come close, says hello, and talks in her scenes
@@ -642,9 +655,29 @@ function poseJuan() {
   const ang = inCut || (JUAN.mode !== 'run' && d < 90 && player.mode === 'foot') ? Math.atan2(player.y - JUAN.y, player.x - JUAN.x) : JUAN.a, a0 = poseJuan.a ?? ang; poseJuan.a = a0 + angDiff(ang, a0) * .12;
   poseAvatar(4, JUAN.x, JUAN.y, poseJuan.a, JUAN.mode, JUAN.mode === 'walk' ? 22 : JUAN.mode === 'run' ? 70 : 0);
 }
+// both turn to each other, the hands come up, meet with a clap and stay a moment. Gives the two points and which way each one looks
+const _hb = new THREE.Vector3();
+// where two hands hold each other: between the two, palm to palm, swinging a little while they walk (s: -1 the hero's hand, 1 the partner's)
+function holdAt(c, s) { const f = (player.moving ? Math.sin(G.T * 5.2) * .8 : 0) + s * .2; return (s < 0 ? _hm : _hb).set((player.x + c.x) / 2 + Math.cos(player.a) * f, groundH(player.x, player.y) + 11.3, (player.y + c.y) / 2 + Math.sin(player.a) * f); }
+function high5(c) {
+  const d = dist(c.x, c.y, player.x, player.y); if (d > 34 || d < 2) return null; const t = 1.2 - COMP.hi, ux = (c.x - player.x) / d, uy = (c.y - player.y) / d, k = clamp(t / .3, 0, 1), D = d + (clamp(d, 8.4, 9.6) - d) * k * k * (3 - 2 * k), x = player.x + ux * D, y = player.y + uy * D;
+  const gap = t < .5 ? 1.7 * (1 - clamp((t - .28) / .22, 0, 1)) + .02 : .02 + Math.max(0, t - .75) * 4, mx = player.x + ux * D / 2, my = player.y + uy * D / 2, h = groundH(player.x, player.y) + 23.2; if (t > .48 && !high5.s) { high5.s = 1; sfx('clap', 1); } if (t < .3) high5.s = 0;
+  _h5.set(mx - ux * gap, h, my - uy * gap); _hb.set(mx + ux * gap, h, my + uy * gap); const a = Math.atan2(uy, ux); return { a: _h5, b: _hb, fa: a, fb: a + Math.PI, x, y };
+}
+// somebody just got into a car or out of one: play it (ride.js)
+const was = { mode: 'foot', car: null, x: 0, y: 0, a: 0, pin: false, pcar: null, px: 0, py: 0, pa: 0 };
+function rideWatch() {
+  const now = player.mode, pin = !!(COMP.on && !COMP.hide && COMP.inCar);
+  if (G.state === 'play') {
+    if (was.mode === 'foot' && now === 'car' && player.car) rideIn(0, G.ci, player.car, was.x, was.y, was.a); else if (was.mode === 'car' && now === 'foot' && was.car && !(player.downT > 0)) rideOut(0, G.ci, was.car, player.x, player.y);
+    if (!was.pin && pin && COMP.car) rideIn(1, 1 - G.ci, COMP.car, was.px, was.py, was.pa); else if (was.pin && !pin && COMP.on && !COMP.hide && was.pcar) rideOut(1, 1 - G.ci, was.pcar, COMP.x, COMP.y);
+  } else if (G.state !== 'cut') rideClear();
+  was.mode = now; was.car = player.car; was.pin = pin; was.pcar = COMP.car; if (now === 'foot') { was.x = player.x; was.y = player.y; was.a = player.a; } if (!pin) { was.px = COMP.x; was.py = COMP.y; was.pa = COMP.a; }
+}
 export function syncHeroes() {
+  syncHeroes.dt = clamp(G.T - (syncHeroes.lt ?? G.T), 0, .1); syncHeroes.lt = G.T;
   HEROES.forEach(g => g.visible = false); if (G.state === 'title') { hideAvatars(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z); return; }
-  const real = avatarsReady, mine = HEROES[G.ci], other = HEROES[1 - G.ci];
+  const real = avatarsReady, mine = HEROES[G.ci], other = HEROES[1 - G.ci]; if (real) rideWatch();
   if (!clubSpot) clubSpot = { x: CLUB.x, y: CLUB.y };
   if (real) { hideAvatars(); poseBoss(); posePia(); poseJuan(); const cp = camera.position; warmAvatars(cp.x, groundH(cp.x, cp.z), cp.z, 2); } else tin.visible = false;   // Pia and Mae arrive later: warm them up out of sight first
   if (player.mode === 'foot' && !(G.state === 'dead' && deadKind === 'wrecked')) {
@@ -653,13 +686,26 @@ export function syncHeroes() {
     if (mode === 'idle' && G.state === 'play' && idleT > 3 && G.night > .5 && dist(player.x, player.y, clubSpot.x, clubSpot.y) < 260) mode = 'dance';
     const ba = mode === 'down' ? null : bodyAct(); if (ba && ba.mode && (mode === 'idle' || mode === 'talk')) mode = ba.mode;
     G.dancing = mode === 'dance'; if (G.dancing && G.T - (syncHeroes.dT || -9) > 2.5) { syncHeroes.dT = G.T; witness(player.x, player.y, 'dance'); }
-    let act = mode === 'down' ? null : heroAct(); if (ba) act = ba.act; else if (act === null || act.w < .1) { if (mode !== 'down' && handHold()) act = { pose: 'holdR', ph: 0, w: 1 }; else if (mode !== 'down' && COMP.hi > 0) act = { pose: 'high5', ph: 0, w: 1 }; }
-    if (real) poseAvatar(G.ci, player.x, player.y, player.a, mode, Math.hypot(player.vx || 0, player.vy || 0), act);
+    let act = mode === 'down' ? null : heroAct(), fa = player.a, dx = player.x, dy = player.y; const dt = syncHeroes.dt, cc = compPos(); if (G.eatT > 0) G.eatT -= dt;
+    if (ba) act = ba.act; else if (mode !== 'down' && !(act && act.on)) {
+      if (G.carry && G.T - G.carry.t < .12) act = { pose: G.carry.kind === 'tray' ? 'tray' : 'box', ph: 0, w: 1, carry: 1, quick: .3 };
+      else if (G.photo && G.state === 'play') act = { pose: 'film', ph: 0, w: 1, phone: true, quick: .3 };
+      else if (G.eatT > 0) act = { pose: 'eat', ph: 1 - G.eatT / 1.5, w: 1 };
+      else if (CALL && CALL.live && G.state === 'play') act = { pose: 'phone', ph: 0, w: 1, phone: true, quick: .35 };
+      else if (cc && handHold()) act = { pose: 'holdR', ph: 0, w: 1, at: holdAt(cc, -1) };
+      else if (cc && COMP.hi > 0 && !player.moving) { const h5 = high5(cc); if (h5) { act = { pose: 'high5', ph: 0, w: 1, at: h5.a, quick: .16 }; fa = h5.fa; } } }
+    if (act && act.carry === undefined && G.carry && G.T - G.carry.t > .3) G.carry = null;
+    const r = real ? rideTick(0, dt, true) : null;
+    if (r && r.dir < 0 && r.from) { dx = r.from[0] + (player.x - r.from[0]) * r.e; dy = r.from[1] + (player.y - r.from[1]) * r.e; if (r.e < .95) { act = { pose: 'sit', ph: 0, w: Math.min(1, (1 - r.e) * 1.5), seat: 4.1, quick: .12 }; mode = 'idle'; fa = r.c.a; } r.from = null; }
+    if (real) { poseAvatar(G.ci, dx, dy, fa, mode, Math.hypot(player.vx || 0, player.vy || 0), act); handsFull(act); }
     else { mine.visible = true; poseHero(mine, player.x, player.y, player.a, mode === 'dance' ? 'idle' : mode, player.ph); }
   }
+  else if (real && G.state !== 'dead') { bite.visible = false; if (riding(0) && riding(0).dir > 0) rideTick(0, syncHeroes.dt, true); }
+  if (real && !(COMP.on && !COMP.hide && !COMP.inCar) && riding(1) && riding(1).dir > 0) rideTick(1, syncHeroes.dt, G.state !== 'cut');
   const cp = G.state !== 'cut' ? compPos() : null;
-  if (cp) { const pa = COMP.aim || COMP.swing > 0 ? null : palAct(), act = COMP.aim ? { pose: 'aimP', ph: 0, w: 1, wpn: 'pistol', gun: 1 } : COMP.swing > 0 ? { pose: 'punch', ph: 1 - COMP.swing / .35, w: 1, wpn: 'fist' } : pa ? pa : handHold() ? { pose: 'holdL', ph: 0, w: 1 } : COMP.hi > 0 ? { pose: 'high5', ph: 0, w: 1 } : null;
-    G.lastPP = { x: cp.x, y: cp.y }; if (real) poseAvatar(1 - G.ci, cp.x, cp.y, cp.a, cp.mode, cp.spd, act); else { other.visible = true; poseHero(other, cp.x, cp.y, cp.a, cp.mode === 'dance' ? 'idle' : cp.mode, G.T * 3); } return; }
+  if (cp) { let fa = cp.a, dx = cp.x, dy = cp.y, md = cp.mode; const pa = COMP.aim || COMP.swing > 0 ? null : palAct(), h5 = COMP.hi > 0 && player.mode === 'foot' && !player.moving && !pa ? high5(cp) : null; let act = COMP.aim ? { pose: 'aimP', ph: 0, w: 1, wpn: 'pistol', gun: 1 } : COMP.swing > 0 ? { pose: ['jab', 'cross', 'hook'][(COMP.swN || 0) % 3], ph: 1 - COMP.swing / .35, w: 1, wpn: 'fist', quick: .06 } : pa ? pa : handHold() ? { pose: 'holdL', ph: 0, w: 1, at: holdAt(cp, 1) } : h5 ? { pose: 'high5', ph: 0, w: 1, at: h5.b, quick: .16 } : null;
+    if (h5) { fa = h5.fb; dx = h5.x; dy = h5.y; md = 'idle'; } const r = real ? rideTick(1, syncHeroes.dt, true) : null; if (r && r.dir < 0 && r.from) { dx = r.from[0] + (cp.x - r.from[0]) * r.e; dy = r.from[1] + (cp.y - r.from[1]) * r.e; if (r.e < .95) { act = { pose: 'sit', ph: 0, w: Math.min(1, (1 - r.e) * 1.5), seat: 4.1, quick: .12 }; md = 'idle'; fa = r.c.a; } r.from = null; }
+    G.lastPP = { x: cp.x, y: cp.y }; if (real) poseAvatar(1 - G.ci, dx, dy, fa, md, cp.spd, act); else { other.visible = true; poseHero(other, cp.x, cp.y, cp.a, cp.mode === 'dance' ? 'idle' : cp.mode, G.T * 3); } return; }
   let pp = null; if (G.state === 'cut' && G.cut) pp = G.cut.nopal ? null : { x: G.cut.px, y: G.cut.py }; else if (COMP.on && !COMP.hide) pp = null; else if (!G.mission && G.story < STORY.length && !COMP.on && !(COMP.arrive > 0)) { const s = STORY[G.story].s; pp = { x: s.x + 14, y: s.y - 12 }; } else if (G.mission) { const st = G.mission.def.st[G.mission.si]; if (st && st.meet && !COMP.on) pp = { x: st.x, y: st.y }; }
   if (pp) G.lastPP = pp;
   if (pp && dist(pp.x, pp.y, camera.position.x, camera.position.z) < 1400) { const q = ppos(), near = dist(q.x, q.y, pp.x, pp.y) < 120, ang = Math.atan2(q.y - pp.y, q.x - pp.x);

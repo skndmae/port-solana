@@ -72,7 +72,7 @@ export const resetBody = endNow;
 /* ---------- every frame, from updatePlayer: returns true while the hero is held in place ---------- */
 export function bodyTick(dt, m) {
   if (!B.body && !B.emo && !B.go && B.rise <= 0 && B.ew <= 0) return false;
-  const act = heroAct(); if (act && act.w > .1) { endNow(); return false; }   // you swung or aimed
+  const act = heroAct(); if (act && act.on) { endNow(); return false; }   // you swung or aimed
   if (G.wanted > 0 && B.body && B.rise <= 0) standUp();
   B.et += dt; emoTick(dt, m);
   if (B.go) return goTick(dt);

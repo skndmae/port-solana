@@ -127,7 +127,7 @@ export function endBlocks(keepCast) { calmFoes(); hideCones(); G.hush = false; c
 
 /* ---------- photo: a picture taken by the game's own camera ---------- */
 let camUI = null;
-const camOff = () => { document.querySelector('#finder').classList.add('hide'); camUI = null; };
+const camOff = () => { document.querySelector('#finder').classList.add('hide'); camUI = null; G.photo = false; };
 export function takePhoto(A, B, cap) {
   const mx = B ? (A.x + B.x) / 2 : A.x, my = B ? (A.y + B.y) / 2 : A.y, d = dist(player.x, player.y, mx, my) || 1, gy = groundH(mx, my), span = B ? dist(A.x, A.y, B.x, B.y) + 16 : 16;
   const ux = (player.x - mx) / d, uy = (player.y - my) / d, D = Math.min(d, 90), s = { p: camera.position.clone(), q: camera.quaternion.clone(), f: camera.fov }; let url = null;
@@ -168,7 +168,7 @@ export const BL = {
       // being noticed: standing on top of them, running past, waving a gun
       const near = foot && d < lo ? 1.1 : 0, run = foot && player.moving && player.run && d < hi * .8 ? .35 : 0, gun = G.gunOut && d < 260 ? .9 : 0, car = inCar() && d < 90 ? .8 : 0;
       M.sus = clamp(M.sus + (near + run + gun + car ? near + run + gun + car : -.25) * dt * .55, 0, 1); if (M.sus >= 1) return st.seen || 'They noticed you';
-      const show = foot && d < hi * 1.5; document.querySelector('#finder').classList.toggle('hide', !show); camUI = show; M.hint = why; document.querySelector('#finder').classList.toggle('ok', !why);
+      const show = foot && d < hi * 1.5; document.querySelector('#finder').classList.toggle('hide', !show); camUI = show; G.photo = show; M.hint = why; document.querySelector('#finder').classList.toggle('ok', !why);
       btn = why || !foot ? null : { l: 'Take the photo', f: () => { if (M.shot) return; M.shot = 1; btn = null; M.url = takePhoto(A, B, st.cap); G.photos = G.photos || {}; if (M.url) G.photos[M.def.id] = M.url; camOff(); } };
     },
     leave() { btn = null; camOff(); },

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, spots, G, player, ppos, lastSeen, pushOut, groundH, solidAt3, PLAY } from './core.js';
 import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState, laneOff, K, STOPS } from './city.js';
-import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL } from './gfx.js';
+import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL, canvasTex, mergeGeometries } from './gfx.js';
 import { buildCar, buildWheel, carInfo as shapeInfo } from './carmodel.js';
 import { makePed, fleeFrom, say, knock, witness, spawnArguer } from './people.js';
 import { sfx } from './audio.js';
@@ -13,7 +13,7 @@ export const CT = {
   compact: { l: 34, w: 18, bh: 9, cab: [-.82, .3], top: 16.5, max: 290, acc: 250, grip: 9, hp: 90, mass: 1, names: ['Pebble', 'Breeze', 'Kiwi'] },
   sedan: { l: 40, w: 19, bh: 9.8, cab: [-.55, .25], top: 16.6, max: 320, acc: 270, grip: 8.5, hp: 110, mass: 1.1, names: ['Meridian', 'Solace', 'Harbor'] },
   taxi: { l: 40, w: 19, bh: 9.8, cab: [-.55, .25], top: 16.6, max: 320, acc: 280, grip: 8.5, hp: 110, mass: 1.1, names: ['Cab'] },
-  police: { l: 42, w: 20, bh: 9.8, cab: [-.5, .25], top: 16.6, max: 410, acc: 370, grip: 9, hp: 170, mass: 1.5, names: ['Cruiser'] },
+  police: { l: 42, w: 20, bh: 9.8, cab: [-.5, .25], top: 16.6, max: 410, acc: 370, grip: 9, hp: 170, mass: 1.5, names: ['Streifenwagen'] },
   sports: { l: 40, w: 20.5, bh: 8, cab: [-.42, .14], top: 13.4, max: 440, acc: 400, grip: 8, hp: 95, mass: 1, names: ['Riptide', 'Flare', 'Sundart'] },
   van: { l: 46, w: 22, bh: 10.5, cab: [-.95, .42], top: 22, max: 250, acc: 200, grip: 8, hp: 150, mass: 1.7, names: ['Haulmate', 'Shoebox'] },
   bus: { l: 112, w: 25, bh: 12, cab: [-.97, .88], top: 31, max: 215, acc: 150, grip: 7, hp: 320, mass: 4.2, names: ['City Line'] },
@@ -42,16 +42,24 @@ const WHEELS = instanced(buildWheel(false), [RUBBER, RIM], 440, true), WHEELS_FA
 const LBAR = instanced(new THREE.BoxGeometry(3, 1.8, 4.4), new THREE.MeshBasicMaterial(), 100);
 { const c = new THREE.Color(1, 0, 0); for (let i = 0; i < 100; i++) LBAR.setColorAt(i, c); }
 
+// POLIZEI on both sides of a patrol car
+let POL = null;
+function polizei() {
+  if (!POL) { const [x, y, z] = carInfo('police').door, t = canvasTex(512, 96, k => { k.clearRect(0, 0, 512, 96); k.font = '900 92px Outfit, Arial, sans-serif'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillStyle = '#fff'; k.fillText('POLIZEI', 256, 52, 480); }), g = s => { const p = new THREE.PlaneGeometry(9.6, 1.8); if (s < 0) p.rotateY(Math.PI); return p.translate(x, y, s * (z + .14)); };
+    POL = [mergeGeometries([g(1), g(-1)]), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .35, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .12, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })]; }
+  return new THREE.Mesh(POL[0], POL[1]);
+}
 /* ---------- car objects ---------- */
 export function makeCar(type, x, y, a, col) {
   const t = CT[type];
   const c = { type, x, y, a, vx: 0, vy: 0, vf: 0, vr: 0, yr: 0, pvf: 0, pitch: 0, roll: 0, l: t.l, w: t.w, max: t.max, acc: t.acc, grip: t.grip, hp: t.hp, maxhp: t.hp, mass: t.mass,
-    col: col || (type === 'taxi' ? '#ffc928' : type === 'police' ? '#f2f4f8' : pick(CCOL)), name: pick(t.names), driver: null, ai: null, h: 0, vh: 0, air: false, airT: 0, onRamp: null,
+    col: col || (type === 'taxi' ? '#ffc928' : type === 'police' ? '#dfe4ea' : pick(CCOL)), name: pick(t.names), driver: null, ai: null, h: 0, vh: 0, air: false, airT: 0, onRamp: null,
     fire: 0, dead: false, burnT: 0, roll2: 0, siren: false, inp: { t: 0, s: 0, b: 0, h: 0 }, sk: null, skT: 0, spot: null, gone: false, gh: groundH(x, y), spin: 0, steer: 0 };
   c.mesh = new THREE.Mesh(carGeo(type, 0), [paintMat(c.col), DARK, LIGHTMAT]); c.lod = 0; c.mesh.rotation.order = 'YXZ'; c.mesh.castShadow = true; c.mesh.receiveShadow = true; scene.add(c.mesh);
+  if (type === 'police') { c.decal = polizei(); c.mesh.add(c.decal); }
   return c;
 }
-export function repaint(c, col) { c.col = col; c.mesh.material = [paintMat(col), DARK, LIGHTMAT]; }
+export function repaint(c, col) { c.col = col; if (c.decal) { c.mesh.remove(c.decal); c.decal = null; } c.mesh.material = [paintMat(col), DARK, LIGHTMAT]; }
 export function removeCar(c) { c.gone = true; scene.remove(c.mesh); if (c.spot) { c.spot.car = null; c.spot = null; } }
 
 /* ---------- physics ---------- */
@@ -443,7 +451,7 @@ export function spawnTraffic(f, force) {
 }
 export function spawnCop(f, kind) {
   const s = roadSpot(f, 600, 1150, e => e.drive && e.cls <= 3); if (!s || seenByCam(s.x, s.y, -600)) return;
-  const c = makeCar(kind === 'swat' ? 'van' : 'police', s.x, s.y, s.a); if (kind === 'swat') { c.swat = true; c.name = 'SWAT'; repaint(c, '#161b24'); } c.driver = 'cop'; c.siren = true; c.ai = { kind: 'cop', e: null, dir: 1, k: 0, d: 0, nx: null, stuck: 0, rev: 0, out: false }; setRoute(c, s.e, s.dir, s.k); G.cars.push(c);
+  const c = makeCar(kind === 'swat' ? 'van' : 'police', s.x, s.y, s.a); if (kind === 'swat') { c.swat = true; c.name = 'SEK'; repaint(c, '#161b24'); } c.driver = 'cop'; c.siren = true; c.ai = { kind: 'cop', e: null, dir: 1, k: 0, d: 0, nx: null, stuck: 0, rev: 0, out: false }; setRoute(c, s.e, s.dir, s.k); G.cars.push(c);
 }
 // parked cars: each bay decides whether it is taken when it comes into range, so the streets stay full but not packed
 // (only the bays near you are looked at: they are sorted into squares once)
@@ -515,8 +523,8 @@ export function syncCars(dt) {
       const brake = c.inp.b > 0 && c.vf > 5; if (night > .15 || brake) for (const s of [-1, 1]) glow(c.x + fx * tl[0] + rx * s * tl[2], top + tl[1], c.y + fy * tl[0] + ry * s * tl[2], brake ? 1.2 : .45, .05, .03, brake);
     }
     if ((c.type === 'police' || c.swat) && li < 98) { const on = c.siren && !c.dead, t = inf.roofY + .9;
-      for (const s of [-1, 1]) { const lz = s * 2.4; vL.set(inf.roofX, t, lz); vL.applyMatrix4(c.mesh.matrix); dummyPos(LBAR, li, vL, c.a); LBAR.setColorAt(li, _lc.setRGB(...(s < 0 ? (on && ph ? [6, .3, .2] : [.35, .05, .05]) : (on && !ph ? [.4, 1, 7] : [.05, .08, .35])))); li++;
-        if (on && ((s < 0) === !!ph)) glow(vL.x, vL.y + 1, vL.z, s < 0 ? 1.4 : .2, s < 0 ? .1 : .3, s < 0 ? .08 : 1.6, true); } }
+      for (const s of [-1, 1]) { const lz = s * 2.4; vL.set(inf.roofX, t, lz); vL.applyMatrix4(c.mesh.matrix); dummyPos(LBAR, li, vL, c.a); LBAR.setColorAt(li, _lc.setRGB(...((s < 0) === !!ph && on ? [.4, 1.1, 7.5] : [.04, .09, .4]))); li++;
+        if (on && ((s < 0) === !!ph)) glow(vL.x, vL.y + 1, vL.z, .15, .35, 1.7, true); } }
   }
   WHEELS.count = wi; WHEELS.instanceMatrix.needsUpdate = true; WHEELS_FAR.count = wf; WHEELS_FAR.instanceMatrix.needsUpdate = true; LBAR.count = li; LBAR.instanceMatrix.needsUpdate = true; if (LBAR.instanceColor) LBAR.instanceColor.needsUpdate = true;
 }
