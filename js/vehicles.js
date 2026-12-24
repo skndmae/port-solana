@@ -111,6 +111,7 @@ function onCarHit(a, b, imp, nx, ny) {
   if (G.state !== 'play') return; const pc = player.car; if (!pc || (a !== pc && b !== pc)) return; const other = a === pc ? b : a;
   const toward = a === pc ? -(pc.vx * nx + pc.vy * ny) : (pc.vx * nx + pc.vy * ny);
   if (other.driver === 'cop' && toward > 50 && imp > 70 && G.T - lastBump > 4) { lastBump = G.T; if (G.wanted === 0) raiseWanted(1, 'Ramming a cop car? Bold.'); else if (G.wanted < 4) bumpWanted('Assaulting an officer'); }
+  if (other.onHit) other.onHit(imp);
   if (other.driver === 'npc' && other.ai && !other.dead && imp > 80 && !other.ai.argueT && Math.random() < .6) { other.ai.argueT = 6; spawnArguer(other); }
   if (imp > 90) witness(other.x, other.y, 'crash');
 }
@@ -359,7 +360,7 @@ export function trafficAI(c, dt) {
   const parkedLike = blockedHard && (lead.driver === null || lead.dead || (lead.ai && lead.ai.argueT > 0));   // a parked car, a wreck, two drivers arguing in the road
   ai.blk = blockedHard ? (ai.blk || 0) + dt : 0;
   if (ai.blk > (parkedLike ? 2.5 : 6)) { ai.blk = 0;
-    if (!seenByCam(c.x, c.y)) { removeCar(c); return; }
+    if (!c.keep && !seenByCam(c.x, c.y)) { removeCar(c); return; }
     if (parkedLike) { if (nL > 1) { const k2 = ai.k > 0 ? ai.k - 1 : ai.k + 1; ai.lc = { from: ai.k, s0: ai.d, s1: ai.d + 30 }; ai.k = k2; }
       else { let clear = true; for (const o of G.cars) { if (o === c || o === lead || o.gone || Math.hypot(o.vx, o.vy) < 3) continue; const dx = o.x - c.x, dy = o.y - c.y, al = dx * Math.cos(c.a) + dy * Math.sin(c.a); if (al > 0 && al < 440 && Math.abs(-dx * Math.sin(c.a) + dy * Math.cos(c.a)) < 45 && Math.cos(angDiff(o.a, c.a)) < 0) { clear = false; break; } }
         if (clear) { ai.byp = -(c.w / 2 + lead.w / 2 + 5); ai.bypObj = lead; } else ai.blk = 2; } }   // byp: to the left, round it
@@ -461,7 +462,7 @@ export function fillSpots(force, f) {
       if (d > R) continue; seen.add(s);
       if (s.dec === undefined) s.dec = s.type !== 'any' || Math.random() < .5; if (!s.dec) continue;
       if (!force && (d < 900 || seenByCam(s.x, s.y))) continue;
-      const type = s.type === 'police' ? 'police' : s.type === 'sports' ? 'sports' : pickW(TT); const c = makeCar(type, s.x, s.y, s.a, s.col); c.spot = s; s.car = c; G.cars.push(c); } }
+      const type = s.type === 'police' ? 'police' : CT[s.type] ? s.type : pickW(TT); const c = makeCar(type, s.x, s.y, s.a, s.col); c.spot = s; s.car = c; G.cars.push(c); } }
   // bays you moved away from decide afresh when you come back
   for (const s of spotLive) if (!seen.has(s) && !(s.car && !s.car.gone)) s.dec = undefined;
   spotLive.clear(); for (const s of seen) spotLive.add(s);
@@ -469,7 +470,7 @@ export function fillSpots(force, f) {
 export function carSpawnTick(f) {
   let n = 0; for (const c of G.cars) if (c.driver === 'npc' && dist(c.x, c.y, f.x, f.y) < 1600) n++;
   const want = Math.round(20 * (G.hour > 1 && G.hour < 5.5 ? .45 : 1)); for (let k = 0; k < 8 && n < want; k++) if (spawnTraffic(f)) n++;
-  for (const c of G.cars) { if (c.gone || c === player.car) continue; const d = dist(c.x, c.y, f.x, f.y); let rm = false;
+  for (const c of G.cars) { if (c.gone || c === player.car || c.keep) continue; const d = dist(c.x, c.y, f.x, f.y); let rm = false;
     if (c.driver === 'npc' && d > 2200 && !seenByCam(c.x, c.y)) rm = true; if (c.driver === 'cop' && G.wanted === 0 && d > 1300 && !seenByCam(c.x, c.y)) rm = true; if (c.driver === 'cop' && d > 2300) rm = true;
     if (c.driver === null && !c.spot && d > 2300) rm = true; if (c.driver === null && c.spot && d > 1700 && !seenByCam(c.x, c.y) && c.spot.type === 'any') { c.spot.dec = undefined; rm = true; }
     if (c.dead && c.burnT <= 0 && !seenByCam(c.x, c.y)) rm = true; if (rm) removeCar(c); }
@@ -485,6 +486,7 @@ export function updateCars(dt) {
   for (const c of G.cars) {
     if (c.gone) continue;
     if (c.dead) { c.burnT -= dt; if (c.burnT > 0 && Math.random() < dt * 6) part(c.x + rnd(-8, 8), c.y + rnd(-6, 6), c.gh + 12, rnd(-10, 10), rnd(-10, 10), rnd(15, 35), rnd(1.5, 2.5), [.22, .22, .24], 0); c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.inp.h = 0; }
+    else if (c.driver === 'story') { try { c.brain(c, dt); } catch (err) { aiFault(c, err); } }
     else if (c.driver === 'npc' || c.driver === 'cop') { try { if (c.driver === 'npc') trafficAI(c, dt); else copAI(c, dt); } catch (err) { aiFault(c, err); } } else if (c.driver === null) { c.inp.t = 0; c.inp.s = 0; c.inp.h = 0; c.inp.b = c.roll2 > 0 ? 0 : 1; c.roll2 -= dt; }
     if (c.driver === null && !c.fire && !c.air && c.vx * c.vx + c.vy * c.vy < 1) { c.vx = c.vy = 0; continue; }
     physCar(c, dt); collideCar(c); checkRamps(c); c.gh = groundH(c.x, c.y);

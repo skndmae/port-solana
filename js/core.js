@@ -82,7 +82,7 @@ const safeB = (() => { const p = M(704, 140); return bldOf(p.x, p.y); })();
 const safeF = facade(safeB, safeB.cx, safeB.cy + 200) || { x: safeB.cx, y: safeB.cy, nx: 0, ny: 1, a: Math.PI / 2 };
 export const SAFE = outside(safeF, 3.2 * K);
 SAFE.b = safeB;
-{ const k = kerbPark(SAFE.x, SAFE.y); spots.push({ x: k.x, y: k.y, a: k.a, type: 'any', car: null }); }
+{ const k = kerbPark(SAFE.x, SAFE.y); SAFE.spot = { x: k.x, y: k.y, a: k.a, type: 'any', car: null }; spots.push(SAFE.spot); }   // your own car waits here once you have one
 // arrival: the forecourt of Dortmund Hauptbahnhof, looking south over the Königswall toward the old town
 const hbfP = POIS.find(p => p.name.includes('Bundespolizei')) || M(-279, -366), hbfB = bldOf(hbfP.x, hbfP.y), hbfF = facade(hbfB, M(-279, -300).x, M(-279, -300).y, 6 * K) || facade(hbfB, hbfB.cx, hbfB.cy + 400);
 export const HBF = clear(outside0(hbfF, 7 * K)); HBF.a = Math.atan2(hbfF.ny, hbfF.nx);
@@ -118,7 +118,7 @@ export const BANK = outside(bankF, 4 * K);
 export const SIDE = (() => { const r = nearestRoad(bankB.cx, bankB.cy, 1400, e => e.cls === 5 || e.cls === 3); if (!r) return { x: BANK.x + 40, y: BANK.y + 40 }; const p = linePt(r.e, r.s, 0, []); return { x: p[0], y: p[1] }; })();
 // the lookout: the forecourt of the Dortmunder U
 const uB = findBuilding('Dortmunder U') || bldOf(M(-719, -116).x, M(-719, -116).y), uF = facade(uB, uB.cx, uB.cy + 600, 6 * K) || facade(uB, uB.cx, uB.cy);
-export const LOOKOUT = clear(outside0(uF, 14 * K));
+export const LOOKOUT = clear(outside0(uF, 14 * K)); LOOKOUT.a = Math.atan2(-uF.ny, -uF.nx);   // (a: looking at the tower)
 for (let k = 0; k < 4; k++) photoSpots.push({ x: LOOKOUT.x + uF.ny * (k - 1.5) * 2.6 * K + uF.nx * (k % 2) * 2 * K, y: LOOKOUT.y - uF.nx * (k - 1.5) * 2.6 * K + uF.ny * (k % 2) * 2 * K, a: Math.atan2(-uF.ny, -uF.nx) });
 // Fresh Coat respray garage on the east side
 const sprP = POIS.find(p => p.kind === 'car_repair' && p.x > M(700, 300).x && p.y > M(700, 300).y && p.y < PLAY.y1) || POIS.find(p => p.kind === 'car_repair'), sprB = bldOf(sprP.x, sprP.y), sprF = facade(sprB, sprP.x, sprP.y);
@@ -141,6 +141,9 @@ if (CAMPUS.length) for (const [mx, my, txt, wM] of [[-2998, 2235, 'FH DORTMUND',
   const q = linePt(r.e, r.s, 0, []), f = facade(b, q[0], q[1]); if (!f) continue;
   signs.push({ t: txt, x: f.x + f.nx * .6, y: KERB + 10 * HK, z: f.y + f.ny * .6, a: f.a, w: wM * K, h: 1.7 * K, bg: '#ffffff', fg: '#1b1f24' });
 }
+export let HALCYON;   // where you stand to look at it
+// Halcyon Harbour Holdings has moved into the old harbour office (chapter 2)
+{ const b = findBuilding('Altes Hafenamt'), w = b && nearestWalk(b.cx, b.cy, 3000, e => e.kind === 0), q = w && linePt(w.e, w.s, 0, []), f = b && facade(b, q ? q[0] : b.cx, q ? q[1] : b.cy + 300); if (f && b.cx > PLAY.x0 && b.cy > PLAY.y0) { signs.push({ t: 'HALCYON HARBOUR HOLDINGS', x: f.x + f.nx * .6, y: KERB + 7.4 * HK, z: f.y + f.ny * .6, a: f.a, w: 20 * K, h: 1.7 * K, bg: '#0d1c2b', fg: '#e9d9a8' }); signs.push({ t: 'SOLANA BAY', x: f.x + f.nx * .7, y: KERB + 4 * HK, z: f.y + f.ny * .7, a: f.a, w: 9 * K, h: 1.6 * K, bg: '#e9d9a8', fg: '#0d1c2b' }); } HALCYON = f ? { x: f.x + f.nx * 19 * K, y: f.y + f.ny * 19 * K, a: Math.atan2(-f.ny, -f.nx) } : { x: 24743, y: 11254, a: 0 }; }
 signs.push({ t: 'TIDEWATER ARMS', x: gunF.x + gunF.nx * .6, y: KERB + 3.8 * HK, z: gunF.y + gunF.ny * .6, a: gunF.a, w: 10 * K, h: 1.5 * K, bg: '#14181d', fg: '#ff5f57' });
 export const SHOP = { ...outside(gunF, 3.5 * K), name: 'Tidewater Arms' };
 
@@ -215,7 +218,7 @@ export const SEASONS = ['auto', 'summer', 'winter'];
 export function winterNow() { if (G.season === 'winter') return true; if (G.season === 'summer') return false; const m = new Date().getMonth(); return m === 11 || m <= 1; }
 
 const SKEY = 'port-solana-v2';
-export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love })); } catch (e) { } }
+export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love, st: G.st, sid: G.sid || null })); } catch (e) { } }
 export function load() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }
 // the raw save, and replacing it (moving progress between Safari and the home-screen app)
 export function saveRaw() { try { return localStorage.getItem(SKEY); } catch (e) { return null; } }

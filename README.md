@@ -19,6 +19,9 @@ Play it here: https://skndmae.github.io/port-solana/
 
 ## People you meet
 
+- The story has 18 missions so far: chapter 1 (New in Town) and chapter 2 (Small Fish). The plan is seven chapters and five endings.
+- In some scenes you choose what to do (tap a button, or press 1, 2 or 3). A choice counts once and changes later scenes: how much Mae trusts you, your partner's heart meter, whether you act with Heart or Edge, how thick Kommissar Brandt's file on you gets, whether Juan is a friend or an enemy, and who joins your crew. Press J, or open Your story in the pause menu, to see where you stand.
+- If a story job goes wrong, your partner asks if you want to try again. It starts from the last stage, not from the beginning.
 - Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
 - Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
 

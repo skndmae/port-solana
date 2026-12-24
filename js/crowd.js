@@ -111,10 +111,8 @@ function prepTemplate(name, gltf) {
     for (const b of order) { const s = srcOf[b.name]; if (s === undefined || !P.dirs[s] || !motion.restDir[s]) continue;
       const d = new THREE.Quaternion().setFromUnitVectors(motion.restDir[s], P.dirs[s]); list.push({ name: b.name, q: d.multiply(tpose[b.name]) }); }
     poses[pn] = { list, hip: P.hip ? toRootLocal(new THREE.Vector3(...P.hip).multiplyScalar(hipH)) : null }; }
-  let mesh = null; root.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
-  mesh.geometry.computeBoundingSphere(); const bs = mesh.geometry.boundingSphere.clone(); bs.radius *= 1.6;
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; const mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { m.envMapIntensity = .9; if (m.alphaTest > 0) m.alphaTest = .45; } } });
-  return { name, root, clips, poses, rootName: rootBone.name, bs, users: 0, last: 0 };
+  return { name, root, clips, poses, rootName: rootBone.name, users: 0, last: 0 };
 }
 
 async function loadTemplate(name) {
@@ -124,14 +122,16 @@ async function loadTemplate(name) {
     for (const list of [json.buffers || [], json.images || []]) for (const it of list) if (it.uri && it.uri.startsWith('data:')) { it.uri = toBlobUrl(it.uri); made.push(it.uri); }
     t1 = performance.now(); const g = await loader.parseAsync(json, ''); setTimeout(() => made.forEach(u => URL.revokeObjectURL(u)), 4000);
     t2 = performance.now(); templates.set(name, prepTemplate(name, g)); times.push([Math.round(t1 - t0), Math.round(t2 - t1), Math.round(performance.now() - t2)]);
-  } catch (e) { console.warn('person failed', name, e); index = index.filter(m => m.n !== name); }
+  } catch (e) { broken.add(name); console.warn('person failed', name, e); index = index.filter(m => m.n !== name); }
   loading.delete(name);
 }
 
 /* ---------- actors ---------- */
 function makeActor(t) {
   const model = SkeletonUtils.clone(t.root), holder = new THREE.Group(), pivot = new THREE.Group(); pivot.add(model); holder.add(pivot); holder.visible = false; scene.add(holder);
-  let mesh = null; model.traverse(o => { if (o.isSkinnedMesh) { mesh = o; o.boundingSphere = t.bs.clone(); } });
+  // what the camera checks before drawing somebody: a ball round the whole body (the packed geometry has its own tiny units, so
+  // it is worked out from the model's size in centimetres; before, people vanished as soon as their feet were out of the picture)
+  holder.updateMatrixWorld(true); model.traverse(o => { if (o.isSkinnedMesh) { const inv = o.matrixWorld.clone().invert(); o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 92, 0).applyMatrix4(inv), 135 * inv.getMaxScaleOnAxis()); } });
   const mixer = new THREE.AnimationMixer(model), act = {}; for (const k in t.clips) act[k] = mixer.clipAction(t.clips[k]);
   for (const k of ['agreeAdd', 'headShakeAdd']) { act[k].blendMode = THREE.AdditiveAnimationBlendMode; act[k].setLoop(THREE.LoopOnce); }
   const bones = {}; model.traverse(o => { if (o.isBone) bones[o.name] = o; });
@@ -148,7 +148,8 @@ const WEIGHT = n => { const h = G.hour, day = h > 7 && h < 19, night = h > 21 ||
 function weighted(list) { let t = 0; for (const m of list) t += WEIGHT(m.n); let r = Math.random() * t; for (const m of list) { r -= WEIGHT(m.n); if (r <= 0) return m.n; } return list[list.length - 1].n; }
 function pickModel(p) {
   // only bodies already in memory are handed out, so nobody waits; new faces stream in on the side
-  const ready = [...templates.values()].filter(t => (p.cop ? ROLE_POLICE.test(t.name) : !ROLE_POLICE.test(t.name)) && (templates.size > 8 || t.users < 2));
+  if (p.pin) return templates.has(p.pin) ? p.pin : null;
+  const ready = [...templates.values()].filter(t => !pinned.has(t.name) && (p.cop ? ROLE_POLICE.test(t.name) : !ROLE_POLICE.test(t.name)) && (templates.size > 8 || t.users < 2));
   if (!ready.length) return null;
   // favour bodies nobody nearby is wearing, so twins are rare
   // friends walking together never share a body
@@ -157,16 +158,22 @@ function pickModel(p) {
   for (let i = 0; i < ready.length; i++) { r -= w[i]; if (r <= 0) return ready[i].name; } return ready[0].name;
 }
 let rotateT = 0;
+// the story's cast: these bodies load first, stay in memory while needed and are never worn by passers-by
+const pinned = new Set(), broken = new Set();
+export function pinModel(n) { if (n) pinned.add(n); }
+export function unpinModels(keep) { for (const n of pinned) if (!keep || !keep.has(n)) pinned.delete(n); }
+export const modelReady = n => templates.has(n);
 // at the start three bodies load side by side, so real people replace the stand-ins sooner; after that one at a time
 const parallel = () => templates.size < 6 ? 3 : 1;
 function pump(L) {
+  for (const n of pinned) if (!templates.has(n) && !loading.has(n) && !broken.has(n)) { if (queue[0] !== n) { queue = queue.filter(q => q !== n); queue.unshift(n); } break; }
   if (queue.length || loading.size >= parallel()) return;
   const pol = [...templates.keys(), ...loading].filter(n => ROLE_POLICE.test(n)).length;
   const fresh = index.filter(m => !templates.has(m.n) && !loading.has(m.n) && !ROLE_POLICE.test(m.n));
   if (pol < 2) { const c = index.filter(m => ROLE_POLICE.test(m.n) && !templates.has(m.n) && !loading.has(m.n)); if (c.length) { queue.push(weighted(c)); return; } }
   if (templates.size + loading.size < L.cache) { if (fresh.length) queue.push(weighted(fresh)); return; }
   // full: every so often swap the least used body for someone new
-  if (G.T - rotateT > 20 && fresh.length) { const idle = [...templates.values()].filter(t => t.users <= 0 && !ROLE_POLICE.test(t.name)).sort((x, y) => x.last - y.last);
+  if (G.T - rotateT > 20 && fresh.length) { const idle = [...templates.values()].filter(t => t.users <= 0 && !pinned.has(t.name) && !ROLE_POLICE.test(t.name)).sort((x, y) => x.last - y.last);
     if (idle.length) { rotateT = G.T; dropTemplate(idle[0]); queue.push(weighted(fresh)); } }
 }
 function dropTemplate(t) { for (let i = actors.length - 1; i >= 0; i--) if (actors[i].t === t) { if (actors[i].ped) release(actors[i]); scene.remove(actors[i].holder); if (actors[i].gun) scene.remove(actors[i].gun); if (actors[i].umb) scene.remove(actors[i].umb); actors.splice(i, 1); }
@@ -201,17 +208,17 @@ export function updateCrowd(raw) {
   if (G.state === 'title') { for (const a of actors) if (a.ped) release(a); return; }
   // closest pedestrians get a real body
   const near = [];
-  for (const p of G.peds) { if (p.gone || p.mode === 'car') { if (p.actor) release(p.actor); continue; } const d = Math.hypot(p.x - cp.x, p.y - cp.z); if (d < L.r) near.push([d, p]); else if (p.actor) release(p.actor); }
+  for (const p of G.peds) { if (p.gone || p.mode === 'car') { if (p.actor) release(p.actor); continue; } const d = Math.hypot(p.x - cp.x, p.y - cp.z); if (d < (p.pin ? Math.max(L.r, 800) : L.r)) near.push([p.pin ? d * .05 : d, p]); else if (p.actor) release(p.actor); }
   near.sort((x, y) => x[0] - y[0]); const keep = new Set(near.slice(0, L.n).map(x => x[1]));
   for (const a of actors) if (a.ped && !keep.has(a.ped)) release(a);
   for (const p of keep) {
-    if (p.actor) continue; p.mdl = templates.has(p.mdl) && templates.get(p.mdl).users < 2 ? p.mdl : pickModel(p); if (p.mdl && !p.biz && /^Business/.test(p.mdl)) { p.biz = 1; p.hurry = Math.max(p.hurry || 0, .7); p.spd = Math.max(p.spd, 22); }
+    if (p.actor) continue; p.mdl = !p.pin && templates.has(p.mdl) && templates.get(p.mdl).users < 2 ? p.mdl : pickModel(p); if (p.mdl && !p.biz && /^Business/.test(p.mdl)) { p.biz = 1; p.hurry = Math.max(p.hurry || 0, .7); p.spd = Math.max(p.spd, 22); }
     const t = p.mdl && templates.get(p.mdl); if (!t) continue;
     let a = actors.find(x => !x.ped && x.t === t); if (!a) { if (actors.length >= L.n + 8) { const spare = actors.findIndex(x => !x.ped); if (spare >= 0) { const s = actors[spare]; scene.remove(s.holder); if (s.gun) scene.remove(s.gun); if (s.umb) scene.remove(s.umb); actors.splice(spare, 1); } } a = makeActor(t); actors.push(a); }
     a.ped = p; p.actor = a; t.users++; a.cur = null; a.lx = p.x; a.ly = p.y; a.spd = 0; a.poseW = 0;
   }
   // over budget (quality lowered): forget unused bodies
-  if (templates.size > L.cache) { const idle = [...templates.values()].filter(t => t.users <= 0).sort((x, y) => x.last - y.last); for (const t of idle.slice(0, templates.size - L.cache)) dropTemplate(t); }
+  if (templates.size > L.cache) { const idle = [...templates.values()].filter(t => t.users <= 0 && !pinned.has(t.name)).sort((x, y) => x.last - y.last); for (const t of idle.slice(0, templates.size - L.cache)) dropTemplate(t); }
   // animate
   const dt = Math.min(.1, raw) * (G.ts || 1);
   for (const a of actors) { if (!a.ped) continue; const p = a.ped, gy = groundH(p.x, p.y), sc = UNIT * (p.sc || 1);

@@ -1,0 +1,32 @@
+// a test player: plays story missions step by step. window.Bot.play(id, picks) -> log
+(() => {
+const D = __ps.debug, G = __ps.G, P = __ps.player, sim = __ps.sim, dist = (a, b, c, d) => Math.hypot(a - c, b - d);
+const pos = () => P.mode === 'car' && P.car ? P.car : P;
+const log = []; const L = s => log.push(s);
+function cutLoop(picks, max = 60) { let n = 0; while (G.state === 'cut' && n++ < max) { if (G.cut.choice) { const id = G.cut.choice.id, i = picks[id] ?? 0; L(`   choice ${id} -> ${G.cut.choice.o[i].l}`); if (window.__onChoice) window.__onChoice(id); D.pick(i); } else D.skip(); } sim(.1); }
+function inCar(type) { if (P.mode === 'car') return; let c = D.spawn(type || 'sports', P.x + 30, P.y, P.a, '#d62f3a'); D.enter(c); }
+function moveTo(x, y) { const q = pos(); if (P.mode === 'car') { q.x = x; q.y = y; q.vx = q.vy = 0; } else { P.x = x; P.y = y; } __ps.streamCity(x, y, true); }
+function step(picks) {
+  const M = G.mission, st = M.def.st[M.si], q = pos(); const si = M.si, k = st.k;
+  if (k === 'goto') { if (st.with) { const v = D.VEH[st.with]; if (P.car !== v) { if (P.mode === 'car') D.exit(); P.x = v.x + 20; P.y = v.y; D.enter(v); } } else if (st.car) inCar(); if (st.foot && P.mode === 'car') D.exit(); if (st.calm) G.wanted = 0; if (st.tick) sim(6.5); if (G.mission !== M) return; moveTo(st.x + 5, st.y + 5); sim(.4); if (G.state === 'cut') return 'cutnow'; }
+  else if (k === 'photo') { if (P.mode === 'car') D.exit(); const [a, b] = st.who.map(w => D.CAST[w]); const ax = Math.atan2(b.y - a.y, b.x - a.x); let ok = false; for (const s of [1, -1]) for (const R of [100, 80, 130, 150, 65]) for (const da of [0, .3, -.3, .5, -.5]) { if (ok) break; const an = ax + s * Math.PI / 2 + da; P.x = (a.x + b.x) / 2 + Math.cos(an) * R; P.y = (a.y + b.y) / 2 + Math.sin(an) * R; P.moving = false; sim(.07); if (G.mission === M && !M.hint) ok = true; } L('   photo possible: ' + ok + ' hint ' + M.hint); if (!ok) return 'stuck'; document.querySelector('#talk').click(); return 'photo'; }
+  else if (k === 'tail') { inCar(); const c = D.VEH[st.car]; let t = 0, x0 = c.x, y0 = c.y, far = 0; while (G.mission === M && M.si === si && t < 400) { const me = P.car; me.x = c.x - Math.cos(c.a) * 260; me.y = c.y - Math.sin(c.a) * 260; me.a = c.a; me.vx = c.vx; me.vy = c.vy; me.hp = me.maxhp; G.wanted = 0; sim(.5); t += .5; } L(`   tail took ${t}s, sus ${M.sus && M.sus.toFixed(2)}, went ${Math.round(dist(x0, y0, c.x, c.y))}, dest dist ${Math.round(dist(c.x, c.y, st.to.x, st.to.y))}`); }
+  else if (k === 'catch') { if (P.mode === 'car') D.exit(); const p = D.CAST[st.who]; let t = 0; const x0 = p.x, y0 = p.y; while (G.mission === M && M.si === si && t < 90) { for (let i = 0; i < 3; i++) { const dx = p.x - P.x, dy = p.y - P.y, d = Math.hypot(dx, dy) || 1, s = Math.min(d, 150 / 30); P.x += dx / d * s; P.y += dy / d * s; sim(1 / 30); } t += .1; } L(`   caught after ${t.toFixed(1)}s, ran ${Math.round(dist(x0, y0, p.x, p.y))}`); }
+  else if (k === 'defend') return 'defend';
+  else if (k === 'race') { inCar(); let t = 0; const v = window.__raceV || 280; while (G.mission === M && M.si === si && t < 300) { const me = P.car; if (M.go) { const Pp = M.path; me.bs = (me.bs || 0) + v * .1; let i = 0; while (i < Pp.cum.length - 1 && Pp.cum[i] < me.bs) i++; me.x = Pp.p[i][0]; me.y = Pp.p[i][1]; me.vx = me.vy = 0; me.a = 0; me.hp = me.maxhp; } sim(.1); t += .1; if (Math.round(t * 10) % 200 === 0) L(`     t${Math.round(t)} cp${M.cp} pos${M.pos} me ${Math.round(M.ps || 0)} riv ${M.riv.map(c => Math.round(c.ps || 0) + '@' + Math.round(Math.hypot(c.vx, c.vy)))}`); } P.car && (P.car.bs = 0); L(`   race ${t.toFixed(0)}s, length ${Math.round(M.path.len)}, cps ${M.cp}/${M.pts.length}, pos ${M.pos}`); }
+  else if (k === 'sneak') { if (P.mode === 'car') D.exit(); let t = 0; const g = M.gs.map(p => [Math.round(p.x), Math.round(p.y)]); sim(4); const g2 = M.gs.map(p => [Math.round(p.x), Math.round(p.y)]); L('   guards ' + JSON.stringify(g) + ' -> ' + JSON.stringify(g2) + ' det ' + M.det.toFixed(2)); if (picks.loud) { const p = M.gs[0]; P.x = p.x + Math.cos(p.a) * 40; P.y = p.y + Math.sin(p.a) * 40; sim(2.5); L('   loud: ' + M.loud + ' stars ' + G.wanted); for (const f of G.peds) if (f.foe) f.hp = 1; } P.x = st.x; P.y = st.y; sim(.3); }
+  else if (k === 'evade') { sim(1); L(`   stars ${G.wanted}, cops ${G.cars.filter(c => c.driver === 'cop').map(c => c.name)}`); G.wanted = 0; sim(.3); }
+  else sim(.5);
+}
+window.Bot = {
+  log, start(id) { D.PIA.pend = -1; for (let i = 0; i < 9 && G.state === 'cut'; i++) cutLoop({}); D.PIA.pend = -1; if (D.PIA.ph !== 'story') D.PIA.ph = 'off'; G.wanted = 0; G.hp = 100; if (P.mode === 'car') D.exit(); D.id(id); const s = D.STORY[G.story].s; P.x = s.x + 25; P.y = s.y + 10; __ps.streamCity(s.x, s.y, true); sim(1.2); L(`== ${id} ${D.STORY[G.story].t} cast ${Object.keys(D.CAST)}`); },
+  intro(picks) { D.intro(); if (G.state !== 'cut') { L('   NO INTRO, state ' + G.state + ' d ' + dist(P.x, P.y, D.STORY[G.story].s.x, D.STORY[G.story].s.y)); return false; } cutLoop(picks); return true; },
+  // one step at a time so pictures can be taken; returns what happened
+  one(picks) { if (G.state === 'cut') { cutLoop(picks); return 'cut'; } if (D.retry && !G.mission) return 'FAILED ' + D.retry.why; if (G.state === 'dead') return 'DEAD'; if (!G.mission) return 'done'; const si = G.mission.si, k = G.mission.def.st[si].k; const r = step(picks); if (r) return r; L(`  step ${si} ${k} -> ${G.mission ? G.mission.si : 'end'} state ${G.state}`); return k; },
+  // failed or knocked out: wait for the question and take the second chance
+  again() { for (let i = 0; i < 20 && G.state !== 'dialog'; i++) { if (G.state === 'cut') cutLoop({}); sim(.5); } if (G.state !== 'dialog') return false; D.again(true); return !!G.mission; },
+  // one round of a fight: hit whoever is closest (the blows land in real time, so this is called again and again)
+  hit() { const M = G.mission; if (!M || M.def.st[M.si].k !== 'defend' || G.state !== 'play') return null; if (P.mode === 'car') D.exit(); G.hp = Math.max(G.hp, 40); sim(.35); const f = G.peds.filter(p => p.foe && p.mode === 'fight').sort((a, b) => dist(a.x, a.y, P.x, P.y) - dist(b.x, b.y, P.x, P.y))[0]; if (f && dist(f.x, f.y, P.x, P.y) < 16) { P.a = Math.atan2(f.y - P.y, f.x - P.x); __ps.selectWeapon(0); G.stam = 100; __ps.combat.melee(); } return [M.wave, M.kos, M.tot]; },
+  finish(picks) { sim(3); cutLoop(picks); sim(2); return G.state; }, cutLoop, L
+};
+})();

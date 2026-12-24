@@ -34,7 +34,7 @@ export function makePed(x, y, o) {
 }
 let subAt = -9;
 export function say(p, t, loud) { if (!t) return; p.say = t; p.sayT = 2.2; if (G.state === 'play' && dist(p.x, p.y, ppos().x, ppos().y) < 140 && (loud || G.T - subAt > 1.8)) { subAt = G.T; subtitle(p.cop ? 'Officer' : p.role || 'Passer-by', t); } }
-export function knock(p, vx, vy) { freeSlot(p); leaveGroup(p); p.mode = 'down'; p.timer = 2.4; p.vx = vx; p.vy = vy; p.a = p.ha = Math.atan2(vy, vx); say(p, getLine('hurt')); }
+export function knock(p, vx, vy) { if (p.mode === 'story') { p.bumped = G.T; return; } freeSlot(p); leaveGroup(p); p.mode = 'down'; p.timer = 2.4; p.vx = vx; p.vy = vy; p.a = p.ha = Math.atan2(vy, vx); say(p, getLine('hurt')); }
 function freeSlot(p) { if (p.slot) { if (p.slot.occ === p) p.slot.occ = null; p.slot = null; } if (p.dog) p.dog.lead = null; if (p.txt > 100) p.txt = 0; }
 const STATIC = new Set(['sit', 'sunbathe', 'vendor', 'photo', 'club', 'chat', 'phone', 'customer', 'bouncer', 'wait']);
 // what someone can drop to react (seated people, sunbathers, vendors and joggers only turn their heads unless it gets serious)
@@ -114,7 +114,7 @@ const ZONE = { boom: [170, 420, 700, 1], hit: [60, 210, 320, 1], carjack: [45, 1
 const CRIME = new Set(['hit', 'carjack', 'assault', 'gunshot', 'gun', 'holdup', 'mug']), WATCH = new Set(['crash', 'dance', 'carjack', 'hit', 'boom']);
 let callerActive = 0;
 export function witness(x, y, kind, src, gen) {
-  if (G.state !== 'play') return; const Z = ZONE[kind]; if (!Z) return; gen = gen || 0;
+  if (G.state !== 'play' || (G.hush && kind !== 'boom')) return; const Z = ZONE[kind]; if (!Z) return; gen = gen || 0;
   const civ = !!(src && src.shooter && !src.cop); if (CRIME.has(kind) && !civ) crimeAt(x, y, kind, src);
   const heat = kind === 'gunshot' ? (G.wanted >= 2 ? 3 : 2) : 1, why = kind === 'gunshot' ? 'Shots fired!' : 'A cop saw that!';
   if (CRIME.has(kind) && !civ) { for (const c of G.cars) if (c.driver === 'cop' && c.type === 'police' && !c.dead && dist(c.x, c.y, x, y) < (kind === 'gunshot' ? 480 : 260)) { raiseWanted(Math.max(heat, G.wanted), why); break; } }
@@ -318,6 +318,7 @@ function afterBump(p) {
 /* ---------- getting hurt, knocked out, fighting back ---------- */
 export function hurtPed(p, d, kind, sx, sy) {
   if (p.gone || p.mode === 'ko') return false;
+  if (p.mode === 'story') { p.hitAt = G.T; if (G.T - (p.ouch || -9) > 4) { p.ouch = G.T; say(p, pick(['Hey! We are on the same side!', 'Ow. Really?', 'Keep your hands to yourself.']), true); } return false; }   // people the story needs can not be hurt
   const grp = p.grp || (p.lead && p.lead.grp) || null;
   p.hp -= d; freeSlot(p); leaveGroup(p); p.partner = null; p.rx = null; const ang = Math.atan2(p.y - sy, p.x - sx);
   if (!p.cop && grp) allies(p, grp);
@@ -333,6 +334,7 @@ export function hurtPed(p, d, kind, sx, sy) {
 function ko(p, ang, vx, vy) { freeSlot(p); leaveGroup(p); p.mode = 'ko'; p.a = p.ha = ang; p.vx = vx; p.vy = vy; p.hp = 0; p.say = ''; p.sayT = 0; p.aiming = false; }
 // after being hit: police arrest you, the brave hit back, everyone else runs
 function afterHit(p) {
+  if (p.foe) { p.mode = 'fight'; p.hitBy = null; p.punchT = .5; return; }
   const kind = p.hitBy; p.hitBy = null; const q = ppos();
   if (p.cop) { p.mode = G.wanted > 0 ? 'cop' : 'return'; return; }
   if (p.gun && (p.pers === 'tough' || p.brave > .6) && p.hp > 25 && G.state === 'play') { draw(p, 0, true); return; }
@@ -341,6 +343,7 @@ function afterHit(p) {
   fleeFrom(p, q.x, q.y, rnd(3.5, 6)); if (Math.random() < .5) say(p, getLine(kind === 'bullet' ? 'scared' : 'angry'));
 }
 function fightStep(p, dt) {
+  if (p.foe) { foeStep(p, dt); return; }
   p.timer -= dt; p.swingT = (p.swingT || 0) - dt; const dx = player.x - p.x, dy = player.y - p.y, d = Math.hypot(dx, dy);
   if (!(G.state === 'play' && player.mode === 'foot') || d > 220 || p.timer <= 0) { p.mode = 'return'; p.lvl = 0; return; }
   if (G.gunOut && p.brave < .95) { fleeFrom(p, player.x, player.y, rnd(3, 5)); say(p, getLine('scared'), true); return; }   // fists against a gun: no thanks
@@ -349,8 +352,18 @@ function fightStep(p, dt) {
   else { p.punchT -= dt; if (p.punchT <= 0) { p.punchT = rnd(.75, 1.25); p.swingT = .35; setTimeout(() => { if (p.mode === 'fight' && dist(p.x, p.y, player.x, player.y) < 12) { hitPlayer(rnd(5, 9), p); sfx('punch'); } }, 140); if (Math.random() < .25) witness(p.x, p.y, 'assault', p); } }
   if (Math.random() < dt * .3) say(p, getLine('fight'));
 }
+// an enemy from a story mission: comes for you until one of you is down, also when you sit in a car
+function foeStep(p, dt) {
+  const q = ppos(), car = player.mode === 'car', dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy), reach = car ? 22 : 9; p.swingT = (p.swingT || 0) - dt; p.a = Math.atan2(dy, dx);
+  if (G.state !== 'play') return; if (!p.lk || G.T > p.lk.T) lookAt(p, 0, 0, 0, 1, 'player');
+  if (d > reach) { const s = p.foeV || 92; p.x += dx / d * s * dt; p.y += dy / d * s * dt; p.ph += dt * s * .21; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0] + Math.cos(p.a + 1.4) * s * dt * p.side; p.y += r[1] + Math.sin(p.a + 1.4) * s * dt * p.side; p.sideT = (p.sideT || 0) + dt; if (p.sideT > 2.5) { p.sideT = 0; p.side *= -1; } }
+    for (const o of G.peds) if (o !== p && o.foe && o.mode === 'fight') { const ax = p.x - o.x, ay = p.y - o.y, ad = Math.hypot(ax, ay); if (ad < 9 && ad > .01) { p.x += ax / ad * (9 - ad) * .5; p.y += ay / ad * (9 - ad) * .5; } } p.punchT = Math.max(p.punchT || 0, .25); }
+  else { p.punchT = (p.punchT || 0) - dt; if (p.punchT <= 0) { p.punchT = rnd(.9, 1.5); p.swingT = .35; setTimeout(() => { if (p.mode === 'fight' && dist(p.x, p.y, ppos().x, ppos().y) < reach + 4) { hitPlayer(p.foeD || rnd(4, 7), p); sfx('punch'); } }, 140); } }
+  if (Math.random() < dt * .15) say(p, p.foeSay ? pick(p.foeSay) : getLine('fight'));
+}
 // someone points a gun at you
 export function aimedAt(p) {
+  if (p.mode === 'story' || p.foe) return;
   if (p.cam || p.heli) return;
   if (p.mode === 'shoot') { p.warn = 0; p.provoked = true; return; }
   if (p.mode === 'holdup') return;
@@ -369,7 +382,7 @@ function playerContact() {
     if (p.gone || p.mode === 'down' || p.mode === 'ko' || p.mode === 'sit' || p.mode === 'sunbathe') return;
     const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy), R = 7; if (d >= R || d < 1e-3) return;
     const nx = dx / d, ny = dy / d, into = player.vx * nx + player.vy * ny, ov = R - d;
-    const solid = !!p.slot || p.cop || STATIC.has(p.mode) || ['waitcross', 'confront', 'watch', 'film', 'call', 'cower', 'pause', 'browse'].includes(p.mode);
+    const solid = !!p.slot || p.cop || STATIC.has(p.mode) || ['story', 'waitcross', 'confront', 'watch', 'film', 'call', 'cower', 'pause', 'browse'].includes(p.mode);
     if (into > 45 && p.bumpCd <= 0 && !p.cop) {
       p.bumpCd = 1.2;
       if (into > 120 && !solid && Math.random() < .5) { knock(p, nx * into * .55, ny * into * .55); witness(p.x, p.y, 'shout', p); return; }
@@ -466,9 +479,9 @@ export function pedSpawnTick(f, force) {
   if (jogTime && G.rain < .3 && jogs < 3 && Math.random() < (force ? 1 : .15)) spawnJogger(f, force);
   // leave when the weather turns or the time is wrong
   for (const p of G.peds) { if (!p.slot) continue; if (slotWanted(p.slot) === 0 && Math.random() < .02) { const q = p; freeSlot(q); q.mode = 'return'; if (G.rain > .3) q.umbOn = true; } }
-  G.peds = G.peds.filter(p => { if (p.gone) return false; const d = dist(p.x, p.y, f.x, f.y); if (p.cop && G.wanted > 0 && d < 1300) return true; if (p.mode === 'argue') return true; const keep = d < 1150 || seenByCam(p.x, p.y); if (!keep) { freeSlot(p); p.gone = true; } return keep; });
+  G.peds = G.peds.filter(p => { if (p.gone) return false; const d = dist(p.x, p.y, f.x, f.y); if (p.cop && G.wanted > 0 && d < 1300) return true; if (p.mode === 'argue' || p.mode === 'story' || (p.foe && p.mode !== 'ko')) return true; const keep = d < 1150 || seenByCam(p.x, p.y); if (!keep) { freeSlot(p); p.gone = true; } return keep; });
   if (G.peds.length > MAXP) {   // over the cap: the people farthest away leave first, never police on a chase
-    const far = G.peds.filter(p => !(p.cop && G.wanted > 0)).sort((a, b) => dist(b.x, b.y, f.x, f.y) - dist(a.x, a.y, f.x, f.y)).slice(0, G.peds.length - MAXP);
+    const far = G.peds.filter(p => !(p.cop && G.wanted > 0) && p.mode !== 'story' && !p.foe).sort((a, b) => dist(b.x, b.y, f.x, f.y) - dist(a.x, a.y, f.x, f.y)).slice(0, G.peds.length - MAXP);
     for (const q of far) { freeSlot(q); leaveGroup(q); q.gone = true; } G.peds = G.peds.filter(p => !p.gone); }
 }
 function spawnWalker(f, force) {
@@ -600,6 +613,7 @@ function confrontStep(p, dt) {
 /* ---------- where people look ---------- */
 const TEXTING = new Set(['walk', 'pause', 'waitcross', 'tag']), IDLE_LOOK = new Set(['customer', 'club', 'pause', 'phone', 'photo', 'watch', 'sit']);
 function think(p) {
+  if (p.mode === 'story') { p.think = 1; return; }
   p.think = rnd(.25, .45);
   if ((p.lk && G.T < p.lk.T) || p.mode === 'down' || p.mode === 'ko' || p.mode === 'run' || p.mode === 'dodge' || p.mode === 'sunbathe') return;
   if (p.mode === 'chat' && p.partner && !p.partner.gone && Math.random() < .8) return lookAt(p, 0, 0, 0, rnd(1.5, 4), p.partner);
@@ -724,11 +738,13 @@ export function updatePeds(dt) {
     if (p.gone) continue;
     p.sayT -= dt; p.dcd -= dt; p.glanceCd -= dt; p.sirenCd -= dt; p.bumpCd -= dt; p.staredCd -= dt; p.slowT -= dt; p.hurryT -= dt; if (p.txt > 0) p.txt -= dt;
     if (p.lvlT > 0) { p.lvlT -= dt; if (p.lvlT <= 0) p.lvl = 0; }
+    if (p.mode === 'story') p.rx = null;
     if (p.rx) { p.rx.d -= dt; if (p.rx.d <= 0) { const r = p.rx; p.rx = null; react(p, r); } }
     if (p.cop && G.wanted > 0 && p.mode !== 'cop' && p.mode !== 'ko' && p.mode !== 'down' && p.mode !== 'stumble' && G.state === 'play' && dist(p.x, p.y, ppos().x, ppos().y) < 420) { p.mode = 'cop'; p.sus = null; }   // patrol officers join the chase
-    if (onFoot) { stareCheck(p, dt); if (p.mode === 'walk' && !p.grp) followCheck(p, dt); }
+    if (onFoot && p.mode !== 'story' && !p.foe) { stareCheck(p, dt); if (p.mode === 'walk' && !p.grp) followCheck(p, dt); }
     p.think -= dt; if (p.think <= 0) think(p);
     switch (p.mode) {
+      case 'story': if (p.brain) p.brain(p, dt); break;
       case 'walk': walkStep(p, dt, fast); break;
       case 'tag': tagStep(p, dt); break;
       case 'pause': p.timer -= dt; if (p.grp) groupTalk(p, dt); if (p.after === 'turn' && p.timer < .45 && !p.turned) { p.turned = 1; p.a += Math.PI; }
@@ -744,7 +760,7 @@ export function updatePeds(dt) {
       case 'dodge': { p.x += p.vx * dt; p.y += p.vy * dt; p.ph += dt * 16; p.timer -= dt; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } if (p.timer <= 0) { p.mode = p.lead ? 'tag' : 'return'; } break; }
       case 'stumble': { const k = Math.max(0, 1 - 6 * dt); p.vx *= k; p.vy *= k; p.x += p.vx * dt; p.y += p.vy * dt; p.ph += dt * 10; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } p.timer -= dt; if (p.timer <= 0) { if (p.hitBy) afterHit(p); else afterBump(p); } break; }
       case 'down': { p.x += p.vx * dt; p.y += p.vy * dt; const k = Math.max(0, 1 - 5 * dt); p.vx *= k; p.vy *= k; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } p.timer -= dt;
-        if (p.timer <= 0) { const q = ppos(); if (p.hitBy) afterHit(p); else if (p.cop && G.wanted > 0) p.mode = 'cop'; else if (p.pers === 'tough' && onFootNear(p, 80)) { confront(p); say(p, getLine('angry'), true); } else { fleeFrom(p, q.x, q.y, 2.2); if (Math.random() < .5) say(p, getLine('angry')); } } break; }
+        if (p.timer <= 0) { const q = ppos(); if (p.foe) { p.mode = 'fight'; p.punchT = .6; } else if (p.hitBy) afterHit(p); else if (p.cop && G.wanted > 0) p.mode = 'cop'; else if (p.pers === 'tough' && onFootNear(p, 80)) { confront(p); say(p, getLine('angry'), true); } else { fleeFrom(p, q.x, q.y, 2.2); if (Math.random() < .5) say(p, getLine('angry')); } } break; }
       case 'ko': { p.x += p.vx * dt; p.y += p.vy * dt; const k = Math.max(0, 1 - 5 * dt); p.vx *= k; p.vy *= k; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; }
         if (p.koT > 0) { p.koT -= dt; if (p.koT <= 0) { p.hp = 35; p.loot = null; p.mode = 'stumble'; p.timer = .7; p.vx = p.vy = 0; p.hitBy = 'rise'; say(p, getLine('angry'), true); } } break; }
       case 'fight': fightStep(p, dt); break;
@@ -837,6 +853,7 @@ export function pose(mode, ph, t, o) {
 }
 function modePose(p) {
   switch (p.mode) {
+    case 'story': return p.pm === 'walk' && p.mv < 3 ? 'idle' : p.pm || 'idle';
     case 'walk': return p.txt > 0 ? 'textWalk' : 'walk';
     case 'waitcross': return p.cross && Math.hypot(p.cross.sx - p.x, p.cross.sy - p.y) > 1 ? 'walk' : 'wait';
     case 'argue': return p.timer > 1 && dist(p.x, p.y, ppos().x, ppos().y) > 28 ? 'argueWalk' : 'argue';
@@ -928,7 +945,7 @@ export function syncPeds() {
     blob(d.x, d.y, gy, 9, 5, d.a); dn++; }
   for (const k in DIM) { const m = DIM[k]; m.count = k === 'leg' ? dn * 4 : dn; m.instanceMatrix.needsUpdate = true; if (colDirty && m.instanceColor) m.instanceColor.needsUpdate = true; }
   colDirty = false;
-  talk.sort((a, b) => dist(a.x, a.y, cp.x, cp.z) - dist(b.x, b.y, cp.x, cp.z)); bubbles(talk);
+  talk.sort((a, b) => dist(a.x, a.y, cp.x, cp.z) - dist(b.x, b.y, cp.x, cp.z)); bubbles(G.state === 'cut' ? [] : talk);
 }
 
 /* ---------- the leads: Nova and Dex ---------- */

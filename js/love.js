@@ -34,7 +34,7 @@ const cd = {};
 export function loveEvent(k, lvl) {
   if (k === 'escape' && (lvl || 0) < 3) return; if (k !== 'mission' && !together()) return;
   const e = EV[k]; if (!e) return; if (cd[k] > G.T) return; cd[k] = G.T + e[2]; bond(e[0], e[1]);
-  if (k === 'mission') afterJob();
+  if (k === 'mission' && !lvl) afterJob();   // (not when a scene follows: the scene has the word)
 }
 export const together = () => C.on && !C.hide && (C.inCar || dist(C.x, C.y, ppos().x, ppos().y) < 90);
 export const compPos = () => C.on && !C.hide && !C.inCar ? C : null;
@@ -66,7 +66,7 @@ export function loveTick(dt) {
   if (C.pend && G.T > C.pend && !G.mission && G.state === 'play') { C.pend = 0; const p = G.lastPP; join(p ? p.x : undefined, p ? p.y : undefined); }
   if (C.arrive > 0) { C.arrive -= dt; if (C.arrive <= 0) arrive(); }
   if (!C.on) return;
-  C.hide = !!(G.mission && !G.mission.def.side); if (C.hide) return;
+  C.hide = !!(G.mission && !G.mission.def.side && !G.mission.def.along); if (C.hide) return;
   if (player.mode === 'car' && player.car) carTick(dt); else footTick(dt);
   togetherTick(dt);
 }
@@ -99,6 +99,7 @@ function carTick(dt) {
   // run to the passenger door (right-hand side) and hop in
   const fx = Math.cos(c.a), fy = Math.sin(c.a), px = c.x - fy * (c.w / 2 + 8), py = c.y + fx * (c.w / 2 + 8), d = dist(C.x, C.y, px, py), sp = Math.hypot(c.vx, c.vy);
   if (d < 12 || (d < 170 && !seenByCam(C.x, C.y))) { C.inCar = true; C.car = c; sfx('door', .6); C.leftT = 0; return; }
+  if (G.mission && G.mission.def.along && (sp > 50 || d > 60)) { C.inCar = true; C.car = c; C.leftT = 0; return; }   // on a job together nobody gets left behind
   if (sp > 90 && d > 60) { C.leftT += dt; if (C.leftT > 2.2 || d > 380) { C.leftT = 0; leave(); bond(-3, `Drove off without ${pal().name}`); queueText(pick(['Wow. You just left me there.', 'Thanks for the ride. Oh wait.', 'I was RIGHT there.']), false); return; } } else C.leftT = 0;
   const st = Math.min(150 * dt, d); C.x += (px - C.x) / (d || 1) * st; C.y += (py - C.y) / (d || 1) * st; C.a = Math.atan2(py - C.y, px - C.x); C.spd = 150; C.mode = 'run';
   const r = pushOut(C.x, C.y, 5); if (r) { C.x += r[0]; C.y += r[1]; }
