@@ -7,6 +7,7 @@ Scripts that open the game in a browser and check it still works. Run them after
 - `minimap_heading.py`: the white arrow on the minimap points where the player looks.
 - `streets.py`: streets have their asphalt everywhere on the map.
 - `story.py`: the story. The rules for the five endings, then chapter 2 played from start to finish by a test player (it follows the car, runs the races and wins the fight, so it takes several minutes). Add `other` to play it with the opposite choices.
+- `story3.py`: chapter 3, once for each owner of the black book: `mae`, `ilka` or `me`. Add mission names to play only those, for example `story3.py mae c3m9,c3m10`.
 - `app.py`: the home-screen app parts (kept on the device, works offline, save code, "New version ready").
 
 ## Run them on a Mac
@@ -27,6 +28,9 @@ Scripts that open the game in a browser and check it still works. Run them after
    python3 tests/streets.py
    python3 tests/story.py
    python3 tests/story.py other
+   python3 tests/story3.py mae
+   python3 tests/story3.py ilka
+   python3 tests/story3.py me
    python3 tests/app.py
    ```
 

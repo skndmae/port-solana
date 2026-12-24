@@ -39,7 +39,7 @@ async def main():
             await ev("localStorage.setItem('port-solana-v2', JSON.stringify({ sv: 2, cash: 9000, story: 9 }))")
             await ev("window.__noPia = 1; __ps.startGame(0); __ps.G.love.rom = 'friends'; __ps.debug.rain(0)"); await pg.add_script_tag(path=os.path.join(ROOT, 'tests', 'storybot.js')); await pg.wait_for_timeout(1500)
             R.check('an old save continues with chapter 2', await ev("__ps.debug.STORY[__ps.G.story].id") == 'c2m1')
-            R.check('18 story missions, each with its own id', await ev("new Set(__ps.debug.STORY.map(d => d.id)).size") == 18)
+            R.check('every story mission has its own id', await ev("new Set(__ps.debug.STORY.map(d => d.id)).size === __ps.debug.STORY.length"))
             picks = {k: 1 for k in ('ride', 'photo', 'thief', 'key', 'felix', 'hungry')} | {'juan1': 2, 'd1': 2, 'loud': 1} if other else {}
             for n in range(1, 10):
                 mid = f'c2m{n}'

@@ -75,6 +75,8 @@ const abs = (r, x, y) => { const o = new Array(r.length); for (let i = 0; i < r.
 const bounds = o => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = o.ring; for (let i = 0; i < r.length; i += 2) { if (r[i] < x0) x0 = r[i]; if (r[i] > x1) x1 = r[i]; if (r[i + 1] < y0) y0 = r[i + 1]; if (r[i + 1] > y1) y1 = r[i + 1]; }
   o.x0 = x0; o.y0 = y0; o.x1 = x1; o.y1 = y1; o.cx = (x0 + x1) / 2; o.cy = (y0 + y1) / 2; return o; };
 const addBuilding = o => { BLD.push(o); if ((o.flags & 2) && o.base < 22) gAdd(BG, o.x0 - 34, o.y0 - 34, o.x1 + 34, o.y1 + 34, o.id); };
+// something solid that is not on the map (a stack of containers, a barge): people, cars, bullets and guards' eyes stop at it. sets.js draws it
+export function addProp(ring, top) { const o = bounds({ id: BLD.length, style: 0, wall: 0, roof: 0, kind: 8, base: 0, eave: top, rt: 0, flags: 2, name: '', ring, holes: [], et: null, ef: '', tris: null, top, prop: 1 }); addBuilding(o); return o; }
 export const KIND = { home: 1, garage: 2, roof: 3, hall: 4, office: 5, public: 6, church: 7, shed: 8, tank: 9 };
 for (const [style, wall, roof, nm, kind, x, y, ring, h, tops, ef, holes, rv, rt, steps] of CD.blds) {
   let top = h / 10; if (rv) for (let i = 2; i < rv.length; i += 3) if (rv[i] / 10 > top) top = rv[i] / 10;
@@ -101,6 +103,15 @@ export function buildingAt(x, y) { const L = gAt(BG, x, y); if (L) for (const id
 const EMBS = PolySet(ringsOf(CD.emb), 64, 40), DECK = PolySet(ringsOf(CD.deck), 64, 0);
 // on top of the railway embankment or one of its bridges
 export const onEmbankment = (x, y) => EMBS.inside(x, y) || DECK.inside(x, y);
+// the harbour, the canal and the ponds: nobody walks or drives on water. Bridges carry you across
+const WAT = PolySet(ringsOf(CD.areas.filter(a => a[0] === 'water').map(a => a.slice(1))), 64, 40);
+export const inWater = (x, y) => WAT.inside(x, y);
+function waterPush(px, py, r) {
+  const q = WAT.nearest(px, py); if (!q) return null; const ins = WAT.inside(px, py); if (!ins && q[2] >= r) return null;
+  const b = nearestRoad(px, py, 90, () => true); if (b) { const hw = b.e.w / 2 + 2.6 * K; if (Math.abs(b.off) <= hw) return null; if (ins && q[2] > 14 && Math.abs(b.off) < hw + 40) { const t = linePt(b.e, b.s, Math.sign(b.off) * (hw - 1), []); return [t[0] - px, t[1] - py]; } }   // stepping off a bridge: back onto it
+  const w = nearestWalk(px, py, 40, () => true); if (w && Math.abs(w.off) <= w.e.hw + 3) return null;
+  return push1(px, py, r, q, ins);
+}
 // round obstacles (tree trunks, benches, shelters, fountains)
 const CG = makeGrid(128), CIRC = [];
 export function addCircle(x, y, r) { CIRC.push([x, y, r]); gAdd(CG, x - r - 30, y - r - 30, x + r + 30, y + r + 30, CIRC.length - 1); }
@@ -118,6 +129,7 @@ export function pushOut(x, y, r) {
   if (L) for (const id of L) { const b = BLD[id], px = x + ox, py = y + oy; if (px < b.x0 - r || px > b.x1 + r || py < b.y0 - r || py > b.y1 + r) continue;
     const s = push1(px, py, r, nearEdge(b, px, py), inBuilding(b, px, py)); if (s) { ox += s[0]; oy += s[1]; hit = true; } }
   { const px = x + ox, py = y + oy, q = EMBS.nearest(px, py); if (q) { const s = push1(px, py, r, q, EMBS.inside(px, py)); if (s) { ox += s[0]; oy += s[1]; hit = true; } } }
+  { const s = waterPush(x + ox, y + oy, r); if (s) { ox += s[0]; oy += s[1]; hit = true; } }
   const C = gAt(CG, x, y);
   if (C) for (const k of C) { const c = CIRC[k], dx = x + ox - c[0], dy = y + oy - c[1], d = Math.hypot(dx, dy), m = c[2] + r; if (d < m && d > 1e-4) { ox += dx / d * (m - d); oy += dy / d * (m - d); hit = true; } }
   const lf = landFix(x + ox, y + oy, r); if (lf) { ox += lf[0]; oy += lf[1]; hit = true; }

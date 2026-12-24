@@ -1243,7 +1243,7 @@ export function updateEnv(dt, raw) {
   skyLit.position.copy(camera.position); skyLit.material.opacity = smooth(.25, .8, night) * (1 - rainK * .7); skyLit.visible = skyLit.material.opacity > .01;
   sky.position.copy(camera.position); nightDome.position.copy(camera.position); stars.position.copy(camera.position); moon.position.copy(camera.position).addScaledVector(moonDir, 4300); clouds.position.x = camera.position.x; clouds.position.z = camera.position.z;
   // reflections: rebuild the environment map when the sky has changed enough
-  envT -= raw; if (envT <= 0 && (Math.abs(h - envHour) > .12 || Math.abs(rainK - envRain) > .1)) { envT = 1.2; envHour = h; envRain = rainK; const rt = pmrem.fromScene(envScene, 0, .1, 2000); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
+  envT -= raw; if (Math.abs(h - envHour) > 1.5) envT = 0; if (envT <= 0 && (Math.abs(h - envHour) > .12 || Math.abs(rainK - envRain) > .1)) { envT = 1.2; envHour = h; envRain = rainK; const rt = pmrem.fromScene(envScene, 0, .1, 2000); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
 }
 export const FOGCOLOR = () => scene.fog.color;
 

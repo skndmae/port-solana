@@ -19,6 +19,9 @@ import { GPS, gpsSearch, gpsSet, gpsClear, gpsTick, gpsDraw, gpsPlaces, wayTick 
 import { loadStory, freshStory, hooks as storyHooks, applyFx, choose, optOk, picked, ENDINGS, openEndings, maeWord, soulWord, fileWord, juanWord } from './story.js';
 import { WHO, CAST, cast, put, away, clearCast, preload, VEH, dropVeh, BL, endBlocks, stepButton, hunted } from './blocks.js';
 import { chapter2 } from './missions2.js';
+import { fansTick } from './blocks2.js';
+import { chapter3, MAE_DORM } from './missions3.js';
+import { KITCHEN, OFFICE } from './sets.js';
 
 const $ = s => document.querySelector(s);
 const E = { cash: $('#cash'), stars: $('#stars'), clock: $('#clock'), carhud: $('#carhud'), cname: $('#cname'), spd: $('#spd'), hp: $('#hp i'), obj: $('#obj'), objt: $('#objt'), timer: $('#timer'), big: $('#big'), toast: $('#toast'), gpsA: $('#gpsA'), gpsD: $('#gpsD'), subs: $('#subs'), talk: $('#talk'), enter: $('#bEnter'), skip: $('#cutskip') };
@@ -154,7 +157,7 @@ function updatePlayer(dt, I) {
   let m = Math.hypot(f, r); if (m > 1) { f /= m; r /= m; m = 1; } const cy = Math.cos(camS.yaw), sy = Math.sin(camS.yaw), mx = f * cy - r * sy, my = f * sy + r * cy;
   const held = bodyTick(dt, m);   // sitting, lying, walking over to a bench or getting up
   if (held) { carShove(); return; }
-  const run = I.run || (m > .96 && isTouch), spd = (run ? 150 : stroll() ? 40 : 72) * m; player.run = run; player.vx = m > .05 ? mx / m * spd : 0; player.vy = m > .05 ? my / m * spd : 0; player.moving = m > .05; player.fwd = f;
+  const run = !G.load && (I.run || (m > .96 && isTouch)), spd = (run ? 150 : stroll() ? 40 : 72) * (G.load ? .92 : 1) * m; player.run = run; player.vx = m > .05 ? mx / m * spd : 0; player.vy = m > .05 ? my / m * spd : 0; player.moving = m > .05; player.fwd = f;
   if (player.moving) { player.a = Math.atan2(my, mx); player.ph += dt * spd * (run ? .14 : .21); }
   player.x += player.vx * dt; player.y += player.vy * dt; const q = pushOut(player.x, player.y, 7); if (q) { player.x += q[0]; player.y += q[1]; }
   carShove();
@@ -310,8 +313,11 @@ const STORY = [
 STORY.forEach((d, i) => { d.id = 'c1m' + (i + 1); d.ch = 1; });
 const fromMae = d => { if (d.s === AT_MAE && !d.place) Object.assign(d, { place: 1, lead: 'B', lab: 'M', go: 'Mae is waiting at the Coral Club' }); };
 STORY.push(...chapter2({ AT_MAE, WALL_FAR: race1[Math.floor(race1.length / 2)] }));
+STORY.push(...chapter3({ AT_MAE }));
 STORY.forEach(fromMae);
-export const STORY_LEN = STORY.length;
+// some jobs only exist after certain choices: the others are skipped and not counted
+const real = d => !d.if || d.if(), storyDone = () => STORY.slice(0, G.story).filter(real).length, storyLen = () => STORY.filter(real).length;
+export function savedCount(s) { const st = G.st, n = G.story; G.st = { ...st, ...(s.st || {}), flag: (s.st && s.st.flag) || {}, pick: (s.st && s.st.pick) || {} }; G.story = Math.min(s.story || 0, STORY.length); const r = [storyDone(), storyLen()]; G.st = st; G.story = n; return r; }
 // what happens around the story's own steps: where the cast is, Mae away from her door, a card for each chapter
 export const CHAPTERS = { 1: 'New in Town', 2: 'Small Fish', 3: 'Harbour Lights' };
 const JOBTXT = ['Got a package that needed to be across town five minutes ago.', 'A very important cake needs delivering. Avoid bumps.', 'Someone left their lucky football scarf behind. Get it to them before kick-off.', 'Hot pizza, cold customer. Move!', 'A florist needs a rush order delivered before the wedding starts.'];
@@ -328,13 +334,15 @@ function genJob() {
   return { t: 'Street Race', b: pick(RACETXT), r: Math.round((tot / 8 + 200) / 10) * 10, side: 1, st: raceSteps(pts, Math.round(tot / 230 + 14)) };
 }
 let pending = null, pendingStart = null, declined = null;
-const nextDef = () => STORY[G.story] || null;
+const nextDef = () => { while (STORY[G.story] && !real(STORY[G.story])) { G.story++; G.sid = STORY[G.story] ? STORY[G.story].id : null; } return STORY[G.story] || null; };
 function partnerSpot() { const c = compPos(); if (c) return c; if (COMP.on || COMP.arrive > 0) return null; const d = nextDef(); if (!d) return null; const s = d.s; return { x: s.x + 14, y: s.y - 12 }; }
 // jobs with a place (somebody waits there for you) start only there; the others start wherever your partner is
 function nearPartner() { if (G.mission || G.scene || retry || G.story >= STORY.length || G.state !== 'play') return false; const q = ppos(), d = nextDef();
   if (d.place) return dist(q.x, q.y, d.s.x, d.s.y) < 75 && (!COMP.on || dist(COMP.x, COMP.y, q.x, q.y) < 160 || COMP.inCar);
   const p = partnerSpot(); return !!p && (!COMP.on || !player.moving) && dist(q.x, q.y, p.x, p.y) < (player.mode === 'car' ? 50 : 34); }
 function talkToPartner() { if (!nearPartner()) return; const def = nextDef(), ps = partnerSpot() || { x: ppos().x + 14, y: ppos().y - 10 }; if (player.mode === 'car') exitCar();
+  // a job with its own time of day: it is that time when the scene starts
+  if (def.hour !== undefined && Math.abs(G.hour - def.hour) > .7) { G.hour = def.hour; toast(def.hour < 5 || def.hour > 21.5 ? 'Later that night...' : def.hour > 17.5 ? 'That evening...' : def.hour < 10 ? 'Early next morning...' : 'Later that day...'); }
   const go = () => { if (def.night) { G.hour = 22.3; toast('Later that night...'); } startMission(def); refreshChatter(); }, intro = typeof def.intro === 'function' ? def.intro() : def.intro;
   if (def.lead === 'B') startCut(intro, BOSS_P.x, BOSS_P.y, go, undefined, false, { cast: { ...CAST } });   // Mae at her door has her own arrangement
   else if (def.lead) { if (def.start && !cast(def.lead)) def.start(); startScene(intro, def.lead, go); } else startCut(intro, ps.x, ps.y, go); }
@@ -378,8 +386,8 @@ export function nextStep() { const M = G.mission, st = M.def.st[M.si], b = BL[st
 function passMission() {
   const M = G.mission, d = M.def; G.cash += d.r; big('MISSION PASSED', `+$${d.r.toLocaleString()}`, '#ffd23f'); sfx('pass'); logEvent(`${me().name} completed ${d.t}`);
   const last = d.st[d.st.length - 1]; G.mission = null; G.hush = false;
-  if (!d.side) { if (d.fx) applyFx(typeof d.fx === 'function' ? d.fx() : d.fx); G.story++; G.sid = STORY[G.story] ? STORY[G.story].id : null; if (!COMP.on) COMP.pend = G.T + 2.4; const talks = !!d.outro; loveEvent('mission', talks ? 1 : 0); PIA.pend = d.noPia ? -1 : G.story; PIA.at = G.T + (d.outroMeet || d.outro ? 4 : 12);
-    const outro = typeof d.outro === 'function' ? d.outro() : d.outro, tidy = () => { endBlocks(true); clearCast(true); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); if (d.after) d.after(); if (d.report) setTimeout(() => openStory(d.report), 1200); };
+  if (!d.side) { if (d.fx) applyFx(typeof d.fx === 'function' ? d.fx() : d.fx); G.story++; nextDef(); G.sid = STORY[G.story] ? STORY[G.story].id : null; if (!COMP.on) COMP.pend = G.T + 2.4; const talks = !!d.outro; loveEvent('mission', talks ? 1 : 0); PIA.pend = d.noPia ? -1 : G.story; PIA.at = G.T + (d.outroMeet || d.outro ? 4 : 12);
+    const outro = typeof d.outro === 'function' ? d.outro() : d.outro, tidy = () => { endBlocks(true); clearCast(true); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); if (d.clean) d.clean(); if (d.after) d.after(); if (d.report) setTimeout(() => openStory(d.report), 1200); };
     // the closing scene comes first: no cookies and no next job before it
     G.scene = !!(outro && (d.lead2 || d.outroMeet)); if (outro && d.lead2) setTimeout(() => whenPlay(() => { G.scene = false; if (player.mode === 'car') exitCar(); if (d.lead2 === 'B') startCut(outro, BOSS_P.x, BOSS_P.y, tidy, undefined, false, { cast: { ...CAST } }); else startScene(outro, d.lead2, tidy); }), 2300);
     else if (outro && d.outroMeet) { if (player.mode === 'car') { player.car.vx *= .2; player.car.vy *= .2; } setTimeout(() => whenPlay(() => { G.scene = false; if (player.mode === 'car') exitCar(); startCut(outro, last.x, last.y, d.v2 ? tidy : null); }), 1600); }
@@ -389,23 +397,25 @@ function passMission() {
   save(); refreshChatter();
 }
 // a scene waits until you are back in the game (not paused, not on the map, not knocked out)
-function whenPlay(f) { if (G.state === 'play' && !(player.downT > 0)) f(); else if (G.state !== 'title') setTimeout(() => whenPlay(f), 400); }
+function whenPlay(f) { if (player.mode === 'car') player.downT = 0; if (G.state === 'play' && !(player.downT > 0)) f(); else if (G.state !== 'title') setTimeout(() => whenPlay(f), 400); }
 let retry = null;
 export function failMission(why, quiet) { const M = G.mission; if (!M) return; const d = M.def, st = d.st[M.si], b = BL[st.k]; if (b && b.leave) b.leave(st, M);
   if (!d.side) { if (!COMP.on) COMP.pend = G.T + .5; retry = { def: d, ck: M.ck || { si: 0 }, why: why || '', t: G.T + (quiet ? 1 : 2.6) }; } if (d.juan) JUAN.on = false; G.mission = null; G.hush = false;
-  if (d.v2) { endBlocks(false); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); for (const c of G.cars) if (c.driver === 'cop' && c.keep) c.keep = false; }
+  if (d.clean) d.clean(); if (d.v2) { endBlocks(false); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); for (const c of G.cars) if (c.driver === 'cop' && c.keep) c.keep = false; }
   if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
 // after a failed job your partner asks: again from the last stage, or later
-function retryTick() { if (!retry || G.state !== 'play' || G.T < retry.t || player.downT > 0) return; pending = retry; pendingStart = null; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = retry.def.t;
+function retryTick() { if (retry && player.mode === 'car') player.downT = 0; if (!retry || G.state !== 'play' || G.T < retry.t || player.downT > 0) return; pending = retry; pendingStart = null; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = retry.def.t;
   $('#dlgText').textContent = `${retry.why ? retry.why + '. ' : ''}${pick(['Again? I know you have it in you.', 'Shake it off. We pick up where it went wrong.', 'Nobody saw that. Well, some people. Again?'])}`; $('#dlgReward').textContent = retry.ck.si > 0 ? 'Starts from the last stage' : ''; $('#dlgYes').textContent = 'Try again'; $('#dlgNo').textContent = 'Later'; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
 function startAgain(R) { const k = R.ck, d = R.def; clearWanted(); G.hp = 100; if (player.car) { player.car.driver = null; player.car = null; } if (k.x !== undefined) { respawn(k.x, k.y, k.a); streamCity(k.x, k.y, true); }
   if (k.hour !== undefined) G.hour = k.hour; if (COMP.on) { COMP.inCar = false; COMP.x = player.x + 12; COMP.y = player.y + 8; }
   startMission(d, k); const c = k.veh ? VEH[k.veh] : k.car ? makeCar(k.car[0], k.x, k.y, k.a, k.car[1]) : null; if (c) { if (!k.veh) { c.name = k.car[2]; for (const o of G.cars) if (dist(o.x, o.y, c.x, c.y) < 44) removeCar(o); G.cars.push(c); } else { c.x = k.x; c.y = k.y; c.a = k.a; } enterCar(c); } }
 // Mae away from her door: riding along, or somewhere else in town
-export const BOSSX = { hide: false, home: { x: BOSS.x, y: BOSS.y, a: BOSS.a } };
+export const BOSSX = { hide: false, follow: false, home: { x: BOSS.x, y: BOSS.y, a: BOSS.a } };
 export function maeAt(x, y, a) { const p = clear({ x, y }, 5); BOSS.x = p.x; BOSS.y = p.y; BOSS.a = a ?? BOSS.a; BOSSX.hide = false; }
 export const maeRide = () => { BOSSX.hide = true; };
-export function maeHome() { Object.assign(BOSS, BOSSX.home); BOSSX.hide = false; }
+const DORM_DOOR = (() => { const p = MAE_DORM(); return { x: p.x, y: p.y, a: 0 }; })();   // where she hides after chapter 3
+export function maeHome() { Object.assign(BOSS, G.st.flag.hiding ? DORM_DOOR : BOSSX.home); BOSSX.hide = false; BOSSX.follow = false; }
+export function maeFollow() { BOSSX.follow = true; const q = ppos(), p = clear({ x: q.x - Math.cos(player.a) * 18, y: q.y - Math.sin(player.a) * 18 }, 5); BOSS.x = p.x; BOSS.y = p.y; BOSSX.hide = player.mode === 'car'; }
 export function piaAt(x, y, a) { const p = clear({ x, y }, 5); Object.assign(PIA, { x: p.x, y: p.y, a: a || 0, ph: 'story', pend: -1 }); wantAvatar(3); }
 export function juanAt(x, y, a, mode) { const p = clear({ x, y }, 6); Object.assign(JUAN, { on: true, x: p.x, y: p.y, a, mode: mode || 'idle', done: true, hit: 0, fleeT: 0, story: true }); wantAvatar(4); }
 export function juanOff() { if (JUAN.story) { JUAN.on = false; JUAN.story = false; } }
@@ -418,7 +428,7 @@ export function targets() {
   const a = []; const M = G.mission;
   if (M) { const st = M.def.st[M.si]; const bl = BL[st.k]; if (bl && bl.targets) a.push(...bl.targets(st, M)); if (st.k === 'goto' && st.with && player.car !== VEH[st.with]) { const c = VEH[st.with]; if (c) a.push({ x: c.x, y: c.y, col: '#ffd23f', lab: '!', r: 26 }); } else if (st.k === 'goto') { a.push({ x: st.x, y: st.y, col: st.cp ? '#4cc9ff' : '#ffd23f', lab: st.cp ? String(M.si + 1) : '!', r: st.r || 45 }); const nx = M.def.st[M.si + 1]; if (st.cp && nx && nx.cp) a.push({ x: nx.x, y: nx.y, col: '#1d6e8c', lab: String(M.si + 2), r: nx.r, ghost: 1 }); }
     if (st.k === 'punch' && JUAN.on) a.push({ x: JUAN.x, y: JUAN.y, col: '#ff5f57', lab: 'J', r: 26 });
-    for (const c of hunted()) a.push({ x: c.x, y: c.y, col: '#ff5f57', lab: '', r: 12, dot: 1 });
+    if (st.marks) a.push(...st.marks(M)); for (const c of hunted()) a.push({ x: c.x, y: c.y, col: '#ff5f57', lab: '', r: 12, dot: 1 });
     if (st.k === 'jump') for (const r of ramps) a.push({ x: r.x, y: r.y, col: '#ff9f1c', lab: '^', r: 30 }); }
   else { const nd = nextDef(); if (nd && (nd.place || (!COMP.on && !(COMP.arrive > 0)))) { const s = nd.s; a.push({ x: s.x, y: s.y, col: '#ffd23f', lab: nd.lab || pal().name[0], r: 22 }); } for (const j of JOBS) a.push({ x: j.x, y: j.y, col: '#5be37d', lab: '$', r: 22 }); a.push({ x: SHOP.x, y: SHOP.y, col: '#ff5f57', lab: 'A', r: 14, shop: 1 }); }
   if (GPS.dest) a.push({ x: GPS.dest.x, y: GPS.dest.y, col: '#c77dff', lab: 'G', r: 30, shop: 1 });   // shop: not a goal for the HUD arrow
@@ -446,14 +456,17 @@ function updateCut(dt) { const c = G.cut; if (!c) return; if (c.cast) castCut(c)
 // where the speaker stands: null for a voice on the phone (the picture stays on whoever is there)
 function posOf(c, w) { if (w === 'M') return player; if (w === 'P') return c.nopal ? null : { x: c.px, y: c.py }; if (c.cast && c.cast[w]) return c.cast[w]; if (w === 'B' && c.boss) return BOSS; if ((w === 'C' || w === 'B') && c.npc) return c.npc; if (w === 'J' && JUAN.on) return JUAN; return null; }
 // the cast listens and talks: whoever has the line gestures, everybody looks at the speaker
-function castCut(c) { const s = posOf(c, c.who) || player; for (const k in c.cast) { const p = c.cast[k]; if (p.mode !== 'story' && p !== JUAN) continue; const t = k === c.who ? (posOf(c, c.other) || player) : s; if (p === JUAN) { JUAN.mode = k === c.who ? 'talk' : 'idle'; continue; } if (p.keepPose) continue; p.pm = k === c.who ? 'talk' : p.rest || 'idle'; if (dist(t.x, t.y, p.x, p.y) > 2) p.a = Math.atan2(t.y - p.y, t.x - p.x); } }
+function castCut(c) { const s = posOf(c, c.who) || player; for (const k in c.cast) { const p = c.cast[k]; if (p.extra || (p.mode !== 'story' && p !== JUAN)) continue; const t = k === c.who ? (posOf(c, c.other) || player) : s; if (p === JUAN) { JUAN.mode = k === c.who ? 'talk' : 'idle'; continue; } if (p.keepPose) continue; p.pm = k === c.who ? 'talk' : p.rest || 'idle'; if (dist(t.x, t.y, p.x, p.y) > 2) p.a = Math.atan2(t.y - p.y, t.x - p.x); } }
 // a scene with one of the cast: you walk up to them, your partner beside you
 export function startScene(lines, key, onEnd, o = {}) {
   const all = { ...CAST }; if (BOSSX.hide === false && dist(BOSS.x, BOSS.y, ppos().x, ppos().y) < 400) all.B = BOSS; if (PIA.ph === 'story') all.C = PIA; if (JUAN.on) all.J = JUAN;
+  // the dorm kitchen: everybody is moved into the room for the scene, and back afterwards. Its lamp is an evening sun nobody sees
+  if (o.room) { const R = o.room === 'office' ? OFFICE : KITCHEN, s = { x: player.x, y: player.y, a: player.a, h: G.hour, r: G.rain, w: G.wet }; R.g.visible = true; G.hour = 17.7; G.rain = 0; if (R.mae) { maeAt(R.mae.x, R.mae.y, R.mae.a); all.B = BOSS; } if (all[o.room] && R.third) Object.assign(all[o.room], { x: R.third.x, y: R.third.y, px: R.third.x, py: R.third.y, a: R.third.a, ha: R.third.a, home: R.third.a }); player.x = R.me.x; player.y = R.me.y; streamCity(R.x, R.y, true); G.indoor = true;
+    startCut(lines, R.pal.x, R.pal.y, () => { R.g.visible = false; G.indoor = false; G.hour = s.h; G.rain = s.r; G.wet = s.w; respawn(s.x, s.y, s.a); streamCity(s.x, s.y, true); if (onEnd) onEnd(); }, R.mae ? BOSS : R.pal, o.nopal, { cast: all }); return; }
   // stage: { x, y, a }: you stand there looking along a, your partner in front of you (for a view worth looking at)
   if (o.stage) { const g = o.stage, m = clear({ x: g.x, y: g.y }, 6), q = clear({ x: g.x + Math.cos(g.a) * 20 - Math.sin(g.a) * 5, y: g.y + Math.sin(g.a) * 20 + Math.cos(g.a) * 5 }, 5); player.x = m.x; player.y = m.y; startCut(lines, q.x, q.y, onEnd, undefined, o.nopal, { cast: all }); if (G.cut) { G.cut.fov = g.fov; G.cut.up = g.up; } return; }
   const n = key === 'P' ? null : key === 'M' ? null : all[key]; if (o.black || !n) { const p = compPos() || { x: player.x + 14, y: player.y + 10 }; startCut(lines, p.x, p.y, onEnd, o.black ? player : undefined, o.nopal, { cast: all, black: o.black }); return; }
-  let ang = Math.atan2(player.y - n.y, player.x - n.x); if (o.from !== undefined) ang = o.from; let best = null; const rest = Object.keys(all).filter(k => all[k] !== n && all[k] !== BOSS && dist(all[k].x, all[k].y, n.x, n.y) < 110 && !(all[k].key || '').startsWith('guard'));
+  let ang = Math.atan2(player.y - n.y, player.x - n.x); if (o.from !== undefined) ang = o.from; let best = null; const rest = Object.keys(all).filter(k => all[k] !== n && all[k] !== BOSS && dist(all[k].x, all[k].y, n.x, n.y) < 110 && !(all[k].key || '').startsWith('guard') && !all[k].extra);
   for (const da of [0, .5, -.5, 1, -1, 1.6, -1.6, 2.2, -2.2, 3.1]) { const a = ang + da, m = { x: n.x + Math.cos(a) * 19, y: n.y + Math.sin(a) * 19 }, pp = { x: n.x + Math.cos(a + .95) * 17, y: n.y + Math.sin(a + .95) * 17 }; const bad = (pushOut(m.x, m.y, 6) ? 2 : 0) + (pushOut(pp.x, pp.y, 5) ? 1 : 0) + [6, 12, 18, 26, 34, 42, 50].reduce((s, r) => s + (solidAt3(n.x + Math.cos(a) * r, n.y + Math.sin(a) * r, 20) ? (r < 20 ? 3 : 1) : 0) + (solidAt3(n.x + Math.cos(a) * r - Math.sin(a) * 13, n.y + Math.sin(a) * r + Math.cos(a) * 13, 20) ? .4 : 0), 0); if (!best || bad < best.bad) best = { bad, m, pp, a }; if (!bad) break; }
   // everybody else in the scene stands on the other side, so nobody hides behind your partner
   rest.forEach((k, i) => { const p = all[k], s = clear({ x: n.x + Math.cos(best.a - 1.05 - i * .75) * 17, y: n.y + Math.sin(best.a - 1.05 - i * .75) * 17 }, 5); p.x = p.px = s.x; p.y = p.py = s.y; p.a = p.ha = Math.atan2(n.y - s.y, n.x - s.x); });
@@ -481,7 +494,7 @@ function chapterCard(n) { if (G.state !== 'play') { setTimeout(() => chapterCard
 /* ---------- your story: what the city remembers ---------- */
 function openStory(rep) {
   if (G.state !== 'play' && G.state !== 'pause') return; $('#pause').classList.add('hide'); G.state = 'story'; stopInputs(); const S = G.st, el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; }, B = $('#stB'); B.textContent = '';
-  const d = STORY[Math.min(G.story, STORY.length - 1)], ch = rep && rep.ch || d.ch; $('#stH').textContent = rep && rep.title || `CHAPTER ${ch}`; $('#stS').textContent = rep && rep.sub || `${CHAPTERS[ch] || ''}  ·  ${G.story} of ${STORY.length} story jobs done`;
+  const d = STORY[Math.min(G.story, STORY.length - 1)], ch = rep && rep.ch || d.ch; $('#stH').textContent = rep && rep.title || `CHAPTER ${ch}`; $('#stS').textContent = rep && rep.sub || `${CHAPTERS[ch] || ''}  ·  ${storyDone()} of ${storyLen()} story jobs done`;
   const row = (l, w, v, a, b, col) => { const r = el('div', 'strow'); r.append(el('span', '', l), el('em', '', w)); const bar = el('div', 'stbar'), i = el('i'); const z = (0 - a) / (b - a), f = (v - a) / (b - a); i.style.left = (a < 0 ? Math.min(z, f) : 0) * 100 + '%'; i.style.width = Math.max(1.5, (a < 0 ? Math.abs(f - z) : f) * 100) + '%'; i.style.background = col; bar.append(i); r.append(bar); B.append(r); };
   row(pal().name, `♥ ${G.love.bond}`, G.love.bond, 0, 100, '#ff7eb6'); row('Mae', maeWord(S.mae), S.mae, 0, 100, '#ff9f7a'); row('You', soulWord(S.soul), S.soul, -100, 100, S.soul < 0 ? '#ff5f57' : '#7ee08a'); row('Brandt\'s file on you', fileWord(S.file), S.file, 0, 10, '#7fb8ff'); if (G.story > 0) row('Juan', juanWord(S.juan), S.juan, -3, 3, S.juan < 0 ? '#ff5f57' : '#7ee08a');
   const side = (t, L) => { if (!L.length) return; const r = el('div', 'stchips'); r.append(el('span', '', t)); for (const n of L) r.append(el('b', '', n)); B.append(r); }; side('On your side', S.allies); side('Against you', S.foes); side('Dead', S.dead);
@@ -501,7 +514,8 @@ export function updateCamera(dt) {
     if (Math.abs(camera.fov - 30) > .1) { camera.fov = 30; camera.updateProjectionMatrix(); } return; }
   if (G.state === 'cut' && G.cut) { const c = G.cut, voice = !posOf(c, c.who), sw = voice ? 'M' : c.who, sp = posOf(c, sw), ls = sw === 'M' ? posOf(c, c.other) || c.npc || { x: c.px, y: c.py } : player;
     const dx = ls.x - sp.x, dy = ls.y - sp.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, gy = groundH(sp.x, sp.y);
-    let side = sw === 'M' ? -1 : 1, back = 27 + 5 * clamp(c.t / (c.dur || 1), 0, 1); if (c.snap || c.shotI !== c.i) { c.shotI = c.i; c.camF = 1; c.camS = side; find: for (const f of [1, .72, .5, .3]) for (const s2 of [side, -side]) { const bx = ls.x + ux * back * f - uy * 13 * s2, by = ls.y + uy * back * f + ux * 13 * s2; if (!solidAt3(bx, by, gy + 22) && !solidAt3((bx + sp.x) / 2, (by + sp.y) / 2, gy + 20)) { c.camF = f; c.camS = s2; break find; } } } side = c.camS; back *= c.camF; const tx = ls.x + ux * back - uy * 13 * side, ty = ls.y + uy * back + ux * 13 * side, k = c.snap ? 1 : 1 - Math.exp(-dt * 4); c.snap = false; camS.x = lerp(camS.x, tx, k); camS.z = lerp(camS.z, ty, k); camS.y = lerp(camS.y, gy + 22.5, k);
+    let side = sw === 'M' ? -1 : 1, back = 27 + 5 * clamp(c.t / (c.dur || 1), 0, 1); if (c.snap || c.shotI !== c.i) { c.shotI = c.i; c.camF = 1; c.camS = side; find: for (const f of [1, .72, .5, .3]) for (const s2 of [side, -side]) { const bx = ls.x + ux * back * f - uy * 13 * s2, by = ls.y + uy * back * f + ux * 13 * s2; if (!solidAt3(bx, by, gy + 22) && !solidAt3((bx + sp.x) / 2, (by + sp.y) / 2, gy + 20)) { c.camF = f; c.camS = s2; break find; } } } side = c.camS; back *= c.camF; const tx = ls.x + ux * back - uy * 13 * side, ty = ls.y + uy * back + ux * 13 * side, k = c.snap ? 1 : 1 - Math.exp(-dt * 4); if (c.snap) for (const p of G.peds) { if (p.mode === 'story' || p.cop || p.foe || p.gone) continue; const lx = sp.x - tx, ly = sp.y - ty, t = clamp(((p.x - tx) * lx + (p.y - ty) * ly) / (lx * lx + ly * ly || 1), -.2, 1); if (Math.hypot(tx + lx * t - p.x, ty + ly * t - p.y) < 13) p.gone = true; }   // nobody strolls through the picture
+    c.snap = false; camS.x = lerp(camS.x, tx, k); camS.z = lerp(camS.z, ty, k); camS.y = lerp(camS.y, gy + 22.5, k);
     for (const o of G.cars) { if (o.gone) continue; const lx = sp.x - camS.x, lz = sp.y - camS.z, l2 = lx * lx + lz * lz || 1, t = clamp(((o.x - camS.x) * lx + (o.y - camS.z) * lz) / l2, 0, 1), off = Math.hypot(camS.x + lx * t - o.x, camS.z + lz * t - o.y); o.cutHid = off < 20; o.mesh.visible = !o.cutHid; }   // no car between the camera and whoever speaks
     camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(sp.x - uy * 3 * side, gy + (avatarsReady ? 19.8 : 18.5) + (c.up && sw !== 'M' ? c.up : 0), sp.y + ux * 3 * side); const cf = c.fov && sw !== 'M' ? c.fov : 40; if (Math.abs(camera.fov - cf) > .1) { camera.fov = c.fov ? cf : lerp(camera.fov, cf, .1); camera.updateProjectionMatrix(); } return; }
   const inCar = player.mode === 'car' && player.car, t = ppos(), c = player.car, gy = groundH(t.x, t.y) + (inCar ? c.h : 0); let sp = 0;
@@ -539,6 +553,8 @@ const tin = (() => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.C
   l = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, .22, 20), new THREE.MeshStandardMaterial({ color: 0xe8b84a, roughness: .3, metalness: .7 })); l.position.y = .62; g.add(b, l); g.visible = false; scene.add(g); return g; })();
 const _tp = new THREE.Vector3();
 function sparkle(x, y, n) { const gy = groundH(x, y); for (let k = 0; k < n; k++) part(x + rnd(-4, 4), y + rnd(-4, 4), gy + rnd(2, 20), rnd(-6, 6), rnd(-6, 6), rnd(4, 14), rnd(.6, 1.3), pick([[1, .96, .78], [1, .82, .25], [1, .7, .87], [1, 1, 1]]), 1); }
+// other clothes for a job (the waiter's black and white), and back again
+let worn = null; export function wear(o) { if (o === false) { if (worn) { G.looks[worn.i].o = worn.o; worn = null; } return; } if (!worn) worn = { i: G.ci, o: G.looks[G.ci].o }; G.looks[G.ci].o = o; }
 function piaGone() { if (PIA.ph !== 'off') sparkle(PIA.x, PIA.y, 26); PIA.ph = 'off'; PIA.pend = -1; tin.visible = false; }
 function piaTick(dt) {
   const q = player;
@@ -575,15 +591,18 @@ function posePia() {
 
 // Mae at the Coral Club: she watches the street, turns to you when you come close, says hello, and talks in her scenes
 let bossHi = 0, bossTalkT = 0, bossNear = false;
+const BOSS_DORM = ['Somebody ate my yoghurt. In my own hiding place.', 'I have met fourteen students. Not one of them owns a corkscrew.', 'Do not call me boss here. They think I am a very old exchange student.', 'Two plates. TWO.'];
 const BOSS_HI = ['Back already? Good. I like people who show up.', 'The club opens at ten. You are early, which is fine.', 'Crane sent flowers. I sent them back. Without the vase.', 'If anyone asks, you work for me. Nobody will ask twice.', 'Drink? No? Smart. Work first.'];
 function poseBoss() {
-  if (BOSSX.hide) return;
+  if (BOSSX.follow && G.state !== 'cut') { const dt = clamp(G.T - (poseBoss.t || G.T), 0, .1), car = player.mode === 'car'; if (car && !BOSSX.hide) BOSSX.hide = true; else if (!car && BOSSX.hide) { BOSSX.hide = false; const p = clear({ x: player.x + 14, y: player.y + 8 }, 5); BOSS.x = p.x; BOSS.y = p.y; }
+    if (!BOSSX.hide) { const tx = player.x - Math.cos(player.a) * 15, ty = player.y - Math.sin(player.a) * 15, dx = tx - BOSS.x, dy = ty - BOSS.y, d = Math.hypot(dx, dy); BOSSX.v = lerp(BOSSX.v || 0, d > 7 ? clamp(d * 2.6, 26, 165) : 0, .2); if (BOSSX.v > 8 && d > .5) { const s = Math.min(d, BOSSX.v * dt); BOSS.x += dx / d * s; BOSS.y += dy / d * s; BOSS.a = Math.atan2(dy, dx); clear(BOSS, 5); } if (d > 260) { const p = clear({ x: tx, y: ty }, 5); BOSS.x = p.x; BOSS.y = p.y; } } }
+  if (BOSSX.hide) { poseBoss.t = G.T; return; }
   const dc = dist(BOSS.x, BOSS.y, camera.position.x, camera.position.z); if (!AV[2]) { if (dc < 2600 || (G.state === 'cut' && G.cut && G.cut.boss)) wantAvatar(2); return; } if (dc > 900) return;
   const q = player.mode === 'foot' ? player : null, d = q ? dist(q.x, q.y, BOSS.x, BOSS.y) : 1e9, inCut = G.state === 'cut' && G.cut && (G.cut.boss || (G.cut.cast && G.cut.cast.B));
-  const near = d < 55 && G.state === 'play'; if (near && !bossNear && G.T - bossHi > 40 && !G.mission) { bossHi = G.T; bossTalkT = 3.2; toast('Mae: ' + pick(BOSS_HI), 4); } bossNear = near;
+  const near = d < 55 && G.state === 'play'; if (near && !bossNear && G.T - bossHi > 40 && !G.mission) { bossHi = G.T; bossTalkT = 3.2; toast('Mae: ' + pick(G.st.flag.hiding ? BOSS_DORM : BOSS_HI), 4); } bossNear = near;
   bossTalkT = Math.max(0, bossTalkT - (G.T - (poseBoss.t || G.T))); poseBoss.t = G.T;
-  const ang = inCut || d < 110 ? Math.atan2(player.y - BOSS.y, player.x - BOSS.x) : BOSS.a, a0 = poseBoss.a ?? ang; poseBoss.a = a0 + angDiff(ang, a0) * .12;
-  poseAvatar(2, BOSS.x, BOSS.y, poseBoss.a, inCut ? (G.cut.who === 'B' ? 'talk' : 'idle') : bossTalkT > 0 ? 'talk' : 'idle', 0);
+  const mv = BOSSX.follow && !inCut && BOSSX.v > 8, ang = mv ? BOSS.a : inCut || d < 110 ? Math.atan2(player.y - BOSS.y, player.x - BOSS.x) : BOSS.a, a0 = poseBoss.a ?? ang; poseBoss.a = a0 + angDiff(ang, a0) * .12;
+  poseAvatar(2, BOSS.x, BOSS.y, poseBoss.a, mv ? (BOSSX.v > 60 ? 'run' : 'walk') : inCut ? (G.cut.who === 'B' ? 'talk' : 'idle') : bossTalkT > 0 ? 'talk' : 'idle', mv ? BOSSX.v : 0);
 }
 // Juan Faraz, a villain: stands (or walks) where the story puts him. JUAN.on is false until a mission or a test places him.
 export const JUAN = { on: false, x: 0, y: 0, a: 0, mode: 'idle', done: false, hit: 0, fleeT: 0, shoutT: 0, n: 0 };
@@ -695,7 +714,7 @@ const seasonLabel = () => 'Season: ' + (G.season === 'auto' ? `Auto (${G.winter 
 function pauseGame() { if (G.state !== 'play') return; G.state = 'pause'; stopInputs(); refreshPause(); $('#pause').classList.remove('hide'); }
 function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : audioState() === 'running' ? 'on' : 'tap here, then anywhere, to switch on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
   $('#pChatter').textContent = 'Claude writes NPC lines: ' + (G.chatterOn ? (chatterOff ? 'not allowed' : sample ? 'on' : 'unavailable here') : 'off'); $('#pSubs').textContent = 'Subtitles: ' + (G.subsOn ? 'on' : 'off'); $('#pReset').textContent = 'Start over';
-  $('#pStats').textContent = `Story ${G.story} of ${STORY.length}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`;
+  $('#pStats').textContent = `Story ${storyDone()} of ${storyLen()}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`;
   $('#pChatter').classList.toggle('hide', !(window.claude && window.claude.use));   // only works inside Claude, never on GitHub Pages
 }
 function resume() { $('#pause').classList.add('hide'); G.state = 'play'; }
@@ -746,7 +765,7 @@ export function hud(dt) {
   if (inCar) { const c = player.car; setT('cname', c.name); setT('spd', String(Math.round(Math.abs(c.vf || 0) * .38))); const pr = c.hp / c.maxhp; E.hp.style.width = Math.round(pr * 100) + '%'; E.hp.style.background = pr < .35 ? '#ff6b5b' : pr < .65 ? '#ffd23f' : '#7ee08a'; }
   const sb = G.mission ? stepButton() : null, np = !sb && nearPartner(), nd = nextDef(); E.talk.classList.toggle('hide', !(np || sb) || G.state !== 'play'); if (sb) E.talk.textContent = sb.l + (isTouch ? '' : ' (T)'); else if (np) E.talk.textContent = `Talk to ${nd.lead && nd.lead !== 'B' ? spk(nd.lead) : nd.place && nd.lead === 'B' ? 'Mae' : pal().name}`;
   const station = stationNow(), sat = !inCar && seated(), ctx = inCar ? null : sat ? 'STAND UP' : (station ? transitModeName(station.type) : actionLabel()) || (benchNear() ? 'SIT' : null), lab = inCar ? 'GET OUT' : ctx && (sat || station || !nearestEnterable()) ? ctx : 'GET IN'; if (E.enter.textContent !== lab) E.enter.textContent = lab; E.enter.classList.toggle('hot', !inCar && (!!nearestEnterable() || !!ctx));
-  let txt = '', tm = '', bar = null; const M = G.mission; if (M) { const st = M.def.st[M.si]; const bh = BL[st.k] && BL[st.k].hud ? BL[st.k].hud(st, M) : null; if (bh) { txt = bh.txt; tm = bh.tm || ''; bar = bh.bar; } else txt = (st.l || '') + (st.with && player.car !== VEH[st.with] ? `. Get in the ${VEH[st.with] ? VEH[st.with].name : 'car'}` : st.car && player.mode !== 'car' ? '. Get a car first' : st.foot && player.mode === 'car' ? '. Go on foot' : st.calm && G.wanted > 0 ? '. Lose the police first' : ''); if (st.hud) bar = st.hud(M); if (M.timer != null) { const s = Math.max(0, Math.ceil(M.timer)); tm = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }
+  let txt = '', tm = '', bar = null; const M = G.mission; if (M) { const st = M.def.st[M.si]; const bh = BL[st.k] && BL[st.k].hud ? BL[st.k].hud(st, M) : null; if (bh) { txt = bh.txt; tm = bh.tm || ''; bar = bh.bar; } else txt = (st.l || '') + (st.with && player.car !== VEH[st.with] ? `. Get in ${VEH[st.with] ? (/'s /.test(VEH[st.with].name) ? '' : 'the ') + VEH[st.with].name : 'the car'}` : st.car && player.mode !== 'car' ? '. Get a car first' : st.foot && player.mode === 'car' ? '. Go on foot' : st.calm && G.wanted > 0 ? '. Lose the police first' : ''); if (st.hud) bar = st.hud(M); if (M.timer != null) { const s = Math.max(0, Math.ceil(M.timer)); tm = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }
   else if (nd && nd.place) txt = nd.go || 'Somebody is waiting at the yellow marker'; else if (G.story < STORY.length) txt = COMP.on ? `Talk to ${pal().name} (T) to start the next job` : `${pal().name} is waiting at the yellow marker`; else txt = 'Chapter 3 is on its way. Green $ markers have side jobs';
   if (G.state === 'dead' || G.state === 'cut') txt = ''; E.obj.classList.toggle('hide', !txt); setT('objt', txt); setT('timer', tm); { const mb = $('#mbar'); mb.classList.toggle('hide', !bar || !txt); if (bar) { $('#mbarL').textContent = bar.l; $('#mbarI').style.width = Math.round(clamp(bar.f, 0, 1) * 100) + '%'; $('#mbarI').style.background = bar.c || '#ffd23f'; } }
   const tg = mainTarget(); if (tg && G.state === 'play') { const q = ppos(), d = dist(q.x, q.y, tg.x, tg.y), rel = angDiff(Math.atan2(tg.y - q.y, tg.x - q.x), camS.yaw); E.gpsA.style.transform = `rotate(${rel}rad)`; setT('gpsD', Math.round(d * .12) + ' m'); E.gpsA.style.visibility = 'visible'; } else { setT('gpsD', ''); E.gpsA.style.visibility = 'hidden'; }
@@ -760,7 +779,7 @@ export function startGame(ci) {
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');
   for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
-  G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
+  maeHome(); G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
   setTimeout(() => toast(s ? 'Welcome back to Port Solana' : 'Welcome to Port Solana', 3), 700);
   PIA.ph = 'off'; PIA.pend = window.__noPia ? -1 : G.story === 0 ? 0 : 99; PIA.at = G.T + 2.2;   // every start: Pia brings cookies at the station first (99: a welcome back)
   refreshChatter(true);
@@ -769,7 +788,7 @@ export function startGame(ci) {
 export function ownCar() { const o = G.st.flag.ride, s = SAFE.spot; if (!s) return; s.type = o ? o.type : 'any'; s.col = o ? o.col : undefined; s.dec = undefined; if (s.car && !s.car.gone && s.car !== player.car && o) { removeCar(s.car); s.car = null; } }
 export function updateGame(dt, raw) {
   G.T += dt; G.hour = (G.hour + dt * 24 / 2880 * (G.night > .5 ? 1.6 : G.hour > 17.6 && G.hour < 20 ? .7 : 1)) % 24; weather(dt);   // a full day takes about 48 minutes, nights pass a little faster
-  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); piaTick(raw); xmasTick(raw, toast); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
+  const I = readI(); if (player.surr) { I.up = I.dn = I.lf = I.rt = I.run = false; I.jx = I.jy = 0; } if (G.state === 'play') updatePlayer(dt, I); if (G.state === 'cut') updateCut(raw); fansTick(); piaTick(raw); xmasTick(raw, toast); if (G.state === 'play' && gpsTick(raw, ppos()) === 'arrived') { sfx('chime'); toast('You have arrived', 3); } if (G.state === 'play' || G.state === 'dead') updateCombat(dt);
   if (G.state === 'play') { policeTick(dt); loveTick(dt); bustLogic(dt); updateMission(dt); callTick(raw); retryTick(); castTick(dt); { const w = mainTarget(); wayTick(dt, ppos(), w && (G.mission || w.col === '#ffd23f') && !(G.mission && G.mission.def.st[G.mission.si].cp) ? w : null); } updateJuan(dt); startsCheck(); shellsCheck(); sprayCheck(dt); radioDJ(dt); refreshChatter(); if (G.T > 6) { const q = ppos(); mapIdle(raw, q.x, q.y); } }
   if (G.state === 'dead') { deadT -= raw; if (deadT <= 0) afterDeath(); }
   warnT -= raw;

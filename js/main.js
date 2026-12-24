@@ -3,7 +3,7 @@ import { G, ppos, clamp, lerp, rnd, M as MET } from './core.js';
 import { initGfx, applyQuality, resizeGfx, setDynRes, renderFrame, updateEnv, beginFx, endFx, GQ, setLetterbox, streamCity, streamStats } from './gfx.js';
 import { updateCars, syncCars, carSpawnTick, fillSpots, spawnTraffic } from './vehicles.js';
 import { updatePeds, syncPeds, carPed, pedSpawnTick, witness, streetDebug } from './people.js';
-import { STORY_LEN, updateGame, updateCamera, hud, drawMini, resizeMini, syncHeroes, targets, startGame, setOnQuality, hornOn, isTouch, debug } from './game.js';
+import { savedCount, updateGame, updateCamera, hud, drawMini, resizeMini, syncHeroes, targets, startGame, setOnQuality, hornOn, isTouch, debug } from './game.js';
 import { initAudio, audioUpdate } from './audio.js';
 import { initTransit, tickTransit, transitDebug } from './transit.js';
 import { load, neon, player, camS, groundH, SEASONS, winterNow } from './core.js';
@@ -11,6 +11,7 @@ import { loadAvatars, AV } from './avatars.js';
 import { initCrowd, updateCrowd, crowdStats } from './crowd.js';
 import { combatDebug, setAttack, selectWeapon } from './combat.js';
 import { initPWA } from './pwa.js';
+import { setsTick } from './sets.js';
 
 const $ = s => document.querySelector(s);
 const saved = load();
@@ -29,7 +30,7 @@ function populate() { const f = focus(); streamCity(f.x, f.y, true); fillSpots(t
 populate();
 streamCity(focus().x, focus().y, true);
 try { initTransit(); } catch (err) { console.warn('transit', err); }
-if (saved && (saved.story || saved.cash)) $('#cont').textContent = `Saved game: $${(saved.cash || 0).toLocaleString()} and ${Math.min(saved.story || 0, STORY_LEN)} of ${STORY_LEN} story missions done. Pick anyone to continue.`;
+if (saved && (saved.story || saved.cash)) $('#cont').textContent = `Saved game: $${(saved.cash || 0).toLocaleString()} and ${savedCount(saved).join(' of ')} story missions done. Pick anyone to continue.`;
 document.querySelectorAll('#start .go').forEach(b => b.addEventListener('click', e => { e.currentTarget.blur(); initAudio(); startGame(+e.currentTarget.dataset.c); }));
 
 let last = performance.now(), spawnT = 0, ema = .016, perfT = 0, letter = 0, first = true;
@@ -69,7 +70,7 @@ function frame(now) {
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }
   }
   updateCamera(raw); updateEnv(raw * G.ts, raw);
-  beginFx(); syncCars(raw); updateCrowd(raw); syncPeds(); syncHeroes(); endFx(raw, G.state === 'title' ? [] : targets());
+  beginFx(); setsTick(); syncCars(raw); updateCrowd(raw); syncPeds(); syncHeroes(); endFx(raw, G.state === 'title' ? [] : targets());
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
   renderFrame();
   if (G.state !== 'title') { hud(raw); drawMini(); }

@@ -29,7 +29,7 @@ async def main():
             await pg.evaluate('__ps.debug.story(0)'); await pg.evaluate('__ps.sim(.5)')
             i = await pg.evaluate('__ps.debug.juanInfo()')
             R.check('mission 1 is Rapido, Rapido', i['mission'] == 'Rapido, Rapido', str(i['mission']))
-            R.check('there are 18 story missions', i['len'] == 18, str(i['len']))
+            R.check('all chapters are there', i['len'] == 31, str(i['len']))
             R.check('Juan stands at the tower', i['on'] and not i['done'])
             # arrive by car: step 0 needs a car, so cheat the step forward to the punch step
             await pg.evaluate('__ps.G.mission.si = 1')

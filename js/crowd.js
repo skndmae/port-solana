@@ -208,7 +208,7 @@ export function updateCrowd(raw) {
   if (G.state === 'title') { for (const a of actors) if (a.ped) release(a); return; }
   // closest pedestrians get a real body
   const near = [];
-  for (const p of G.peds) { if (p.gone || p.mode === 'car') { if (p.actor) release(p.actor); continue; } const d = Math.hypot(p.x - cp.x, p.y - cp.z); if (d < (p.pin ? Math.max(L.r, 800) : L.r)) near.push([p.pin ? d * .05 : d, p]); else if (p.actor) release(p.actor); }
+  for (const p of G.peds) { if (p.gone || p.mode === 'car') { if (p.actor) release(p.actor); continue; } const d = Math.hypot(p.x - cp.x, p.y - cp.z); if (d < (p.pin ? Math.max(L.r, 800) : L.r)) near.push([p.extra ? d * .5 : p.pin ? d * .05 : d, p]); else if (p.actor) release(p.actor); }
   near.sort((x, y) => x[0] - y[0]); const keep = new Set(near.slice(0, L.n).map(x => x[1]));
   for (const a of actors) if (a.ped && !keep.has(a.ped)) release(a);
   for (const p of keep) {

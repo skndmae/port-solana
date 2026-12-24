@@ -29,7 +29,17 @@ export const WHO = {
   A: { n: 'Abuelita', full: 'Abuelita Carmen', m: 'Abuelita', shirt: '#dfe2dc', hair: '#e7e2dc', sc: .9 },
   N: { n: 'Kommissar Brandt', full: 'Ralf Brandt', m: 'Male_Adult_03', shirt: '#4a4a4c', hair: '#b9b4ac' },
   S: { n: 'Scooter thief', full: 'One of Felix\'s boys', m: 'Male_Adult_20', shirt: '#4a3430', hair: '#7a4a22' },
-  V: { n: 'Unknown number', full: 'Sabine Voss' },
+  V: { get n() { return G.st && G.st.flag.voss ? 'Voss' : 'Unknown number'; }, full: 'Sabine Voss', m: 'Business_Female_02', shirt: '#5a1f24', hair: '#d9c08a', long: true },
+  D: { n: 'Henk', full: 'Henk van Dijk', m: 'Gardener_Male_01', shirt: '#4a3a2a', hair: '#4a4038' },
+  j: { n: 'Jens Kessel', full: 'Jens Kessel', m: 'Construction_Male_07', shirt: '#e8602a', hair: '#e8602a', sc: 1.05 },
+  k: { n: 'Jan Kessel', full: 'Jan Kessel', m: 'Construction_Male_07', shirt: '#e8602a', hair: '#e8602a', sc: 1.05 },
+  W: { n: 'Head waiter', full: 'The head waiter', m: 'Business_Male_06', shirt: '#f2f2f2', hair: '#1d1712' },
+  E: { n: 'Frau Aydin', full: 'Frau Aydin', m: 'Female_Adult_02', shirt: '#c9d2c4', hair: '#4a3324' },
+  e: { n: 'Herr Nowak', full: 'Herr Nowak', m: 'Male_Adult_14', shirt: '#8a8f86', hair: '#5a3e2b' },
+  Y: { n: 'Man with the locks', full: 'Halcyon\'s locksmith', m: 'Construction_Male_02', shirt: '#24508a', hair: '#e8e8e8' },
+  l: { n: 'Building inspector', full: 'The city\'s building inspector', m: 'Male_Adult_13', shirt: '#2a2d33', hair: '#a5562f' },
+  Z: { n: 'Officer', full: 'An officer', m: 'Police_Male_02', shirt: '#22305a', hair: '#141826' },
+  z: { n: 'Officer', full: 'An officer', m: 'Police_Female_01', shirt: '#22305a', hair: '#141826' },
   G: { n: 'Guard', m: 'Security_Male_01', shirt: '#3a3d42', hair: '#3b3b3b' },
   g: { n: 'Guard', m: 'Security_Female_01', shirt: '#17191c', hair: '#17191c' },
 };
@@ -91,7 +101,7 @@ export function driveAlong(c, dt, P, vmax, o = {}) {
 // an enemy car: takes the roads to you, then tries to push you off them
 export function hunter(c, o = {}) {
   c.driver = 'story'; c.keep = true; c.hpT = 0; c.brain = (c, dt) => {
-    const q = ppos(), d = dist(c.x, c.y, q.x, q.y); c.rt = (c.rt || 0) - dt;
+    const q = o.q ? o.q() : ppos(), d = dist(c.x, c.y, q.x, q.y); c.rt = (c.rt || 0) - dt;
     if (c.hp <= c.maxhp * .22 || c.dead) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; c.out = true; return; }
     if (d < 230) { const lead = clamp(d / 400, .1, .5), tx = q.x + (q.vx || 0) * lead, ty = q.y + (q.vy || 0) * lead, dA = angDiff(Math.atan2(ty - c.y, tx - c.x), c.a), sp = Math.hypot(c.vx, c.vy); c.path = null; c.inp.rv = 0; c.inp.acc = null; c.inp.h = 0; c.inp.s = clamp(dA * 2.6, -1, 1); c.inp.t = Math.abs(dA) > 1.3 && sp > 150 ? 0 : 1; c.inp.b = Math.abs(dA) > 1.6 && sp > 120 ? .7 : 0;
       if (sp < 22) { c.stT = (c.stT || 0) + dt; if (c.stT > 1) { c.stT = 0; c.revT = .7; } } else c.stT = 0; if (c.revT > 0) { c.revT -= dt; c.inp.t = 0; c.inp.b = 1; c.inp.rv = 1; c.inp.s *= -1; } return; }
@@ -111,7 +121,9 @@ export function track(way, laps = 1) { const k = JSON.stringify([way, laps]); le
 
 /* ---------- tidy up ---------- */
 let foes = [];
-export function endBlocks(keepCast) { for (const f of foes) if (!f.gone && f.foe) { f.foe = false; if (f.mode !== 'ko' && f.mode !== 'down') fleeFrom(f, player.x, player.y, 6); } foes = []; hideCones(); G.hush = false; clearVeh(); if (!keepCast) clearCast(false); camOff(); }
+// the fight is over: whoever still stands runs, whoever lies there stays out of it
+function calmFoes() { for (const f of foes) if (!f.gone && f.foe) { f.foe = false; f.pers = 'nervous'; if (f.mode !== 'ko' && f.mode !== 'down') fleeFrom(f, player.x, player.y, 6); } foes = []; }
+export function endBlocks(keepCast) { calmFoes(); hideCones(); G.hush = false; clearVeh(); if (!keepCast) clearCast(false); camOff(); }
 
 /* ---------- photo: a picture taken by the game's own camera ---------- */
 let camUI = null;
@@ -119,7 +131,7 @@ const camOff = () => { document.querySelector('#finder').classList.add('hide'); 
 export function takePhoto(A, B, cap) {
   const mx = B ? (A.x + B.x) / 2 : A.x, my = B ? (A.y + B.y) / 2 : A.y, d = dist(player.x, player.y, mx, my) || 1, gy = groundH(mx, my), span = B ? dist(A.x, A.y, B.x, B.y) + 16 : 16;
   const ux = (player.x - mx) / d, uy = (player.y - my) / d, D = Math.min(d, 90), s = { p: camera.position.clone(), q: camera.quaternion.clone(), f: camera.fov }; let url = null;
-  const hid = [AV[0] && AV[0].root, AV[1] && AV[1].root, ...HEROES, ...MK.flatMap(m => [m.m, m.s, m.g]), ...CONES].filter(o => o && o.visible); for (const o of hid) o.visible = false;   // you hold the camera, you are not in the picture
+  const hid = [AV[0] && AV[0].root, AV[1] && AV[1].root, ...HEROES, ...MK.flatMap(m => [m.m, m.s, m.g]), ...CONES].filter(o => o && o.visible); for (const c of G.cars) { if (c.gone || !c.mesh || !c.mesh.visible) continue; const lx = player.x - mx, ly = player.y - my, t = clamp(((c.x - mx) * lx + (c.y - my) * ly) / (lx * lx + ly * ly || 1), 0, 1); if (Math.hypot(mx + lx * t - c.x, my + ly * t - c.y) < 24) hid.push(c.mesh); } for (const o of hid) o.visible = false;   // you hold the camera, you are not in the picture
   try { camera.position.set(mx + ux * D, groundH(player.x, player.y) + 17.5, my + uy * D); camera.lookAt(mx, gy + 16.5, my); camera.fov = clamp(2 * Math.atan(span * .62 / D) * 180 / Math.PI, 8, 46); camera.updateProjectionMatrix(); renderFrame();
     const src = renderer.domElement, w = 640, h = 480, c = document.createElement('canvas'); c.width = w; c.height = h; const k = Math.min(src.width / w, src.height / h), sw = w * k, sh = h * k; c.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h); url = c.toDataURL('image/jpeg', .85); } catch (e) { }
   for (const o of hid) o.visible = true; camera.position.copy(s.p); camera.quaternion.copy(s.q); camera.fov = s.f; camera.updateProjectionMatrix();
@@ -132,8 +144,8 @@ export function takePhoto(A, B, cap) {
 const CONES = []; const CN = 16;
 function cone(i) { if (CONES[i]) return CONES[i]; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((CN + 2) * 3), 3)); const ix = []; for (let k = 0; k < CN; k++) ix.push(0, k + 2, k + 1); g.setIndex(ix);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); m.frustumCulled = false; m.renderOrder = 4; scene.add(m); return CONES[i] = m; }
-function hideCones() { for (const c of CONES) c.visible = false; }
-function drawCone(i, p, fov, R, hot) { const m = cone(i), A = m.geometry.attributes.position, a0 = p.ha ?? p.a; A.setXYZ(0, p.x, groundH(p.x, p.y) + .7, p.y);
+export function hideCones() { for (const c of CONES) c.visible = false; }
+export function drawCone(i, p, fov, R, hot) { const m = cone(i), A = m.geometry.attributes.position, a0 = p.ha ?? p.a; A.setXYZ(0, p.x, groundH(p.x, p.y) + .7, p.y);
   for (let k = 0; k <= CN; k++) { const a = a0 - fov + 2 * fov * k / CN, c = Math.cos(a), s = Math.sin(a); let r = 12; while (r < R && !buildingAt(p.x + c * r, p.y + s * r)) r += 9; r = Math.min(r, R); A.setXYZ(k + 1, p.x + c * r, groundH(p.x + c * r, p.y + s * r) + .7, p.y + s * r); }
   A.needsUpdate = true; m.visible = true; m.material.color.setHex(hot > .6 ? 0xff4b3a : hot > .05 ? 0xff9f1c : 0xffd23f); m.material.opacity = .11 + hot * .26; }
 
@@ -199,9 +211,12 @@ export const BL = {
     tick(st, M, dt) {
       const alive = foes.filter(f => !f.gone && f.foe && f.mode !== 'ko' && f.hp > 0); M.kos = foes.length - alive.length; M.left = M.tot - M.kos;
       if (!alive.length) { if (M.wave >= st.waves.length) return true; M.waitT -= dt; if (M.waitT <= 0) { wave(st, M); M.waitT = 2.6; } }
+      // somebody stuck behind a corner comes round another one (never in view)
+      for (const f of alive) { const d = dist(f.x, f.y, player.x, player.y); if (d < 45 || d < (f.bd ?? 1e9) - 12) { f.bd = d; f.bt = 0; } else if ((f.bt = (f.bt || 0) + dt) > 5 && (f.bt > 12 || !seenByCam(f.x, f.y))) for (let k = 0; k < 12; k++) { const a = Math.random() * TAU, R = rnd(70, 150), q = onFoot(player.x + Math.cos(a) * R, player.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) < 200 && sight(q.x, q.y, player.x, player.y) && (!seenByCam(q.x, q.y) || k > 8)) { f.x = q.x; f.y = q.y; f.bd = 1e9; f.bt = 0; break; } } }
       for (const f of alive) if (dist(f.x, f.y, st.x, st.y) > 900) { const s = onFoot(st.x + rnd(-200, 200), st.y + rnd(-200, 200)); f.x = s.x; f.y = s.y; }
       const q = ppos(), off = dist(q.x, q.y, st.x, st.y) > (st.r || 200); M.out = off ? M.out + dt : 0; if (M.out > 8) return st.lost || 'You left them alone with it';
     },
+    leave() { calmFoes(); },
     targets(st, M) { const a = foes.filter(f => !f.gone && f.foe && f.mode !== 'ko' && f.hp > 0).slice(0, 6).map(f => ({ x: f.x, y: f.y, col: '#ff5f57', lab: '', r: 10 })); if (M.out > 0 || !a.length) a.unshift({ x: st.x, y: st.y, col: '#ffd23f', lab: '!', r: 26 }); return a; },
     hud(st, M) { return { txt: M.out > 0 ? `${st.l}. Go back, ${Math.ceil(8 - M.out)} s` : st.l, bar: { l: `Wave ${Math.max(1, M.wave)} of ${st.waves.length}`, f: M.tot ? M.kos / M.tot : 0, c: '#7ee08a' } }; }
   },
@@ -229,7 +244,7 @@ export const BL = {
   },
   /* get somewhere without the guards seeing you */
   sneak: {
-    enter(st, M) { M.det = 0; M.loud = false; M.gs = st.guards.map((g, i) => { const k = 'guard' + i, a = g.path[0], b = g.path[1] || a, p = put(k, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), 'idle', { as: i % 2 ? 'g' : 'G' }); p.gi = 0; p.gw = rnd(.5, 1.5); p.seen = 0; p.path = g.path;
+    enter(st, M) { M.det = 0; M.loud = false; M.gs = st.guards.map((g, i) => { const k = 'guard' + i, a = g.path[0], b = g.path[1] || a, p = put(k, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), 'idle', { as: st.as ? st.as[i % st.as.length] : i % 2 ? 'g' : 'G' }); p.gi = 0; p.gw = rnd(.5, 1.5); p.seen = 0; p.path = g.path;
       p.brain = (p, dt) => { if (M.loud || p.foe) return; if (p.seen > .25) { p.pm = 'idle'; p.a += clamp(angDiff(Math.atan2(player.y - p.y, player.x - p.x), p.a), -2 * dt, 2 * dt); return; }
         if (p.path.length < 2) { p.pm = 'idle'; p.a = p.home + Math.sin(G.T * .55 + i) * 1.1; return; } if (p.gw > 0) { p.gw -= dt; p.pm = 'idle'; p.a = p.ga !== undefined ? p.ga + Math.sin((1.8 - p.gw) * 2.2) * .8 : p.a; return; }
         const t = p.path[p.gi], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy); if (d < 3) { p.gi = (p.gi + 1) % p.path.length; p.gw = rnd(1.2, 2.4); p.ga = p.a; return; } p.pm = 'walk'; const s = Math.min(d, 24 * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); p.ph += dt * 24 * .21; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; if (Math.hypot(r[0], r[1]) > .5) { p.gt = (p.gt || 0) + dt; if (p.gt > 1.2) { p.gt = 0; p.gi = (p.gi + 1) % p.path.length; } } } }; return p; }); },
@@ -238,7 +253,7 @@ export const BL = {
       if (!M.loud) M.gs.forEach((p, i) => { if (p.gone) return; const d = dist(p.x, p.y, q.x, q.y), off = Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), p.ha ?? p.a)), see = d < (foot ? R : R * 1.25) && off < F && sight(p.x, p.y, q.x, q.y), hear = (foot && player.moving && player.run && d < 95) || (!foot && carSp() > 40 && d < 170) || G.gunOut && d < R;
         p.seen = clamp((p.seen || 0) + (see ? (1.9 - d / R * 1.1) * (foot && !player.run ? .85 : 1.35) : hear ? .7 : -.45) * dt, 0, 1); if (p.hitAt > G.T - .3) p.seen = 1; hot = Math.max(hot, p.seen); drawCone(i, p, F, R, p.seen); if (G.night > .3) glow(p.x + Math.cos(p.a) * 5, groundH(p.x, p.y) + 14, p.y + Math.sin(p.a) * 5, .9, .8, .5, true); });
       if (hot > .3 && M.det <= .3) sfx('text'); M.det = hot;
-      if (hot >= 1 && !M.loud) { M.loud = true; hideCones(); for (const p of M.gs) { if (p.gone) continue; p.mode = 'fight'; p.foe = true; p.side = 1; p.foeV = 88; p.hp = 60; p.foeSay = ['Stop right there!', 'Alarm! At the back!', 'You, on the ground!']; foes.push(p); } if (st.loud) st.loud(M); if (st.fail) return st.fail; }
+      if (hot >= 1 && !M.loud) { M.loud = true; hideCones(); for (const p of M.gs) { if (p.gone) continue; p.mode = 'fight'; p.foe = true; p.side = 1; p.foeV = 88; p.hp = 60; p.foeSay = st.shout || ['Stop right there!', 'Alarm! At the back!', 'You, on the ground!']; foes.push(p); } if (st.loud) st.loud(M); if (st.fail) return st.fail; }
       if (foot && dist(q.x, q.y, st.x, st.y) < (st.r || 24)) return true;
     },
     leave() { hideCones(); },
@@ -248,5 +263,5 @@ export const BL = {
 };
 function wave(st, M) { const n = st.waves[M.wave]; M.wave++; if (M.wave > 1) big(`WAVE ${M.wave}`, st.cry ? pick(st.cry) : '', '#ff9f1c', 1.6);
   for (let i = 0; i < n; i++) { let s = null; for (let k = 0; k < 20; k++) { const a = Math.random() * TAU, R = rnd(150, 260), q = onFoot(st.x + Math.cos(a) * R, st.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) > 110 && (!seenByCam(q.x, q.y) || k > 12)) { s = q; break; } } s = s || onFoot(st.x + 200, st.y);
-    const p = makePed(s.x, s.y, { mode: 'fight', foe: true, pin: TOUGH[i % TOUGH.length], role: st.foeName || 'Crane\'s man', pers: 'tough', shirt: pick(['#2a2a28', '#4a3430', '#20242c']), pants: '#1d1d22', side: Math.random() < .5 ? 1 : -1, foeV: rnd(84, 104), foeD: st.dmg, foeSay: st.cry, umb: false }); p.gun = false; p.hp = st.hp || 60; pinModel(p.pin); G.peds.push(p); foes.push(p); } }
+    const p = makePed(s.x, s.y, { mode: 'fight', foe: true, pin: (st.m || TOUGH)[i % (st.m || TOUGH).length], role: st.foeName || 'Crane\'s man', pers: 'tough', shirt: pick(['#2a2a28', '#4a3430', '#20242c']), pants: '#1d1d22', side: Math.random() < .5 ? 1 : -1, foeV: rnd(84, 104), foeD: st.dmg, foeSay: st.cry, umb: false }); p.gun = false; p.hp = st.hp || 60; pinModel(p.pin); G.peds.push(p); foes.push(p); } }
 export const hunted = () => Object.keys(VEH).filter(k => k.startsWith('hunt')).map(k => VEH[k]).filter(c => c && !c.gone && !c.out && c.driver === 'story');

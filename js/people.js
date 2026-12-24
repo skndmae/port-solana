@@ -905,7 +905,7 @@ export function syncPeds() {
   const cp = camera.position; let n = 0; const talk = [];
   for (const p of G.peds) {
     if (n >= MAXP) break; if (p.gone || Math.abs(p.x - cp.x) > 950 || Math.abs(p.y - cp.z) > 950) continue;
-    if (p.actor) { if (p.sayT > 0) talk.push(p); continue; }
+    if (p.actor) { if (p.sayT > 0) talk.push(p); continue; } if (p.extra) continue;   // party guests and fans are only there with their real body
     const gy = groundH(p.x, p.y), o = pose(modePose(p), p.ph, G.T, PO), sc = p.sc;
     o.head -= p.lyaw * p.lw; _e.set(0, -p.ha, 0); _q.setFromEuler(_e); _p.set(p.x, gy, p.y); _m.B.compose(_p, _q, _s.set(sc, sc, sc));
     if (o.lie) { _m.B.multiply(_m.X.makeTranslation(0, 2.2, 0)).multiply(_m.Y.makeRotationZ(-Math.PI / 2)).multiply(_m.Z.makeTranslation(0, -10, 0)); }
