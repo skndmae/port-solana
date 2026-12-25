@@ -12,6 +12,8 @@ import { initCrowd, updateCrowd, crowdStats } from './crowd.js';
 import { combatDebug, setAttack, selectWeapon } from './combat.js';
 import { initPWA } from './pwa.js';
 import { setsTick } from './sets.js';
+import { landmarksTick } from './landmarks.js';
+import { cockpitTick } from './cockpit.js';
 
 const $ = s => document.querySelector(s);
 const saved = load();
@@ -54,7 +56,7 @@ function dynRes(raw, now) {
   if (avg > .0205 || bad > 12) { if (setDynRes(eff - .25)) { dyCool = 3; if (now - dyUpAt < 20000) dyBlock = now + 60000; } }
   else if (avg < .0175 && bad < 2 && now > dyBlock && eff < GQ.pr - .01) { if (setDynRes(eff + .25)) { dyCool = 6; dyUpAt = now; } }
 }
-let simErrs = 0; const simErr = err => { if (simErrs++ < 3) setTimeout(() => { throw err; }); };
+let simErrs = 0; const simErr = err => { if (simErrs++ < 3) setTimeout(() => { throw err; }); }, part = f => { try { f(); } catch (err) { simErr(err); } };
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.min(.05, (now - last) / 1000); last = now; ema = lerp(ema, raw, .05);
@@ -69,11 +71,11 @@ function frame(now) {
     try { tickTransit(dt); } catch (err) { simErr(err); }
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }
   }
-  updateCamera(raw); updateEnv(raw * G.ts, raw);
-  beginFx(); setsTick(); syncCars(raw); updateCrowd(raw); syncPeds(); syncHeroes(); endFx(raw, G.state === 'title' ? [] : targets());
+  part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw));
+  part(beginFx); part(setsTick); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
   renderFrame();
-  if (G.state !== 'title') { hud(raw); drawMini(); }
+  if (G.state !== 'title') { part(() => hud(raw)); part(drawMini); }
   try { audioUpdate(raw, hornOn); } catch (err) { if (!window.__audioErr) { window.__audioErr = String(err); console.warn('audio', err); } }
   if (first) { first = false; const l = $('#loading'); if (l) l.classList.add('hide'); }
   perfT += raw; if (perfT > 4) { perfT = 0; const avg = winN > 30 ? winSum / winN : 0; winSum = 0; winN = 0; if (G.quality === 'auto' && avg && playT > 8) autoTune(avg, now); }

@@ -1,6 +1,6 @@
 // Port Solana: pedestrians with personalities, awareness, routines and graded reactions, plus the two 3D leads.
 import * as THREE from 'three';
-import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen } from './core.js';
+import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen, BOSS } from './core.js';
 import { K, WE, WN, linePt, lineProj, nearestWalk, walkGreen, buildingAt, onEmbankment } from './city.js';
 import { scene, camera, instanced, blob, bubbles, mergeGeometries, tint } from './gfx.js';
 import { seenByCam, carCircles } from './vehicles.js';
@@ -8,6 +8,7 @@ import { raiseWanted, pedHit, getLine, subtitle, toast, report } from './game.js
 import { sfx } from './audio.js';
 import { hitPlayer, npcFire } from './combat.js';
 import { crimeAt, findCover, startHoldup } from './crime.js';
+import { STALLS, xmasOn } from './xmas.js';
 
 const SHIRT = ['#ff5f57', '#2f80ed', '#ffd23f', '#27ae60', '#ffffff', '#ff7eb6', '#9b51e0', '#56ccf2', '#f2994a', '#1f9e8f', '#222831', '#e9e2d0', '#c0392b', '#f4c7c3'];
 const PANTS = ['#2e3a59', '#3b3b3b', '#c2a27a', '#1b4d6b', '#e8e2d0', '#5a3e2b', '#6b7a8f', '#1d1d22'];
@@ -36,9 +37,9 @@ let subAt = -9;
 export function say(p, t, loud) { if (!t) return; p.say = t; p.sayT = 2.2; if (G.state === 'play' && dist(p.x, p.y, ppos().x, ppos().y) < 140 && (loud || G.T - subAt > 1.8)) { subAt = G.T; subtitle(p.cop ? 'Officer' : p.role || 'Passer-by', t); } }
 export function knock(p, vx, vy) { if (p.mode === 'story') { p.bumped = G.T; return; } freeSlot(p); leaveGroup(p); p.mode = 'down'; p.timer = 2.4; p.vx = vx; p.vy = vy; p.a = p.ha = Math.atan2(vy, vx); say(p, getLine('hurt')); }
 function freeSlot(p) { if (p.slot) { if (p.slot.occ === p) p.slot.occ = null; p.slot = null; } if (p.dog) p.dog.lead = null; if (p.txt > 100) p.txt = 0; }
-const STATIC = new Set(['sit', 'sunbathe', 'vendor', 'photo', 'club', 'chat', 'phone', 'customer', 'bouncer', 'wait']);
+const STATIC = new Set(['queue', 'sit', 'sunbathe', 'vendor', 'photo', 'club', 'chat', 'phone', 'customer', 'bouncer', 'wait']);
 // what someone can drop to react (seated people, sunbathers, vendors and joggers only turn their heads unless it gets serious)
-const FREE = new Set(['walk', 'tag', 'waitcross', 'pause', 'browse', 'phone', 'wander', 'return', 'customer', 'photo', 'club', 'watch', 'chat', 'cross', 'edge', 'goto', 'lean', 'busstop', 'audience', 'shelter', 'party', 'busk', 'rise', 'quarrel', 'detained']);
+const FREE = new Set(['queue', 'walk', 'tag', 'waitcross', 'pause', 'browse', 'phone', 'wander', 'return', 'customer', 'photo', 'club', 'watch', 'chat', 'cross', 'edge', 'goto', 'lean', 'busstop', 'audience', 'shelter', 'party', 'busk', 'rise', 'quarrel', 'detained']);
 const free = p => FREE.has(p.mode) && !p.cop;
 const onFootNear = (p, r) => G.state === 'play' && player.mode === 'foot' && dist(p.x, p.y, player.x, player.y) < r;
 // look at a point, a person, a car, or the player ('player') for a while
@@ -420,11 +421,13 @@ const kioskSlots = awnings.filter(a => a.kind === 'kiosk' || a.kind === 'conveni
 const custSlots = carts.map(c => ({ x: c.x + Math.cos(c.a) * 17, y: c.y + Math.sin(c.a) * 17 + 3, a: c.a + Math.PI, occ: null, kind: 'customer' }));
 const photoSlots = photoSpots.map(s => ({ ...s, occ: null, kind: 'photo' }));
 const clubSlots = clubQueue.map(s => ({ ...s, occ: null, kind: 'club' }));
-const allSlots = [...benchSlots, ...towelSlots, ...cartSlots, ...kioskSlots, ...custSlots, ...photoSlots, ...clubSlots, ...leanSlots, ...busSlots, ...buskSlots, ...audSlots, ...partySlots];
+const marketSlots = STALLS.map(s => ({ x: s.x, y: s.y, a: s.a, occ: null, kind: s.sell ? 'vendor' : 'queue', market: true }));   // the Christmas market on the Hansaplatz
+const allSlots = [...benchSlots, ...towelSlots, ...cartSlots, ...kioskSlots, ...custSlots, ...photoSlots, ...clubSlots, ...marketSlots, ...leanSlots, ...busSlots, ...buskSlots, ...audSlots, ...partySlots];
 const CLAIM = new Set(['sit', 'lean', 'busstop', 'audience']);   // spots people walk up to by themselves
 const STAY = { sit: [25, 70], lean: [15, 45], busstop: [20, 50], audience: [15, 35], customer: [6, 14] };
 function slotWanted(s) {
   const h = G.hour, rain = G.rain > .3, day = h > 8 && h < 19, cold = G.winter ? .45 : 1;   // in winter fewer people linger outside
+  if (s.market) return xmasOn() && h > 10 && h < 21.8 ? (s.kind === 'vendor' ? 1 : h > 15 ? .95 : .7) : 0;
   switch (s.kind) {
     case 'sit': return rain ? 0 : (day ? .55 : h > 19 && h < 23 ? .3 : .06) * cold;
     case 'sunbathe': return !rain && !G.winter && h > 9 && h < 18 ? .7 : 0;
@@ -440,11 +443,11 @@ function slotWanted(s) {
   }
   return 0;
 }
-const POSE_OF = { holdup: 'handsup', post: 'idle', sit: 'sit', sunbathe: 'lie', vendor: 'vendor', customer: 'idle', photo: 'film', club: 'dance', busstop: 'wait', audience: 'idle', busk: 'dance', party: 'dance', shelter: 'wait', goto: 'walk', rise: 'idle', question: 'idle', thief: 'run', chase: 'run', copchase: 'run' };
+const POSE_OF = { holdup: 'handsup', post: 'idle', sit: 'sit', sunbathe: 'lie', vendor: 'vendor', customer: 'idle', queue: 'idle', photo: 'film', club: 'dance', busstop: 'wait', audience: 'idle', busk: 'dance', party: 'dance', shelter: 'wait', goto: 'walk', rise: 'idle', question: 'idle', thief: 'run', chase: 'run', copchase: 'run' };
 function fillSlot(s, force) {
   const p = makePed(s.x, s.y, { mode: s.kind, a: s.a, slot: s });
   if (s.kind === 'sunbathe') { p.shirt = pick(['#ff6f91', '#4cc9ff', '#ffd23f', '#ffffff']); p.pants = p.shirt; p.shorts = true; p.sleeves = false; p.beach = true; }
-  if (s.kind === 'vendor') { p.shirt = s.kiosk ? pick(['#2b4f8c', '#c0392b', '#1f6b5a', '#3a3f45']) : '#ffffff'; p.role = s.kiosk ? 'Clerk' : 'Vendor'; p.gun = false; }
+  if (s.kind === 'vendor') { p.shirt = s.kiosk || s.market ? pick(['#2b4f8c', '#c0392b', '#1f6b5a', '#3a3f45']) : '#ffffff'; p.role = s.kiosk ? 'Clerk' : 'Vendor'; p.gun = false; }
   if (s.kind === 'club') { p.shirt = pick(['#111111', '#ff4dc4', '#7c3fd1', '#e8e2d0', '#c0392b']); p.role = 'Clubber'; }
   if (s.kind === 'photo') p.role = 'Tourist';
   if (STAY[s.kind]) p.timer = rnd(...STAY[s.kind]); if (s.kind === 'lean') { p.leanFold = Math.random() < .5; if (!p.leanFold) p.txt = 999; }
@@ -794,7 +797,8 @@ export function updatePeds(dt) {
       case 'copchase': case 'chase': { p.timer -= dt; const t = p.sus; if (!t || t.gone || t.mode === 'ko' || p.timer <= 0) { if (p.mode === 'chase' && t && !t.gone) say(p, getLine('snatch'), true); p.mode = 'return'; p.sus = null; break; }
         const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy), sp = p.mode === 'copchase' ? 112 : 85; p.a = Math.atan2(dy, dx); if (d > 6) { p.x += dx / d * sp * dt; p.y += dy / d * sp * dt; } p.ph += dt * 16; const r = pushOut(p.x, p.y, 6); if (r) { p.x += r[0]; p.y += r[1]; } break; }
       case 'thief': thiefStep(p, dt); break;
-      case 'vendor': { if (Math.random() < dt * .04) say(p, getLine('vendor')); break; }
+      case 'vendor': { if (Math.random() < dt * .04) say(p, getLine(p.slot && p.slot.market ? 'stall' : 'vendor')); break; }
+      case 'queue': { if (Math.random() < dt * .03) say(p, getLine('market')); break; }
       case 'photo': { if (Math.random() < dt * .03) say(p, getLine('photo')); break; }
       case 'club': { if (Math.random() < dt * .03) say(p, getLine('club')); break; }
     }
@@ -814,8 +818,10 @@ export function carPed() {
   for (const c of G.cars) {
     if (c.gone || c.h > 8) continue; const sp = Math.hypot(c.vx, c.vy); if (sp < 20) continue; const fx = Math.cos(c.a), fy = Math.sin(c.a);
     for (const p of G.peds) { if (p.mode === 'down' || p.mode === 'ko') continue; const dx = p.x - c.x, dy = p.y - c.y; if (dx * dx + dy * dy > 8000) continue; const al = dx * fx + dy * fy, lat = -dx * fy + dy * fx;
+      if (p.mode === 'story') { if (Math.abs(al) < c.l / 2 + 5 && Math.abs(lat) < c.w / 2 + 5) { const s = Math.sign(lat) || 1, k = c.w / 2 + 6 - Math.abs(lat); p.x += -fy * s * k; p.y += fx * s * k; if (sp > 70) { knock(p); c.vx *= .6; c.vy *= .6; if (c === player.car && G.T - (p.ouch || -9) > 4) { p.ouch = G.T; say(p, pick(['Hey! Eyes on the road!', 'That was my foot!', 'Are you trying to kill me?!']), true); } } } continue; }   // people the story needs jump aside
       if (Math.abs(al) < c.l / 2 + 4 && Math.abs(lat) < c.w / 2 + 4) { if (sp > 70) { p.hp -= (sp - 50) * .4; if (p.thief) caught(p); if (p.hp <= 0) ko(p, Math.atan2(c.vy, c.vx), c.vx * .6, c.vy * .6); else knock(p, c.vx * .7, c.vy * .7); c.vx *= .88; c.vy *= .88; if (c === player.car) { pedHit(); witness(p.x, p.y, 'hit', p); } } else { const s = Math.sign(lat) || 1; p.x += -fy * s * 3; p.y += fx * s * 3; } }
       else if (sp > 110 && al > 0 && al < 90 + sp * .15 && Math.abs(lat) < c.w / 2 + 14 && p.mode !== 'dodge' && p.mode !== 'cop' && p.dcd <= 0) { p.dcd = 1.2; if (Math.random() < .82) { freeSlot(p); const s = lat >= 0 ? 1 : -1; p.mode = 'dodge'; p.timer = .4; p.vx = -fy * s * 230; p.vy = fx * s * 230; p.a = Math.atan2(p.vy, p.vx); lookAt(p, 0, 0, 0, 2, c); if (Math.random() < .4) say(p, getLine('dodge')); } } }
+    for (const p of G.folk || []) { if (p === BOSS) continue; const dx = p.x - c.x, dy = p.y - c.y, al = dx * fx + dy * fy, lat = -dx * fy + dy * fx; if (Math.abs(al) < c.l / 2 + 5 && Math.abs(lat) < c.w / 2 + 5) { const s = Math.sign(lat) || 1, k = c.w / 2 + 6 - Math.abs(lat); p.x += -fy * s * k; p.y += fx * s * k; if (sp > 90 && c === player.car) { c.vx *= .75; c.vy *= .75; } } }   // they jump out of the way
     if (G.state === 'play' && player.mode === 'foot' && c !== player.car && sp > 90 && player.downT <= 0) { const dx = player.x - c.x, dy = player.y - c.y, al = dx * fx + dy * fy, lat = -dx * fy + dy * fx; if (Math.abs(al) < c.l / 2 + 4 && Math.abs(lat) < c.w / 2 + 5) { player.downT = 1.1; player.vx = c.vx * .6; player.vy = c.vy * .6; if (c.driver === 'cop') G.bust += .6; } }
   }
 }
@@ -920,7 +926,7 @@ export function syncPeds() {
   const cp = camera.position; let n = 0; const talk = [];
   for (const p of G.peds) {
     if (n >= MAXP) break; if (p.gone || Math.abs(p.x - cp.x) > 950 || Math.abs(p.y - cp.z) > 950) continue;
-    if (p.actor) { if (p.sayT > 0) talk.push(p); continue; } if (p.extra) continue;   // party guests and fans are only there with their real body
+    if (p.cutHid && G.state === 'cut') continue; if (p.actor) { if (p.sayT > 0) talk.push(p); continue; } if (p.extra) continue;   // party guests and fans are only there with their real body
     const gy = groundH(p.x, p.y), o = pose(modePose(p), p.ph, G.T, PO), sc = p.sc;
     o.head -= p.lyaw * p.lw; _e.set(0, -p.ha, 0); _q.setFromEuler(_e); _p.set(p.x, gy, p.y); _m.B.compose(_p, _q, _s.set(sc, sc, sc));
     if (o.lie) { _m.B.multiply(_m.X.makeTranslation(0, 2.2, 0)).multiply(_m.Y.makeRotationZ(-Math.PI / 2)).multiply(_m.Z.makeTranslation(0, -10, 0)); }

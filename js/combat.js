@@ -36,7 +36,6 @@ const playing = () => G.state === 'play' && player.mode === 'foot';
 addEventListener('keydown', e => { if (G.state === 'shop') { if (['Escape', 'KeyE', 'KeyF', 'Enter'].includes(e.code)) closeShop(); return; }
   if (!playing() || e.repeat) return; if (e.code === 'Space') setAttack(true); else if (e.code === 'KeyQ') cycleWeapon(1); else if (/^Digit[1-6]$/.test(e.code)) selectWeapon(+e.code.slice(5) - 1); });
 addEventListener('keyup', e => { if (e.code === 'Space') setAttack(false); });
-addEventListener('wheel', e => { if (playing() && Math.abs(e.deltaY) > 10) cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 // mouse: a quick click attacks once, holding still keeps attacking, dragging looks around
 const cv = document.querySelector('#c'); let mp = null;
 cv.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || e.button !== 0 || !playing()) return; mp = { x: e.clientX, y: e.clientY, t: performance.now(), held: false }; });

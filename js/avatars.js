@@ -7,6 +7,8 @@ import { G, groundH } from './core.js';
 import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
 import { restOf, Body, poseAt, Chat, beat } from './hands.js';
 
+// in your own eyes: everything of a body closer to the camera than this is left out (your own head and the hair around it). view.js sets it
+export const CUT = { value: 0 };
 const SCALE = 13.6;              // world units per metre, matches the crowd and the old heroes
 // 0 Nova, 1 Dex (the heroes), 2 Mae (the boss at the Coral Club), 3 Pia (the cookie angel), 4 Juan Faraz (a villain). Same rig, so they borrow Nova's moves
 const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json'], ['assets/mae.gltf.json', 'assets/anim_nova.json'], ['assets/pia.gltf.json', 'assets/anim_nova.json'], ['assets/juan.gltf.json', 'assets/anim_nova.json']];
@@ -46,7 +48,7 @@ function buildRig(model) {
     const knee = h + t.y * M.thigh, r = THREE.MathUtils.clamp((knee - M.ankle) / M.shin, -.98, .98);
     const s = new THREE.Vector3(spread * .5, -r, Math.sqrt(1 - r * r)).normalize(), m = { ...extra, RightUpLeg: t.clone().setX(-t.x), LeftUpLeg: t, RightLeg: s.clone().setX(-s.x), LeftLeg: s };
     if (foot) { m.RightFoot = foot.clone().setX(-foot.x); m.LeftFoot = foot; } else if (rest.LeftFoot && rest.RightFoot) { m.RightFoot = rest.RightFoot.d.clone(); m.LeftFoot = rest.LeftFoot.d.clone(); } return [[0, m]]; };
-  const all = { ...KEYS,
+  const all = { ...KEYS, drive: sitKeys(.36, .16, .12, PV(.1, -.2, 1), { Spine: PV(0, 1, -.1), Spine1: PV(0, 1, -.06), Spine2: PV(0, 1, 0) }),
     sit: sitKeys(SEAT.sit / SCALE, -.05, .07, null, { Spine: PV(0, 1, .04), Spine1: PV(0, 1, .06), Spine2: PV(0, 1, .05) }),
     groundsit: sitKeys(SEAT.groundsit / SCALE, .26, .18, PV(.12, .5, .86), { Spine: PV(0, .9, -.42), Spine1: PV(0, .96, -.26), Spine2: PV(0, .98, -.18) }) };
   const keys = {}; for (const k in all) keys[k] = all[k].map(([t, dirs]) => { const m = {}; for (const n of ORDER) if (dirs[n] && rest[n]) m[n] = tq(n, dirs[n]); return [t, m]; });
@@ -73,7 +75,7 @@ function arms(a, i, act, mode, dt, o) {
   const talk = !P && !wpn && !o.down && mode === 'talk', g = a.chat.step(dt, talk, o.txt); if (g) { P = beat(poseAt(g, 0), a.chat.bob()); key = g; w = 1; }
   else if (!P && !wpn && !o.down && o.rest) { P = poseAt(o.rest, 0); key = o.rest; }
   if (o.down) { P = poseAt('limp', 0); key = 'limp'; w = 1; }
-  const wR = P2 && P2.R ? ov.w : w, wL = P2 && P2.L ? ov.w : w; let hR = P2 && P2.R || (P && P.R), hL = P2 && P2.L || (P && P.L); if (P2) key += '+' + ov.pose; if (act && act.at) { if (hR && !hL) hR = { ...hR, world: act.at }; else if (hL) hL = { ...hL, world: act.at }; }
+  const wR = P2 && P2.R ? ov.w : w, wL = P2 && P2.L ? ov.w : w; let hR = P2 && P2.R || (P && P.R), hL = P2 && P2.L || (P && P.L); if (P2) key += '+' + ov.pose; if (act && act.hands && hR && hL) { const { R, L } = act.hands; hR = { ...hR, world: R.p, w: R.w, k: R.k }; hL = { ...hL, world: L.p, w: L.w, k: L.k }; } if (act && act.at) { if (hR && !hL) hR = { ...hR, world: act.at }; else if (hL) hL = { ...hL, world: act.at }; }
   if (P) { B.back(P.S, w); if (P.H) B.nod(P.H, w); }
   B.side('R', hR, wR); const T = act && act.quick || (g ? .34 : .2); if (wpn && !hR) carry(B, wpn); B.glide('R', key, dt, T);
   let m = null; for (const n in a.arms) if (a.arms[n]) a.arms[n].visible = false;
@@ -132,6 +134,7 @@ async function loadOne(i) {
   for (const o of softHair) { const soft = o.material, solid = soft.clone(); solid.transparent = false; solid.alphaTest = .5; solid.depthWrite = true; o.material = solid;
     soft.alphaTest = 0; soft.depthWrite = false; const tips = new THREE.SkinnedMesh(o.geometry, soft); tips.bind(o.skeleton, o.bindMatrix); tips.position.copy(o.position); tips.quaternion.copy(o.quaternion); tips.scale.copy(o.scale);
     tips.renderOrder = 2; tips.frustumCulled = false; tips.castShadow = false; o.parent.add(tips); }
+  model.traverse(o => { if (o.isMesh) nearCut(o.material); });
   scene.add(root);
   const mixer = new THREE.AnimationMixer(model), clips = {}; for (const c of decodeClips(clipsRaw)) clips[c.name] = c;
   const act = {}; for (const k of ['idle', 'walk', 'run', 'dance']) { act[k] = mixer.clipAction(clips[k]); act[k].enabled = true; }
@@ -168,6 +171,11 @@ function skinMat(m) {
   p.customProgramCacheKey = () => 'skin-sss-1';
   return p;
 }
+function nearCut(m) {
+  if (!m || m.userData.cut) return; m.userData.cut = 1; const prev = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (s, r) => { if (prev) prev.call(m, s, r); s.uniforms.uCut = CUT; s.fragmentShader = 'uniform float uCut;\n' + s.fragmentShader.replace('void main() {', 'void main() {\n  if (uCut > 0.0 && length(vViewPosition) < uCut) discard;'); };
+  m.customProgramCacheKey = () => (key ? key.call(m) : '') + '|cut';
+}
 function setMorph(a, name, v) { for (const f of a.faces) { const k = f.morphTargetDictionary[name]; if (k !== undefined) f.morphTargetInfluences[k] = v; } }
 function fade(a, to, dur) { if (a.cur === to) return; const from = a.act[a.cur], nx = a.act[to]; nx.reset(); nx.setEffectiveWeight(1); nx.play(); if (from) nx.crossFadeFrom(from, dur, false); a.cur = to; }
 
@@ -183,7 +191,7 @@ export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = fa
 // fight: an arm or body pose { pose, ph, w } from hands.js, plus seat (hip height when sitting), lie (flat on the back), phone, wpn, at
 export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   const a = AV[i]; if (!a) return; const now = performance.now(), dt = Math.min(.1, (now - a.lastT) / 1000); a.lastT = now;
-  const gy = groundH(x, y); a.root.visible = true; a.root.position.set(x, gy, y); a.root.rotation.set(0, Math.PI / 2 - ang, 0);
+  const gy = groundH(x, y); a.root.visible = true; a.root.position.set(x, gy, y); a.root.rotation.set(0, Math.PI / 2 - ang, 0); a.root.scale.setScalar(SCALE * (fight && fight.scale || 1));
   const down = mode === 'down', lieW = !down && fight && fight.lie ? fight.w : 0;
   if (lieW > 0) { a.body.rotation.x = -Math.PI / 2 * lieW; a.body.position.y = .12 * lieW; }
   else { a.body.rotation.x = THREE.MathUtils.lerp(a.body.rotation.x, down ? -Math.PI / 2 : 0, Math.min(1, dt * 10)); a.body.position.y = down ? .12 : 0; }
@@ -210,13 +218,15 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   a.mixer.update(dt * (G.ts || 1));
   if (fight && fight.seat != null && !down) seatDrop(a, gy, fight);
   if (down) { a.limpW = Math.min(1, (a.limpW || 0) + dt * 5); applyAct(a, { pose: 'limp', ph: 0, w: a.limpW }); } else { a.limpW = 0; if (fight && a.rig.keys[fight.pose]) applyAct(a, fight); }
+  // in a car: the whole body moves so that the eyes are where the driver's eyes belong
+  if (fight && fight.eyeAt && a.rig.bones.LeftEye) { a.root.updateMatrixWorld(true); a.rig.bones.LeftEye.getWorldPosition(_a); a.rig.bones.RightEye.getWorldPosition(_b); a.root.position.add(_a.add(_b).multiplyScalar(-.5).add(fight.eyeAt)); }
   // how somebody stands while others talk: arms folded, a hand on the hip, or just so
   const idle = base === 'idle' && !lieW && !(fight && fight.seat != null); let stand = null;
   if (idle && mode === 'idle' && G.state === 'cut') { if ((a.restT -= dt) <= 0) { a.restT = 4 + Math.random() * 5; const L = RESTS[i] || RESTS[0]; a.rest = L[Math.random() * L.length | 0]; } stand = a.rest; } else if (mode !== 'talk') { a.restT = .5 + Math.random() * 2; a.rest = null; } else stand = null;
   arms(a, i, fight, mode, dt, { down, rest: stand, txt: G.state === 'cut' && G.cut && talking && G.cut.lines[G.cut.i] ? G.cut.lines[G.cut.i][1] : undefined, stand: idle && !down ? (i === 0 ? 5 : i === 1 || i === 4 ? 3.2 : 4.5) : 0 });
   const L = i < 2 && G.looks && G.looks[i], O = OUTFITS[(L && L.o) || 0]; a.hue.h.value = O.h; a.hue.s.value = O.s;
-  const masked = i === G.ci && G.mask && G.state !== 'cut'; a.mask.visible = masked; if (masked) placeMask(a, ang);
-  if (!down) blob(x, y, gy, 11, 11, 0);
+  const masked = i === G.ci && G.mask && G.state !== 'cut'; a.mask.visible = masked && !(G.eyesOn && i === G.ci); if (masked) placeMask(a, ang); a.mask.scale.setScalar(fight && fight.scale || 1);
+  if (!down && !(fight && fight.eyeAt)) blob(x, y, gy, 11, 11, 0);
 }
 // lower the whole body so the hip joints sit at the seat height (the clip's own hip bob is taken out)
 const _sv = new THREE.Vector3();

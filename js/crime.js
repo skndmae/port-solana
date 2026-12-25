@@ -23,7 +23,7 @@ let ready = false;
 /* ---------- state kept in G ---------- */
 const fresh = () => ({ cams: new Set(), outfit: null, face: false, masked: false, car: null, who: -1 });
 G.prof = fresh(); G.hot = []; G.rep = false; G.mask = false; G.stam = 100;
-G.looks = G.looks || [{ o: 0 }, { o: 0 }]; G.own = G.own || { mask: false }; G.items = G.items || { snack: 1, kit: 0, spare: 0 };
+
 export const look = () => G.looks[G.ci];
 
 /* ---------- what the police know ---------- */
@@ -250,7 +250,7 @@ let touchHands = false; export function setHands(on) { touchHands = on; }
 let rb = null, rbT = 8;
 function blockTick(dt) {
   const q = ppos();
-  if (rb) { const far = dist(rb.x, rb.y, q.x, q.y) > 1700; if ((far || G.wanted < 3) && !seenByCam(rb.x, rb.y)) { for (const c of rb.cars) if (!c.gone) removeCar(c); for (const p of rb.cops) if (!p.gone && p.mode !== 'cop') p.gone = true; rb = null; } return; }
+  if (rb) { const far = dist(rb.x, rb.y, q.x, q.y) > 1700; if ((far || G.wanted < 3) && !seenByCam(rb.x, rb.y)) { for (const c of rb.cars) if (!c.gone && c !== player.car) removeCar(c); for (const p of rb.cops) if (!p.gone && p.mode !== 'cop') p.gone = true; rb = null; } return; }
   rbT -= dt; if (G.wanted < 4 || player.mode !== 'car' || rbT > 0) return; rbT = G.wanted >= 6 ? 14 : 22;
   const c = player.car, sp = Math.hypot(c.vx, c.vy); if (sp < 120) return; const ux = c.vx / sp, uy = c.vy / sp;
   for (const ahead of [780, 650, 900]) {

@@ -2,7 +2,7 @@
 // listen: overhear a conversation · wreck: ram a car off the road · escort: bring somebody through · carry: move boxes
 import * as THREE from 'three';
 import { G, player, ppos, dist, clamp, rnd, pick, clear, groundH, TAU } from './core.js';
-import { scene, canvasTex, tint, mergeGeometries } from './gfx.js';
+import { scene, tint, mergeGeometries } from './gfx.js';
 import { nearestRoad } from './city.js';
 import { BL, VEH, veh, cast, put, hunter, ambush, routePath, driveAlong } from './blocks.js';
 import { makePed, say } from './people.js';
@@ -24,15 +24,10 @@ export function thingsClear() { for (const k in POOL) for (const m of POOL[k]) m
 // carried by the hero: a first guess here, then syncHeroes (game.js) puts it between the hands
 export const inHands = kind => { if (player.mode === 'foot') G.carry = { kind, t: G.T, m: thing(kind, player.x + Math.cos(player.a) * 6.4, groundH(player.x, player.y) + (kind === 'tray' ? 13.4 : 11.6), player.y + Math.sin(player.a) * 6.4, player.a) }; };
 
-// yellow flags over a crowd
-let flagM = null, flagN = 0; const FL = 40, dm = new THREE.Object3D();
-function flags() { if (flagM) return; const t = canvasTex(64, 40, x => { x.fillStyle = '#ffd400'; x.fillRect(0, 0, 64, 40); x.fillStyle = '#15171a'; x.fillRect(0, 13, 64, 14); }); const g = new THREE.PlaneGeometry(15, 9.4); g.translate(7.5, 0, 0); flagM = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: .9 }), FL); flagM.frustumCulled = false; scene.add(flagM); }
-export function flagTick(list) { flags(); flagN = Math.min(FL, list.length); for (let i = 0; i < flagN; i++) { const p = list[i], w = Math.sin(G.T * 3.1 + i * 1.9); dm.position.set(p.x, groundH(p.x, p.y) + 25 + Math.sin(G.T * 5 + i) * .8, p.y); dm.rotation.set(0, w * .9 + i, Math.sin(G.T * 2.3 + i) * .35); dm.updateMatrix(); flagM.setMatrixAt(i, dm.matrix); } flagM.count = flagN; flagM.visible = flagN > 0; flagM.instanceMatrix.needsUpdate = true; }
-
 // football fans with flags: [x, y, half width, half depth, how many]
 const FANS = []; const FANM = ['Male_Adult_18', 'Female_Adult_09', 'Sports_Male_03', 'Female_Adult_15', 'Male_Adult_06'];
 export function fans(areas) { FANS.length = 0; let n = 0; for (const [x, y, w, h, c] of areas) for (let i = 0; i < c; i++) { const q = clear({ x: x + rnd(-w, w), y: y + rnd(-h, h) }, 5), p = put('fan' + n, q.x, q.y, rnd(0, TAU), pick(['dance', 'dance', 'idle', 'talk']), { n: 'Fan', m: FANM[n % FANM.length], shirt: '#ffd400' }); p.extra = true; p.rest = p.pm; p.flag = n % 3 !== 2; FANS.push(p); n++; } }
-export function fansTick() { if (!FANS.length) return; for (let i = FANS.length - 1; i >= 0; i--) if (FANS[i].gone) FANS.splice(i, 1); flagTick(FANS.filter(p => p.flag && p.actor)); if (FANS.length && Math.random() < .012) say(pick(FANS), pick(['OLÉ!', 'Come ooon!', 'Yellow! Yellow!', 'That was never offside!', 'Sing louder!']), true); }
+export function fansTick() { if (!FANS.length) return; for (let i = FANS.length - 1; i >= 0; i--) if (FANS[i].gone) FANS.splice(i, 1); if (FANS.length && Math.random() < .012) say(pick(FANS), pick(['OLÉ!', 'Come ooon!', 'Yellow! Yellow!', 'That was never offside!', 'Sing louder!']), true); }
 
 /* ---------- people around a scene who are not part of it ---------- */
 const GUESTS = ['Business_Male_01', 'Business_Female_01', 'Business_Male_02', 'Business_Female_03'];

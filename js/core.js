@@ -86,7 +86,7 @@ SAFE.b = safeB;
 // arrival: the forecourt of Dortmund Hauptbahnhof, looking south over the Königswall toward the old town
 const hbfP = POIS.find(p => p.name.includes('Bundespolizei')) || M(-279, -366), hbfB = bldOf(hbfP.x, hbfP.y), hbfF = facade(hbfB, M(-279, -300).x, M(-279, -300).y, 6 * K) || facade(hbfB, hbfB.cx, hbfB.cy + 400);
 export const HBF = clear(outside0(hbfF, 7 * K)); HBF.a = Math.atan2(hbfF.ny, hbfF.nx);
-export const SPAWN = { x: HBF.x, y: HBF.y, a: HBF.a };
+export const SPAWN = { x: HBF.x + Math.cos(HBF.a) * 4 * K, y: HBF.y + Math.sin(HBF.a) * 4 * K, a: HBF.a };   // a few steps out from under the canopy, so the first thing you see is the town and not a wall
 { const k = kerbPark(HBF.x + hbfF.nx * 30 * K, HBF.y + hbfF.ny * 30 * K); spots.push({ x: k.x, y: k.y, a: k.a, type: 'sports', car: null, col: '#ff4d4f' }); }
 // police: the city station east of the Reinoldikirche
 // the entrance and the respawn point go on the street side, never in a closed courtyard
@@ -95,14 +95,16 @@ const toStreet = p => { const q = streetPt(p.x, p.y); if (q && (Math.hypot(q[0] 
 const polP = poi('police', 'Citywache') || poi('police'), polB = bldOf(polP.x, polP.y), polF = facade(polB, polP.x, polP.y);
 export const POLICE_SP = outside(polF, 4 * K); POLICE_SP.a = polF.a; toStreet(POLICE_SP);
 signs.push({ t: 'POLIZEI', x: polF.x + polF.nx * .6, y: KERB + 4.2 * HK, z: polF.y + polF.ny * .6, a: polF.a, w: 9 * K, h: 1.6 * K, bg: '#1d6b4a', fg: '#ffffff' });
-for (let k = 0; k < 3; k++) { const q = kerbPark(POLICE_SP.x + polF.ny * (k - 1) * 7 * K, POLICE_SP.y - polF.nx * (k - 1) * 7 * K); spots.push({ x: q.x, y: q.y, a: q.a, type: 'police', car: null }); }
+{ const r = nearestRoad(POLICE_SP.x, POLICE_SP.y, 900, e => e.drive && e.cls >= 2 && e.len > 22 * K) || nearestRoad(POLICE_SP.x, POLICE_SP.y, 900, e => e.drive && e.cls >= 2);   // three patrol cars in a row along the kerb
+  if (r) { const e = r.e, sg = r.off >= 0 ? 1 : -1, gap = 6.2 * K, n = clamp(Math.floor((e.len - 12 * K) / gap) + 1, 1, 3), m = 6 * K + (n - 1) * gap / 2, s0 = clamp(r.s, Math.min(m, e.len / 2), Math.max(e.len - m, e.len / 2));
+    for (let k = 0; k < n; k++) { const p = linePt(e, s0 + (k - (n - 1) / 2) * gap, sg * (e.w / 2 + .9 * K), []); spots.push({ x: p[0], y: p[1], a: p[2] + (sg < 0 && !e.ow ? Math.PI : 0), type: 'police', car: null }); } } }
 // hospital: Klinikum Dortmund, south-west of the centre
 const hosP = poi('hospital', 'Klinikzentrum Mitte') || poi('hospital'), hosB = bldOf(hosP.x, hosP.y), hosS = streetPt(hosB.cx, hosB.cy), hosF = facade(hosB, hosS ? hosS[0] : hosP.x, hosS ? hosS[1] : hosP.y);
 export const HOSP_SP = toStreet(outside(hosF, 4 * K)); HOSP_SP.a = hosF.a;
 signs.push({ t: '+ KLINIKUM', x: hosF.x + hosF.nx * .6, y: KERB + 5 * HK, z: hosF.y + hosF.ny * .6, a: hosF.a, w: 12 * K, h: 1.7 * K, bg: '#ffffff', fg: '#d0202e' });
 // the Coral Club, in the bar streets north of the Reinoldikirche
 const clubP = poi('nightclub', 'Tanzcafe Oma Doris') || M(241, -182), clubB = bldOf(clubP.x, clubP.y), clubF = facade(clubB, clubP.x, clubP.y);
-export const CLUB = outside(clubF, 4 * K);
+export const CLUB = outside(clubF, 4 * K), CLUBF = clubF; clubB.front = 1;   // front: built by hand (landmarks.js), no ordinary doors or shop board there
 // Mae, the boss: she waits beside the club door, on the side away from the queue, facing the street.
 // BOSS_P is where the partner stands when they meet her (a little in front of her, towards the door)
 export const BOSS = clear({ x: clubF.x + clubF.nx * 1.8 * K + clubF.ny * 3.2 * K, y: clubF.y + clubF.ny * 1.8 * K - clubF.nx * 3.2 * K }, 5); BOSS.a = Math.atan2(clubF.ny, clubF.nx);
@@ -118,8 +120,9 @@ export const BANK = outside(bankF, 4 * K);
 export const SIDE = (() => { const r = nearestRoad(bankB.cx, bankB.cy, 1400, e => e.cls === 5 || e.cls === 3); if (!r) return { x: BANK.x + 40, y: BANK.y + 40 }; const p = linePt(r.e, r.s, 0, []); return { x: p[0], y: p[1] }; })();
 // the lookout: the forecourt of the Dortmunder U
 const uB = findBuilding('Dortmunder U') || bldOf(M(-719, -116).x, M(-719, -116).y), uF = facade(uB, uB.cx, uB.cy + 600, 6 * K) || facade(uB, uB.cx, uB.cy);
-export const LOOKOUT = clear(outside0(uF, 14 * K)); LOOKOUT.a = Math.atan2(-uF.ny, -uF.nx);   // (a: looking at the tower)
-for (let k = 0; k < 4; k++) photoSpots.push({ x: LOOKOUT.x + uF.ny * (k - 1.5) * 2.6 * K + uF.nx * (k % 2) * 2 * K, y: LOOKOUT.y - uF.nx * (k - 1.5) * 2.6 * K + uF.ny * (k % 2) * 2 * K, a: Math.atan2(-uF.ny, -uF.nx) });
+// (on the square between the benches, with nothing between you and the tower. a: looking at it)
+export const LOOKOUT = clear(uB.name ? M(-761, -145.7) : outside0(uF, 14 * K)); LOOKOUT.a = Math.atan2(uB.cy - LOOKOUT.y, uB.cx - LOOKOUT.x);
+{ const c = Math.cos(LOOKOUT.a), s = Math.sin(LOOKOUT.a); for (let k = 0; k < 4; k++) photoSpots.push({ x: LOOKOUT.x - s * (k - 1.5) * 2.6 * K - c * (k % 2) * 2 * K, y: LOOKOUT.y + c * (k - 1.5) * 2.6 * K - s * (k % 2) * 2 * K, a: LOOKOUT.a }); }
 // Fresh Coat respray garage on the east side
 const sprP = POIS.find(p => p.kind === 'car_repair' && p.x > M(700, 300).x && p.y > M(700, 300).y && p.y < PLAY.y1) || POIS.find(p => p.kind === 'car_repair'), sprB = bldOf(sprP.x, sprP.y), sprF = facade(sprB, sprP.x, sprP.y);
 { const q = outside0(sprF, 7 * K), s = 10 * K; SPRAYS.push({ x: q.x - s / 2, y: q.y - s / 2, w: s, h: s, cx: q.x, cy: q.y, a: sprF.a });
@@ -167,7 +170,7 @@ export const PICKUPS = [];
     const dir = c.e.lf > 0 ? 1 : -1, s = c.e.cum[c.i] + c.l / 2, p = linePt(c.e, s, (dir > 0 ? 1 : -1) * (c.e.w / 2 - c.e.lw * .5), []);
     ramps.push({ x: p[0], y: p[1], a: p[2] + (dir < 0 ? Math.PI : 0), l: 56, w: Math.min(40, c.e.lw * 1.2), H: 12 }); } }
 // parked cars: kerbside bays and surface car parks
-for (let i = 0; i < CD.pspots.length; i += 3) spots.push({ x: CD.pspots[i], y: CD.pspots[i + 1], a: CD.pspots[i + 2], type: 'any', car: null });
+const kept = spots.slice(); for (let i = 0; i < CD.pspots.length; i += 3) if (!kept.some(s => Math.abs(s.x - CD.pspots[i]) < 5 * K && Math.abs(s.y - CD.pspots[i + 1]) < 5 * K && Math.hypot(s.x - CD.pspots[i], s.y - CD.pspots[i + 1]) < 4.7 * K)) spots.push({ x: CD.pspots[i], y: CD.pspots[i + 1], a: CD.pspots[i + 2], type: 'any', car: null });
 
 // bus and tram shelters on the pavement at each stop, open toward the road
 export const SHELTERS = [];
@@ -190,24 +193,34 @@ const CHAINS = [['McDonald', "McDougal's"], ['Burger King', 'Burger Crown'], ['S
   ['Bershka', 'Barshka'], ['Mango', 'Manga'], ['Peek & Cloppenburg', 'Peck & Cloppenburg'], ['Hugendubel', 'Hugenduvel'], ['Mayersche', 'Meyersche'], ['Bijou Brigitte', 'Bijou Brigida'], ['Swarovski', 'Swarovska'], ['Kaufland', 'Kaufbund'], ['Apple', 'Pear'], ['Ditsch', 'Datsch']];
 const TRADE = { cafe: 'CAFÉ', restaurant: 'RESTAURANT', fast_food: 'IMBISS', bakery: 'BÄCKEREI', pub: 'KNEIPE', bar: 'BAR', kiosk: 'KIOSK', pharmacy: 'APOTHEKE', optician: 'OPTIKER', hairdresser: 'FRISEUR', jewelry: 'JUWELIER', clothes: 'MODE', shoes: 'SCHUHE', ice_cream: 'EISCAFÉ',
   butcher: 'METZGEREI', florist: 'BLUMEN', books: 'BÜCHER', supermarket: 'SUPERMARKT', convenience: 'LEBENSMITTEL', mobile_phone: 'HANDY', beauty: 'KOSMETIK', bank: 'BANK', travel_agency: 'REISEBÜRO', chemist: 'DROGERIE', bicycle: 'FAHRRÄDER', gift: 'GESCHENKE', sports: 'SPORT',
-  furniture: 'MÖBEL', electronics: 'ELEKTRO', tailor: 'SCHNEIDEREI', laundry: 'WÄSCHEREI', tobacco: 'TABAK', wine: 'WEIN', photo: 'FOTO', toys: 'SPIELWAREN', perfumery: 'PARFÜMERIE', cosmetics: 'KOSMETIK', music: 'MUSIK', vacant: '', confectionery: 'SÜSSWAREN', deli: 'FEINKOST', tea: 'TEE', coffee: 'KAFFEE' };
-export function shopName(p) { if (p.name) { for (const [a, b] of CHAINS) if (p.name === a || p.name.startsWith(a + ' ') || p.name.includes(a)) return b; } return TRADE[p.kind] !== undefined ? TRADE[p.kind] : 'LADEN'; }
+  furniture: 'MÖBEL', electronics: 'ELEKTRO', tailor: 'SCHNEIDEREI', laundry: 'WÄSCHEREI', tobacco: 'TABAK', wine: 'WEIN', photo: 'FOTO', toys: 'SPIELWAREN', perfumery: 'PARFÜMERIE', cosmetics: 'KOSMETIK', music: 'MUSIK', vacant: '', confectionery: 'SÜSSWAREN', deli: 'FEINKOST', tea: 'TEE', coffee: 'KAFFEE',
+  car_repair: 'AUTOWERKSTATT', massage: 'MASSAGE', stationery: 'SCHREIBWAREN', funeral_directors: 'BESTATTUNGEN', interior_decoration: 'RAUMAUSSTATTER', bookmaker: 'WETTBÜRO', medical_supply: 'SANITÄTSHAUS', fuel: 'TANKSTELLE', car: 'AUTOHAUS', car_parts: 'AUTOTEILE', tyres: 'REIFEN',
+  hearing_aids: 'HÖRGERÄTE', locksmith: 'SCHLÜSSELDIENST', outdoor: 'OUTDOOR', nightclub: 'CLUB', houseware: 'HAUSHALTSWAREN', bed: 'BETTEN', beverages: 'GETRÄNKE', telecommunication: 'TELEFON', musical_instrument: 'MUSIKHAUS', antiques: 'ANTIQUITÄTEN', computer: 'COMPUTER', art: 'GALERIE',
+  pawnbroker: 'PFANDHAUS', lottery: 'LOTTO', kitchen: 'KÜCHEN', appliance: 'HAUSGERÄTE', department_store: 'KAUFHAUS', greengrocer: 'OBST & GEMÜSE', tattoo: 'TATTOO', piercing: 'PIERCING', cinema: 'KINO', theatre: 'THEATER', second_hand: 'SECOND HAND', charity: 'SOZIALKAUFHAUS', copyshop: 'COPYSHOP',
+  printing: 'DRUCKEREI', bag: 'TASCHEN', leather: 'LEDER', fashion_accessories: 'ACCESSOIRES', ticket: 'TICKETS', pet: 'TIERBEDARF', pet_grooming: 'HUNDESALON', hifi: 'HIFI', fabric: 'STOFFE', curtain: 'GARDINEN', games: 'SPIELE', model: 'MODELLBAU', gold_buyer: 'GOLDANKAUF', trade: 'GROSSHANDEL',
+  pastry: 'KONDITOREI', chocolate: 'SCHOKOLADE', seafood: 'FISCH', spices: 'GEWÜRZE', health_food: 'REFORMHAUS', herbalist: 'KRÄUTER', alcohol: 'SPIRITUOSEN', hookah: 'SHISHA', 'e-cigarette': 'DAMPFER', hardware: 'EISENWAREN', doityourself: 'BAUMARKT', paint: 'FARBEN', power_tools: 'WERKZEUG',
+  electrical: 'ELEKTRO', lighting: 'LEUCHTEN', repair: 'REPARATUR', shoe_repair: 'SCHUSTER', dry_cleaning: 'REINIGUNG', fireplace: 'KAMINE', windows: 'FENSTER', window_blind: 'ROLLLÄDEN', craft: 'WERKSTATT', security: 'SICHERHEIT', storage_rental: 'LAGERRAUM', plant_hire: 'BAUMASCHINEN',
+  fan: 'FANSHOP', party: 'PARTYBEDARF', baby_goods: 'BABYWELT', hairdresser_supply: 'FRISEURBEDARF', wigs: 'PERÜCKEN', newsagent: 'ZEITUNGEN', collector: 'MÜNZEN', anime: 'COMICS', mall: 'PASSAGE', nutrition_supplements: 'SPORTNAHRUNG', printer_ink: 'DRUCKERTINTE', brewing_supplies: 'BRAUBEDARF', rope: 'SEILEREI', erotic: '', weapons: '' };
+export function shopName(p) { if (p.name) { for (const [a, b] of CHAINS) if (p.name === a || p.name.startsWith(a + ' ') || p.name.includes(a)) return b; } return TRADE[p.kind] !== undefined ? TRADE[p.kind] : 'DIES & DAS'; }
 const AWN = ['#b3262c', '#1f6b5a', '#2b4f8c', '#7a3d2a', '#3a3f45', '#8c6b2a', '#5a2f6b'];
 for (const p of POIS) {
   if (p.x < PLAY.x0 || p.x > PLAY.x1 || p.y < PLAY.y0 || p.y > PLAY.y1 || TRADE[p.kind] === '' || p.kind === 'police' || p.kind === 'hospital') continue;
   const b = buildingAt(p.x, p.y); if (!b || b.style === 2) continue; const f = facade(b, p.x, p.y); if (!f) continue;
+  if (b === clubB && dist(f.x, f.y, clubF.x, clubF.y) < 9 * K) continue;   // the Coral Club has its own front (gfx.js clubFront)
   if (awnings.some(a => Math.abs(a.x - f.x) < 4.5 * K && Math.abs(a.y - f.y) < 4.5 * K)) continue;
   const name = shopName(p); awnings.push({ x: f.x, y: f.y, nx: f.nx, ny: f.ny, w: Math.min(f.len * .8, 9 * K), a: f.a, col: spk(AWN), sign: spk(['#f2efe8', '#ffd23f', '#ffffff', '#ffe2b0']), name, kind: p.kind, b, awn: sr() < .55 });
 }
 
 /* ---------- shared game state ---------- */
+// what you own on the first day
+export const freshKit = () => ({ cash: 150, hp: 100, armor: 0, wpn: 0, inv: { pistol: { ammo: 48, clip: 12 }, smg: { ammo: 120, clip: 30 } }, items: { snack: 1, kit: 0, spare: 0 }, own: { mask: false }, looks: [{ o: 0 }, { o: 0 }] });
 export const G = {
   state: 'title', T: 0, hour: 17.4, rain: 0, rainTarget: 0, weatherT: 90, ts: 1, tsTarget: 1, slowT: 0,
   cash: 0, story: 0, wanted: 0, evade: 0, bust: 0, ci: 0, night: 0, wet: 0, lightning: 0,
   cars: [], peds: [], parts: [], skids: [], mission: null, jumpFlag: false, dogs: [],
   quality: 'auto', shellsGot: new Set(), station: 0, muted: false, chatterOn: true, subsOn: true, cut: null,
   season: 'auto', winter: false, snow: 0,
-  hp: 100, armor: 0, wpn: 0, inv: { pistol: { ammo: 48, clip: 12 }, smg: { ammo: 120, clip: 30 } },
+  ...freshKit(), cash: 0,
 };
 export const player = { mode: 'foot', x: SPAWN.x, y: SPAWN.y, a: SPAWN.a, vx: 0, vy: 0, ph: 0, car: null, downT: 0, moving: false, fwd: 0, run: false };
 export const camS = { yaw: SPAWN.a, pitch: .3, dist: 50, x: SPAWN.x, y: 60, z: SPAWN.y, lookT: 0 };
@@ -218,7 +231,7 @@ export const SEASONS = ['auto', 'summer', 'winter'];
 export function winterNow() { if (G.season === 'winter') return true; if (G.season === 'summer') return false; const m = new Date().getMonth(); return m === 11 || m <= 1; }
 
 const SKEY = 'port-solana-v2';
-export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love, st: G.st, sid: G.sid || null })); } catch (e) { } }
+export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love, st: G.st, sid: G.sid || null, view: G.view })); } catch (e) { } }
 export function load() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }
 // the raw save, and replacing it (moving progress between Safari and the home-screen app)
 export function saveRaw() { try { return localStorage.getItem(SKEY); } catch (e) { return null; } }

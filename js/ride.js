@@ -34,13 +34,14 @@ const at = (c, lx, lz) => { const co = Math.cos(c.a), si = Math.sin(c.a); return
 export function rideIn(k, i, c, x, y, a) { drop(k); if (!c || c.gone || dist(x, y, c.x, c.y) > 85) return; const s = k ? 1 : -1, t = CT[c.type], x1 = edge(c.type, t), p = at(c, x1 - 8.4, s * (t.w / 2 + 4.6)), d = dist(x, y, p[0], p[1]); R[k] = { k, i, c, s, x1, dir: 1, t: 0, x, y, a, run: clamp(d / 125, .06, .5) }; addDoor(R[k]); }
 export function rideOut(k, i, c, x, y) { drop(k); if (!c || c.gone || c.dead || dist(x, y, c.x, c.y) > 45 || Math.hypot(c.vx, c.vy) > 60) return; const t = CT[c.type], s = ((x - c.x) * -Math.sin(c.a) + (y - c.y) * Math.cos(c.a)) < 0 ? -1 : 1; R[k] = { k, i, c, s, x1: edge(c.type, t), dir: -1, t: 0 }; addDoor(R[k]); }
 export const riding = k => R[k];
+export const seatedIn = k => { const r = R[k]; return !r || (r.dir > 0 && r.t - r.run > .4); };   // nobody on the way in any more: they sit
 // every frame. On the way in this draws the person; on the way out it says how far they still are from where the game has them
 export function rideTick(k, dt, draw) {
   const r = R[k]; if (!r) return null; const c = r.c, hw = CT[c.type].w / 2; r.t += dt; if (c.gone || c.dead || Math.hypot(c.vx, c.vy) > (r.dir > 0 ? 110 : 70)) { drop(k); return null; }
   if (r.dir > 0) {
     const t = r.t - r.run, SIT = .42; swing(r, ease((t + .16) / .2) * (1 - ease((t - SIT) / .17))); if (t > SIT + .18) { drop(k); return null; }
     const p = at(c, r.x1 - 8.4, r.s * (hw + 4.6)); if (t < 0) { const f = r.t / r.run, d = Math.atan2(p[1] - r.y, p[0] - r.x), a = f < .7 ? r.a + angDiff(d, r.a) * ease(f * 3) : d + angDiff(c.a, d) * ease((f - .7) / .3); if (draw) poseAvatar(r.i, r.x + (p[0] - r.x) * f, r.y + (p[1] - r.y) * f, a, 'run', 125, null); return r; }
-    const e = ease(t / SIT); if (e < .97 && draw) { const q = at(c, r.x1 - 8.4 + e * .6, r.s * (hw + 4.6 - (hw * .62 + 4.6) * e)); poseAvatar(r.i, q[0], q[1], c.a - r.s * .5 * Math.sin(e * Math.PI), 'idle', 0, { pose: 'sit', ph: 0, w: Math.min(1, e * 1.5), seat: 4.1, quick: .12 }); } return r;
+    const e = ease(t / SIT); if (e < .97 && draw) { const q = at(c, r.x1 - 8.4 + e * .6, r.s * (hw + 4.6 - (hw * .62 + 4.6) * e)); poseAvatar(r.i, q[0], q[1], c.a - r.s * .5 * Math.sin(e * Math.PI), 'idle', 0, { pose: 'sit', ph: 0, w: Math.min(1, e * 1.5), seat: 4.1, quick: .12, scale: 1 - .28 * e }); } return r;
   }
   const OUT = .46, e = ease((r.t - .07) / OUT); swing(r, ease(r.t / .15) * (1 - ease((r.t - OUT - .06) / .2))); if (r.t > OUT + .3) { drop(k); return null; }
   if (e >= 1) return r; const q = at(c, r.x1 - 7.8, r.s * hw * .38); r.e = e; r.from = q; return r;

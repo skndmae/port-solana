@@ -119,6 +119,7 @@ export const POSES = {
   tray: { R: { at: [-.34, -.2, .5], f: [.1, .06, 1], p: [.04, 1, -.04], e: [-.4, -.9, -.2], g: 'tray' }, L: { at: [.22, -.62, .22], f: [-.75, -.3, .4], p: [-.2, .1, -1], e: [.8, -.4, -.4], g: 'relax' } },
   box: { ...both({ at: [-.4, -.66, .56], f: [.18, .1, 1], p: [.62, .78, 0], e: [-.5, -.6, -.6], g: 'cup' }), S: [-6, 0, 0] },
   tin: both({ at: [-.155, -.5, .5], f: [.25, .1, .96], p: [.72, .68, 0], e: [-.6, -.8, -.3], g: 'cup' }),
+  flag: [[0, { R: { at: [-.42, .3, .34], w: [-.42, 1, .1], k: [.2, 0, 1], e: [-.8, -.6, 0], g: 'umb' }, S: [0, 0, 3] }], [.5, { R: { at: [-.2, .36, .38], w: [.4, 1, .1], k: [.2, 0, 1], e: [-.8, -.6, 0], g: 'umb' }, S: [0, 0, -3] }], [1, { R: { at: [-.42, .3, .34], w: [-.42, 1, .1], k: [.2, 0, 1], e: [-.8, -.6, 0], g: 'umb' }, S: [0, 0, 3] }]],
   umbrella: { R: { at: [-.2, -.2, .4], w: [.02, 1, .02], k: [.55, 0, .84], e: [-.5, -.9, -.2], g: 'umb' } },
   eat: [[0, { R: { at: [-.12, -.3, .4], f: [.3, .7, .6], p: [.3, .1, -.9], e: E, g: 'pinch' } }], [.3, { R: { at: [-.09, .23, .385], f: [.4, .85, -.3], p: [.55, -.05, -.83], e: [-.7, -.75, .1], g: 'pinch' }, S: [4, 0, 0] }], [.7, { R: { at: [-.09, .23, .385], f: [.4, .85, -.3], p: [.55, -.05, -.83], e: [-.7, -.75, .1], g: 'pinch' } }], [1, { R: { at: [-.12, -.3, .4], f: [.3, .7, .6], p: [.3, .1, -.9], e: E, g: 'pinch' } }]],
   // talking with your hands
@@ -127,6 +128,8 @@ export const POSES = {
   gNo: { R: { at: [-.24, -.04, .5], f: [.05, .96, .25], p: [.05, -.2, 1], e: E, g: 'flat' } }, gNos: { ...both({ at: [-.3, -.18, .5], f: [.1, .9, .4], p: [.15, -.35, .92], e: E, g: 'flat' }), S: [-5, 0, 0] }, gPinch: { R: { at: [-.2, -.14, .5], f: [.25, .8, .55], p: [.45, -.3, .84], e: E, g: 'pinch' } },
   gHip: { L: { at: [.35, -.74, .02], f: [-.25, -.5, .83], p: [-.93, -.1, -.3], e: [1, .1, -.5], g: 'relax' }, R: { at: [-.28, -.36, .5], f: [.08, .4, .9], p: [.55, .8, -.1], e: E, g: 'open' } },
   gThink: { R: { at: [-.03, .13, .29], f: [.3, .94, .02], p: [.35, .1, -.93], e: [-.4, -.9, .3], g: 'face' }, L: { at: [-.14, -.48, .3], f: [-.94, .22, .16], p: [.1, .85, -.4], e: [.75, -.65, .25], g: 'relax' }, H: 5 },
+  // both hands on the steering wheel (where exactly it is comes from cockpit.js)
+  drive: { R: { at: [-.26, -.3, .62], w: [.1, .9, .4], k: [-.4, -.3, .85], e: [-.55, -.85, -.1], g: 'bat' }, L: { at: [.26, -.3, .62], w: [-.1, .9, .4], k: [.4, -.3, .85], e: [.55, -.85, -.1], g: 'bat' } },
   // a dog on a lead, in the left hand
   lead: { L: { at: [.32, -.58, .34], w: [.15, .75, .6], k: [-.3, -.55, .78], e: [.5, -.7, -.5], g: 'umb' } },
   // standing about
@@ -220,13 +223,14 @@ export class Body {
 // what somebody says picks the gesture: "I" puts a hand on the chest, "you" points an open hand, "no" shows a palm
 const GEST = ['gOne', 'gOpen', 'gLeft', 'gPinch', 'gHip', 'gYou'], pick = a => a[Math.random() * a.length | 0];
 export function gestureFor(txt) {
+  if (typeof txt !== 'string') return pick(GEST);   // (a question on screen is a line without words)
   const t = ' ' + (txt || '').toLowerCase().replace(/[^a-z' ]/g, ' ') + ' ', ex = /!/.test(txt || '');
   if (/ (no|not|never|stop|nobody|nothing|do not) /.test(t)) return ex ? 'gNos' : pick(['gNo', 'gOne']); if (/ (who|why|what|how|where|maybe|do not know) /.test(t) && /\?/.test(txt || '')) return pick(['shrug', 'gOpen', 'gOne']);
   if (/ (i|me|my|mine|we|our) /.test(t) && Math.random() < .55) return 'gMe'; if (/ (you|your) /.test(t)) return ex ? 'gPoint' : 'gYou'; if (/ (there|that|this|look|here|him|her) /.test(t)) return pick(['gPoint', 'gYou']); return pick(GEST);
 }
 // a small state per person: which gesture now, and its beat. Returns { pose, bob } or null (hands at rest)
 export class Chat { constructor() { this.t = .15; this.p = null; this.n = 0; this.ph = Math.random() * 6; }
-  step(dt, on, txt) { this.ph += dt; if (!on) { this.p = null; this.t = .1; this.id = null; return null; } if (txt !== undefined && txt !== this.id) { this.id = txt; this.t = 0; this.n = 0; }
+  step(dt, on, txt) { this.ph += dt; if (typeof txt !== 'string') txt = undefined; if (!on) { this.p = null; this.t = .1; this.id = null; return null; } if (txt !== undefined && txt !== this.id) { this.id = txt; this.t = 0; this.n = 0; }
     if ((this.t -= dt) <= 0) { const rest = this.p && this.n > 0 && Math.random() < .3; this.p = rest ? null : this.n === 0 && txt ? gestureFor(txt) : pick(GEST); this.t = rest ? .5 + Math.random() * .8 : 1 + Math.random() * 1.5; this.n++; } return this.p; }
   bob() { return Math.sin(this.ph * 5.4) * .02 + Math.sin(this.ph * 3.1) * .018; } }
 // a pose with a beat to it: the hands move a little while they talk

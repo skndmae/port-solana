@@ -14,12 +14,14 @@ import { sfx } from './audio.js';
 import { tracer, hitCar } from './combat.js';
 import { sight } from './crime.js';
 import { palTick, palStop, resetBody } from './body.js';
+import { isKey } from './view.js';
 
 const $ = s => document.querySelector(s);
-G.love = G.love || { bond: 25, rom: null, ask: 45, log: [], once: {} };
+const freshLove = () => ({ bond: 25, rom: null, ask: 45, log: [], once: {}, day: 0 });
+G.love = G.love || freshLove();
 // the companion: position and what they are doing right now
 export const C = { on: false, hide: false, x: 0, y: 0, a: 0, spd: 0, mode: 'idle', inCar: false, car: null, arrive: 0, shootT: .5, punchT: 0, swing: 0, aim: null, togT: 0, leftT: 0, sunT: 0, danceT: 0, hi: 0, flip: false, lineT: 8, noiseT: 0, pend: false };
-let ready = false, day = 0, lastH = 0, hpulse = 0;
+let ready = false, lastH = 0, hpulse = 0;
 
 /* ---------- the heart meter ---------- */
 export const tier = () => { const b = G.love.bond; return b < 20 ? 'Awkward' : b < 40 ? 'Partners in crime' : b < 60 ? 'Close' : b < 80 ? 'Ride or die' : 'Inseparable'; };
@@ -62,7 +64,7 @@ export function sendHome() { if (!C.on) return; leave(); subtitle(pal().name, pi
 /* ---------- the main update ---------- */
 export function loveTick(dt) {
   if (!ready) init();
-  if (G.hour < lastH - 12) day++; lastH = G.hour; hpulse -= dt; C.hi -= dt; C.swing -= dt; C.lineT -= dt;
+  if (G.hour < lastH - 12) G.love.day = (G.love.day || 0) + 1; lastH = G.hour; hpulse -= dt; C.hi -= dt; C.swing -= dt; C.lineT -= dt;
   textsTick(dt);
   if (C.pend && G.T > C.pend && !G.mission && G.state === 'play') { C.pend = 0; const p = G.lastPP; join(p ? p.x : undefined, p ? p.y : undefined); }
   if (C.arrive > 0) { C.arrive -= dt; if (C.arrive <= 0) arrive(); }
@@ -141,7 +143,7 @@ function combat(dt) {
 }
 
 /* ---------- moments together ---------- */
-const nightKey = () => `${day}:${G.hour > 12 ? 0 : -1}`;
+const nightKey = () => `${G.love.day || 0}:${G.hour > 12 ? 0 : -1}`;
 function once(k) { const key = k + nightKey(); if (G.love.once[k] === key) return false; G.love.once[k] = key; return true; }
 function togetherTick(dt) {
   if (!together()) { C.togT = 0; return; }
@@ -203,9 +205,12 @@ function reply(k) {
 export function swapHeroes() {
   if (!C.on || C.hide) return false;
   resetBody();
+  if (player.mode === 'car' && !C.inCar) { C.inCar = true; C.car = player.car; C.leftT = 0; }   // still on the way to the door: they are in, and take the wheel
   if (!C.inCar) { const px = player.x, py = player.y, pa = player.a; player.x = C.x; player.y = C.y; player.a = C.a; C.x = px; C.y = py; C.a = pa; }
   G.ci = 1 - G.ci; G.mask = false; save(); toast(`Now playing as ${me().full}`, 2); return true;
 }
+// strangers again: for a fresh start
+export function loveReset() { leave(); C.hide = false; C.arrive = C.pend = 0; C.sunT = C.danceT = C.togT = 0; T.cur = null; T.q = []; T.t = 120; $('#txt').classList.add('hide'); for (const k in cd) delete cd[k]; G.love = freshLove(); }
 export function loveDeath() { if (C.on) { bond(-2, 'That went badly'); leave(); queueText(pick(['Are you okay?? Call me.', 'I saw what happened. Where are you?']), true); } C.arrive = 0; }
 
 /* ---------- panel, HUD chip, keys ---------- */
@@ -220,12 +225,12 @@ export function openLove() {
 function closeLove() { $('#lovep').classList.add('hide'); if (G.state === 'lovep') G.state = 'play'; }
 export function heartChip() { return `<span class="hrt${hpulse > 0 ? ' new' : ''}${C.on ? ' on' : ''}">♥ ${G.love.bond}</span>`; }
 function init() {
-  if (ready) return; ready = true;
+  if (ready) return; ready = true; G.love.day = (G.love.day || 0) + 1;
   addEventListener('keydown', e => { if (e.repeat) return;
     if (G.state === 'lovep') { if (['Escape', 'KeyL', 'Enter'].includes(e.code)) closeLove(); return; }
     if (G.state === 'love') { if (e.code === 'Escape') closeRom('no'); return; }
     if (G.state !== 'play') return;
-    if (e.code === 'KeyL') openLove(); else if (T.cur && e.code === 'KeyY') reply(1); else if (T.cur && e.code === 'KeyN') reply(2); else if (e.code === 'KeyX') { if (!swapHeroes()) toast(`Hang out with ${pal().name} to switch on the fly (L for the love profile).`); } });
+    if (e.code === 'KeyL') openLove(); else if (T.cur && isKey(e, 'Y')) reply(1); else if (T.cur && isKey(e, 'N')) reply(2); else if (e.code === 'KeyX') { if (!swapHeroes()) toast(`Hang out with ${pal().name} to switch on the fly (L for the love profile).`); } });
   const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', e => { e.currentTarget.blur(); fn(); }); };
   on('#lvClose', closeLove); on('#lvCall', () => { if (C.on) sendHome(); else callOver(); closeLove(); }); on('#lvUs', () => { G.love.rom = null; G.love.ask = G.love.bond; closeLove(); toast('Next quiet moment together, you can decide again.', 3); });
   on('#romYes', () => closeRom('yes')); on('#romFr', () => closeRom('friends')); on('#romNo', () => closeRom('no'));

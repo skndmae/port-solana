@@ -83,6 +83,7 @@ export function sfx(n, v) {
   else if (n === 'fail') [392, 330, 262].forEach((f, i) => tone(f, t + i * .14, .3, 'triangle', .12, 0, SG));
   else if (n === 'honk') { tone(392, t, .22, 'square', .05, 1500, SG); tone(494, t, .22, 'square', .05, 1500, SG); }
   else if (n === 'cash') { tone(1568, t, .08, 'square', .05, 5000, SG); tone(2093, t + .06, .15, 'square', .05, 5000, SG); }
+  else if (n === 'tram') { for (const k of [0, .16]) { tone(1245, t + k, .22, 'triangle', .1 * v, 0, SG); tone(2093, t + k, .14, 'sine', .05 * v, 0, SG); } }
   else if (n === 'spray') noise(t, .8, .2, 'highpass', 3000, SG);
   else if (n === 'whoosh') noise(t, .6, .18, 'bandpass', 600, SG);
   else if (n === 'siren1') { tone(720, t, .2, 'triangle', .06, 0, SG); tone(960, t + .2, .2, 'triangle', .06, 0, SG); }

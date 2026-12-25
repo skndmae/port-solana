@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { scene, camera, GQ } from './gfx.js';
+import { scene, camera, GQ, canvasTex } from './gfx.js';
 import { G, groundH, dist } from './core.js';
 import { pedPoseMode } from './people.js';
 import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
@@ -130,7 +130,7 @@ function makeActor(t) {
   return { t, holder, pivot, model, mixer, act, bones, meshes, hb: t.rest ? new Body(t.rest, bones, model) : null, chat: new Chat(), prop: {}, rootBone: bones[t.rootName], cur: null, ped: null, gestT: 2, poseW: 0, pose: null, lx: 0, ly: 0, spd: 0, sh: true };
 }
 function release(a) { if (a.ped) a.ped.actor = null; a.ped = null; a.holder.visible = false; hideProps(a); a.t.users--; a.t.last = G.T; }
-const hideProps = a => { for (const k in a.prop) a.prop[k].visible = false; }, scrap = a => { scene.remove(a.holder); for (const k in a.prop) scene.remove(a.prop[k]); };
+const hideProps = a => { for (const k in a.prop) a.prop[k].visible = false; }, scrap = a => { scene.remove(a.holder); a.mixer.stopAllAction(); a.mixer.uncacheRoot(a.model); for (const o of a.meshes) if (o.isSkinnedMesh) o.skeleton.dispose(); for (const k in a.prop) scene.remove(a.prop[k]); };
 function play(a, name, fade) { if (a.cur === name) return; const nx = a.act[name]; if (!nx) return; nx.reset(); nx.setEffectiveWeight(1); nx.play(); if (a.cur) nx.crossFadeFrom(a.act[a.cur], fade, false); a.cur = name; }
 
 const SUMMER = /^(Sports|Female_Party|Female_Adult_(03|08|12|13|17)$|Male_Adult_(01|09|11|16)$)/;
@@ -204,7 +204,14 @@ function makeUmbrella() {
     UMB = { c, st: new THREE.CylinderGeometry(.06, .06, 9.6, 6).rotateX(Math.PI / 2).translate(0, 0, 5.4), h: hook, sm: new THREE.MeshStandardMaterial({ color: '#8d9298', roughness: .35, metalness: .7 }), hm: new THREE.MeshStandardMaterial({ color: '#2b1d14', roughness: .5 }) }; }
   const g = new THREE.Group(), can = new THREE.Mesh(UMB.c, new THREE.MeshStandardMaterial({ color: ['#b8433d', '#2b5f9e', '#d3a72e', '#17181b', '#17181b', '#8f5a74', '#2f7a70', '#5a5f66'][Math.random() * 8 | 0], roughness: .6, side: THREE.DoubleSide })); can.castShadow = true; g.add(can, new THREE.Mesh(UMB.st, UMB.sm), new THREE.Mesh(UMB.h, UMB.hm)); return g;
 }
-const MAKE = { phone: makePhone, umb: makeUmbrella, pistol: () => makeArm('pistol'), smg: () => makeArm('smg') }, _mz = new THREE.Vector3();
+// a fan's flag: a pole of almost two metres and a cloth that ripples (two shapes taking turns)
+let FLAG = null;
+function makeFlag() {
+  if (!FLAG) { const t = canvasTex(96, 60, x => { x.fillStyle = '#ffd400'; x.fillRect(0, 0, 96, 60); x.fillStyle = '#15171a'; x.fillRect(0, 20, 96, 20); }), cloth = k => { const g = new THREE.PlaneGeometry(14, 8.6, 12, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getX(i) + 7) / 14; p.setXYZ(i, 0, u * 14, 18.6 + p.getY(i) - u * u * 1.6); p.setX(i, Math.sin(u * 7 + k) * 1.5 * u); } g.computeVertexNormals(); return g; };
+    FLAG = { p: new THREE.CylinderGeometry(.14, .17, 28, 7).rotateX(Math.PI / 2).translate(0, 0, 9.4), c: [cloth(0), cloth(2.1), cloth(4.2)], pm: new THREE.MeshStandardMaterial({ color: '#c9b48a', roughness: .7 }), cm: new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: .85 }) }; }
+  const g = new THREE.Group(); g.add(new THREE.Mesh(FLAG.p, FLAG.pm)); g.userData.c = FLAG.c.map(q => { const m = new THREE.Mesh(q, FLAG.cm); m.castShadow = true; g.add(m); return m; }); return g;
+}
+const MAKE = { flag: makeFlag, phone: makePhone, umb: makeUmbrella, pistol: () => makeArm('pistol'), smg: () => makeArm('smg') }, _mz = new THREE.Vector3();
 const prop = (a, k) => { let o = a.prop[k]; if (!o) { o = a.prop[k] = MAKE[k](); scene.add(o); } return o; };
 // id: the arm pose, ph: how far through it, h: { phone, umb, gun } what is in the hands, T: how fast the arms change over
 function crowdArms(a, dt, id, ph, h, T, S) {
@@ -212,10 +219,10 @@ function crowdArms(a, dt, id, ph, h, T, S) {
   if (P) { a.armP = P; a.armK = id; a.armW = Math.min(1, a.armW + dt * (T < .1 ? 14 : 6)); } else a.armW = Math.max(0, a.armW - dt * 5); if (a.armW <= .01) { B.gk = { R: null, L: null }; return; }
   let Q = S ? beat(a.armP, S) : a.armP; if (a.ped.dog && P) Q = { ...Q, L: LEASH }; const w = a.armW, wS = w * w * (3 - 2 * w); B.start(); B.back(Q.S, wS); if (Q.H) B.nod(Q.H, wS);
   const umb = P && h.umb ? poseAt('umbrella', 0).R : null, key = a.armK + (umb ? '+u' : ''); B.side('R', umb || Q.R, wS); B.glide('R', key, dt, T);
-  let m = null; if (h.gun) { m = prop(a, h.gun); B.grip('R', 'gun', 1); B.held('R', 'gun', m); m.visible = true; const k = 1 - (G.T - (a.ped.shotAt ?? -9)) / .12; if (k > 0) { m.rotateX(-.13 * k); m.position.addScaledVector(_mz.set(0, 0, 1).applyQuaternion(m.quaternion), -.45 * k); } } else if (umb && w > .5) { m = prop(a, 'umb'); B.held('R', 'umb', m); m.visible = true; m = null; }
+  let m = null; if (h.gun) { m = prop(a, h.gun); B.grip('R', 'gun', 1); B.held('R', 'gun', m); m.visible = true; const k = 1 - (G.T - (a.ped.shotAt ?? -9)) / .12; if (k > 0) { m.rotateX(-.13 * k); m.position.addScaledVector(_mz.set(0, 0, 1).applyQuaternion(m.quaternion), -.45 * k); } } else if ((umb || h.flag) && w > .5) { const k = h.flag ? 'flag' : 'umb'; m = prop(a, k); B.held('R', 'umb', m); m.visible = !h.near; if (h.flag) { const n = Math.floor(G.T * 9 + a.ped.ph0) % 3; m.userData.c.forEach((q, i) => { q.visible = i === n; }); } m = null; }
   if (m && Q.sup) { const s2 = SECOND[h.gun]; B.join('L', m, s2.at, s2.f, s2.p, s2.g, s2.e, wS); } else B.side('L', Q.L, wS); B.glide('L', key, dt, T);
   if (m) { m.updateMatrixWorld(true); _mz.set(...MUZZLE[h.gun]).applyMatrix4(m.matrixWorld); const z = a.ped.muz || (a.ped.muz = {}); z.x = _mz.x; z.y = _mz.z; z.h = _mz.y; z.t = G.T; }
-  if (h.phone && w > .55 && !umb) { const o = prop(a, 'phone'); B.phone('R', o); o.visible = true; }
+  if (h.phone && w > .55 && !umb) { const o = prop(a, 'phone'); B.phone('R', o); o.visible = a.holder.visible; }
 }
 
 // the hand that holds the dog's lead, and where it is (people.js draws the lead from there)
@@ -244,6 +251,7 @@ export function updateCrowd(raw) {
   // animate
   const dt = Math.min(.1, raw) * (G.ts || 1);
   for (const a of actors) { if (!a.ped) continue; const p = a.ped, gy = groundH(p.x, p.y), sc = UNIT * (p.sc || 1);
+    if (p.cutHid && G.state === 'cut') { a.holder.visible = false; hideProps(a); a.lx = p.x; a.ly = p.y; continue; }   // in the way of the scene's camera
     const mv = Math.hypot(p.x - a.lx, p.y - a.ly) / Math.max(dt, 1e-3); a.spd += (Math.min(mv, 400) - a.spd) * Math.min(1, dt * 6); a.lx = p.x; a.ly = p.y;
     const m = pedPoseMode(p); let clip = 'idle', pose = null, leg = null, ph = 0, lie = false, ts = 1;
     let walky = false;
@@ -266,7 +274,7 @@ export function updateCrowd(raw) {
     }
     if (p.mode === 'stumble' && p.hitBy !== 'rise') pose = 'shoved';
     if (pose === 'argue' || pose === 'clap' || pose === 'wave' || pose === 'cheer') { a.loop = (a.loop || Math.random()) + dt / (pose === 'argue' ? 3.6 : pose === 'clap' ? .42 : .8); ph = a.loop % 1; }
-    const umb = G.rain > .3 && p.umb && !p.cop && (walky || m === 'wait' || m === 'idle') && !lie && clip !== 'run'; if (umb) pose = 'umbrella';
+    const umb = G.rain > .3 && p.umb && !p.cop && (walky || m === 'wait' || m === 'idle') && !lie && clip !== 'run'; if (umb) pose = 'umbrella'; const flag = p.flag && !lie; if (flag) { pose = 'flag'; a.loop = (a.loop || Math.random()) + dt / 1.7; ph = a.loop % 1; }
     // somebody with nothing to do stands the way people stand; somebody talking uses the hands
     const far = Math.hypot(p.x - cp.x, p.y - cp.z) > 330, still = !walky && clip === 'idle' && !lie && !leg; let bob = 0;
     if (!pose && still && !far && (m === 'chat' || m === 'talk' || m === 'vendor' || p.sayT > 0)) { const g = a.chat.step(dt, true, m === 'talk' && G.state === 'cut' && G.cut && G.cut.lines[G.cut.i] ? G.cut.lines[G.cut.i][1] : undefined); if (g) { pose = g; bob = a.chat.bob(); } } else a.chat.step(dt, false);
@@ -276,7 +284,7 @@ export function updateCrowd(raw) {
     const talky = m === 'chat' || m === 'talk' || m === 'vendor' || m === 'argue' || ((walky || m === 'idle' || m === 'wait') && p.sayT > 0);
     if (talky) { a.gestT -= dt; if (a.gestT <= 0) { a.gestT = (m === 'argue' ? .9 : 1.8) + Math.random() * 2; const g = a.act[Math.random() < (m === 'argue' ? .35 : .7) ? 'agreeAdd' : 'headShakeAdd']; g.reset(); g.setEffectiveWeight(m === 'argue' ? .9 : walky ? .4 : .6); g.play(); } }
     const sh = GQ.level !== 'low' && Math.hypot(p.x - cp.x, p.y - cp.z) < 280; if (sh !== a.sh) { a.sh = sh; for (const o of a.meshes) o.castShadow = sh; }
-    a.holder.visible = G.state !== 'play' || Math.hypot(p.x - cp.x, p.y - cp.z) > 11;   // nobody's head inside the camera
+    a.holder.visible = G.state !== 'play' || Math.hypot(p.x - cp.x, p.y - cp.z, Math.max(0, Math.abs(cp.y - gy - 14) - 9)) > (G.eyesOn ? 5.5 : 13);   // nobody's head inside the camera
     a.holder.position.set(p.x, gy, p.y); a.holder.rotation.set(0, Math.PI / 2 - (p.ha ?? p.a), 0); a.holder.scale.setScalar(sc);
     a.pivot.rotation.x += ((lie ? -Math.PI / 2 : 0) - a.pivot.rotation.x) * Math.min(1, dt * 8); a.pivot.position.y = lie ? 12 : 0;
     // the mixer only writes a bone when its value changed since last frame, and the pose and look-at below are added on
@@ -290,7 +298,7 @@ export function updateCrowd(raw) {
     const armed = (p.cop || p.gun) && (p.aiming || (p.inCov && p.mode !== 'ko')) && !lie, gun = armed ? p.swat ? 'smg' : 'pistol' : null; if (armed && !(pose && poseAt(pose, 0).sup)) pose = p.swat ? 'lowS' : 'lowP';
     const dog = p.dog && p.dog.lead === p && !lie && clip !== 'run' && !far; if (dog && !pose) pose = 'lead';
     if (pose !== a.pose) { a.pose = pose; a.poseN = (a.poseN || 0) + 1; }
-    crowdArms(a, dt, pose, ph, { phone: pose === 'phone' || pose === 'film' || pose === 'text', umb, gun }, /^(jab|cross|hook|shoved)$/.test(pose) ? .06 : pose === 'guard' || armed ? .16 : .3, bob);
+    crowdArms(a, dt, pose, ph, { phone: pose === 'phone' || pose === 'film' || pose === 'text', umb: umb && !flag, flag, near: Math.hypot(p.x - cp.x, p.y - cp.z, cp.y - gy - 20) < 26, gun }, /^(jab|cross|hook|shoved)$/.test(pose) ? .06 : pose === 'guard' || armed ? .16 : .3, bob);
     if (dog && a.hb) { const h = a.bones.Bip01_L_Finger2; if (h) p.dog.hand = h.getWorldPosition(p.dog.hand || new THREE.Vector3()), p.dog.handT = G.T; }
   }
 }

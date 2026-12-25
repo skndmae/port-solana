@@ -6,7 +6,7 @@ import { lanePt, linePt, nearestRoad, nearestWalk, WN, buildingAt } from './city
 import { scene, camera, renderer, renderFrame, glow, MK } from './gfx.js';
 import { AV } from './avatars.js';
 import { HEROES } from './people.js';
-import { makeCar, removeCar, toTraffic, seenByCam } from './vehicles.js';
+import { makeCar, removeCar, toTraffic, seenByCam, syncCars } from './vehicles.js';
 import { makePed, say, fleeFrom } from './people.js';
 import { pinModel, unpinModels } from './crowd.js';
 import { roadLegs, circuit } from './gps.js';
@@ -131,10 +131,10 @@ const camOff = () => { document.querySelector('#finder').classList.add('hide'); 
 export function takePhoto(A, B, cap) {
   const mx = B ? (A.x + B.x) / 2 : A.x, my = B ? (A.y + B.y) / 2 : A.y, d = dist(player.x, player.y, mx, my) || 1, gy = groundH(mx, my), span = B ? dist(A.x, A.y, B.x, B.y) + 16 : 16;
   const ux = (player.x - mx) / d, uy = (player.y - my) / d, D = Math.min(d, 90), s = { p: camera.position.clone(), q: camera.quaternion.clone(), f: camera.fov }; let url = null;
-  const hid = [AV[0] && AV[0].root, AV[1] && AV[1].root, ...HEROES, ...MK.flatMap(m => [m.m, m.s, m.g]), ...CONES].filter(o => o && o.visible); for (const c of G.cars) { if (c.gone || !c.mesh || !c.mesh.visible) continue; const lx = player.x - mx, ly = player.y - my, t = clamp(((c.x - mx) * lx + (c.y - my) * ly) / (lx * lx + ly * ly || 1), 0, 1); if (Math.hypot(mx + lx * t - c.x, my + ly * t - c.y) < 24) hid.push(c.mesh); } for (const o of hid) o.visible = false;   // you hold the camera, you are not in the picture
-  try { camera.position.set(mx + ux * D, groundH(player.x, player.y) + 17.5, my + uy * D); camera.lookAt(mx, gy + 16.5, my); camera.fov = clamp(2 * Math.atan(span * .62 / D) * 180 / Math.PI, 8, 46); camera.updateProjectionMatrix(); renderFrame();
+  const hid = [...[0, 1].flatMap(i => AV[i] ? [AV[i].root, AV[i].phone, ...Object.values(AV[i].arms || {})] : []), G.carry && G.carry.m, ...HEROES, ...MK.flatMap(m => [m.m, m.s, m.g]), ...CONES].filter(o => o && o.visible), out = []; for (const c of G.cars) { if (c.gone || c.cutHid) continue; const lx = player.x - mx, ly = player.y - my, t = clamp(((c.x - mx) * lx + (c.y - my) * ly) / (lx * lx + ly * ly || 1), 0, 1); if (Math.hypot(mx + lx * t - c.x, my + ly * t - c.y) < 24) { c.cutHid = true; out.push(c); } } for (const o of hid) o.visible = false;   // you hold the camera, you are not in the picture
+  try { camera.position.set(mx + ux * D, groundH(player.x, player.y) + 17.5, my + uy * D); camera.lookAt(mx, gy + 16.5, my); camera.fov = clamp(2 * Math.atan(span * .62 / D) * 180 / Math.PI, 8, 46); camera.updateProjectionMatrix(); syncCars(0); renderFrame();
     const src = renderer.domElement, w = 640, h = 480, c = document.createElement('canvas'); c.width = w; c.height = h; const k = Math.min(src.width / w, src.height / h), sw = w * k, sh = h * k; c.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h); url = c.toDataURL('image/jpeg', .85); } catch (e) { }
-  for (const o of hid) o.visible = true; camera.position.copy(s.p); camera.quaternion.copy(s.q); camera.fov = s.f; camera.updateProjectionMatrix();
+  for (const o of hid) o.visible = true; for (const c of out) c.cutHid = false; camera.position.copy(s.p); camera.quaternion.copy(s.q); camera.fov = s.f; camera.updateProjectionMatrix();
   const f = document.querySelector('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); sfx('shutter');
   const el = document.querySelector('#snap'); if (url) { el.querySelector('img').src = url; el.querySelector('span').textContent = cap || ''; el.classList.remove('hide'); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); clearTimeout(takePhoto.t); takePhoto.t = setTimeout(() => { el.classList.remove('show'); el.classList.add('hide'); }, 4200); }
   return url;

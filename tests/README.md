@@ -8,6 +8,8 @@ Scripts that open the game in a browser and check it still works. Run them after
 - `streets.py`: streets have their asphalt everywhere on the map.
 - `story.py`: the story. The rules for the five endings, then chapter 2 played from start to finish by a test player (it follows the car, runs the races and wins the fight, so it takes several minutes). Add `other` to play it with the opposite choices.
 - `story3.py`: chapter 3, once for each owner of the black book: `mae`, `ilka` or `me`. Add mission names to play only those, for example `story3.py mae c3m9,c3m10`.
+- `camera.py`: zoom, tilt, every view, through your own eyes on foot and at the wheel. Add `phone` for two fingers on a touch screen.
+- `fixes.py`: things that went wrong once (starting over, switching heroes in a car, trams, photos, landmarks on the GPS and more), so they do not come back.
 - `app.py`: the home-screen app parts (kept on the device, works offline, save code, "New version ready").
 
 ## Run them on a Mac
@@ -31,6 +33,9 @@ Scripts that open the game in a browser and check it still works. Run them after
    python3 tests/story3.py mae
    python3 tests/story3.py ilka
    python3 tests/story3.py me
+   python3 tests/camera.py
+   python3 tests/camera.py phone
+   python3 tests/fixes.py
    python3 tests/app.py
    ```
 

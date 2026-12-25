@@ -11,7 +11,7 @@ import { maeAt, maeRide, maeHome, maeFollow, juanAt, juanOff, piaAt, raiseWanted
 import { sfx } from './audio.js';
 
 const kerb = (x, y) => kerbPark(x, y), near = (p, r, a) => onFoot(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r), ang = (a, b) => Math.atan2(b.y - a.y, b.x - a.x), pt = (x, y) => clear({ x, y }, 6);
-const later = (f, ms) => setTimeout(() => { if (G.mission) f(); }, ms), book = b => flag('book') === b;
+const book = b => flag('book') === b;
 const hunters = (n, o = {}) => { for (let i = 0; i < n; i++) { const s = ambush(ppos(), 500, 900) || kerb(ppos().x + 600, ppos().y + 200), c = veh('hunt' + i, o.type || (i % 2 ? 'pickup' : 'sedan'), s.x, s.y, s.a, o.col || '#23272c', o.name || 'Halcyon security'); hunter(c, { v: o.v || 300 }); } };
 
 export function chapter3({ AT_MAE }) {

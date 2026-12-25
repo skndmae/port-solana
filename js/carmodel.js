@@ -342,7 +342,11 @@ function extras(B, s, q) {
     B.flat(TRIM, [[xw - r, s.sill, z0], [xw + r, s.sill, z0], [xw + r, s.ay, z0], [xw - r, s.ay, z0]], [0, 0, zs]);
   }
   const roofX = (s.xA + s.xC) / 2, roofY = cabAt(s, roofX);
-  if (s.type === 'taxi') { B.box(TRIM, roofX - 3, roofX + 3, roofY - .2, roofY + .35, -4.4, 4.4); B.box(LAMP, roofX - 2.6, roofX + 2.6, roofY + .35, roofY + 2.3, -4, 4, [3, 2.3, .4]); }
+  if (s.type === 'taxi') {   // the yellow roof sign, TAXI on both sides in little black squares
+    const h0 = roofY + .3, h1 = h0 + 2.5, d = .95; B.box(TRIM, roofX - 1.3, roofX + 1.3, roofY - .2, h0, -3.4, 3.4); B.box(LAMP, roofX - d, roofX + d, h0, h1, -3.5, 3.5, [2.1, 1.35, .12]);
+    const F = { T: [7, 2, 2, 2, 2], A: [2, 5, 7, 5, 5], X: [5, 5, 2, 5, 5], I: [2, 2, 2, 2, 2] }, px = .46, py = .37;
+    if (!q) for (const sx of [1, -1]) 'TAXI'.split('').forEach((l, i) => F[l].forEach((row, r) => { for (let b = 0; b < 3; b++) if (row >> (2 - b) & 1) { const z = (-3.03 + i * 1.62 + b * px) * -sx, y = h1 - .32 - r * py, x = roofX + sx * (d + .03); B.flat(LAMP, [[x, y, z], [x, y - py, z], [x, y - py, z - px * sx], [x, y, z - px * sx]], [sx, 0, 0], [.01, .01, .01]); } }));
+  }
   if (s.type === 'police') {
     B.box(TRIM, roofX - 1.7, roofX + 1.7, roofY - .15, roofY + .2, -5, 5);
     const yb = endSec(s, 1).b.yb, x = s.hx + .25;
@@ -369,6 +373,8 @@ export function buildCar(type, t, q) {
   body(B, s, q); cabin(B, s, q); lamps(B, s, q); extras(B, s, q);
   return B.geometry();
 }
+// the measures of the cabin, for what is inside it (cockpit.js)
+export const cabinInfo = (type, t) => spec(type, t);
 // where the lamps and the roof are, for glows and the police light bar
 export function carInfo(type, t) {
   const s = spec(type, t), [h0, h1] = lampY(s, 1, s.hl), [t0, t1] = lampY(s, -1, s.tl), hy = (h0 + h1) / 2, ty = (t0 + t1) / 2;

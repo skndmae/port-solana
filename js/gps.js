@@ -24,8 +24,8 @@ const RAIL_STATIONS = STATIONS.filter(s => s.name).map(s => {
 });
 // landmarks the map has no name for, plus other ways people write the names that it has
 const LAND = [
-  { x: 49466, y: 42803, name: 'Florianturm', sub: 'Landmark', al: ['florian turm', 'fernsehturm', 'florian tower', 'tv tower'] },
-  { x: 28550, y: 45330, name: 'Solana Arena', sub: 'Stadium', al: ['signal iduna park', 'signal iduna', 'westfalenstadion', 'stadium', 'stadion', 'bvb stadion', 'borussia'] }
+  { x: 47540, y: 42160, name: 'Florianturm', sub: 'Landmark', al: ['florian turm', 'fernsehturm', 'florian tower', 'tv tower'] },
+  { x: 29950, y: 46980, name: 'Solana Arena', sub: 'Stadium', al: ['signal iduna park', 'signal iduna', 'westfalenstadion', 'stadium', 'stadion', 'bvb stadion', 'borussia'] }
 ].map(p => ({ ...p, f: fold(p.name), al: p.al.map(fold) }));
 const ALIAS = { 'Sankt Reinoldi-Kirche': ['reinoldikirche', 'reinoldi kirche', 'st reinoldi', 'st reinoldikirche', 'reinoldus'], 'PHOENIX Arcaden': ['phoenix', 'phoenix see', 'phoenix mall'], 'Dortmund Hbf Dhf': ['hauptbahnhof', 'hbf', 'bahnhof', 'main station'], 'Dortmunder U – Zentrum für Kunst und Kreativität': ['u turm', 'dortmunder u', 'u tower'], 'Hoesch-Gasometer': ['gasometer', 'hoesch'], 'Westfalenhalle': ['westfalenhallen'], 'Rathaus': ['town hall', 'city hall'], 'Konzerthaus': ['concert hall'] };
 for (const [n, al] of Object.entries(ALIAS)) for (const b of BUILDINGS) if (b.name === n) b.al = al.map(fold);
@@ -65,7 +65,8 @@ export const GPS = { dest: null, route: null, t: 0 };
 export function gpsSet(d) { GPS.dest = d; GPS.route = null; GPS.t = 0; }
 export function gpsClear() { GPS.dest = null; GPS.route = null; }
 // shortest way over the road network from (x, y) to the destination; one-way streets are kept unless there is no other way
-function nearNode(x, y) { const r = nearestRoad(x, y, 1500); if (!r) return null; const e = r.e, a = RN[e.a], b = RN[e.b]; return Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? e.a : e.b; }
+function nearNode(x, y) { const r = nearestRoad(x, y, 1500) || nearestRoad(x, y, 7000); if (!r) return null;   // (deep in a park or a big car park the next road can be far away)
+  const e = r.e, a = RN[e.a], b = RN[e.b]; return Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? e.a : e.b; }
 function dijkstra(s, t, oneWay, cost) {
   const n = RN.length, D = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), pe = new Array(n), H = [[0, s]]; D[s] = 0;
   const push = it => { H.push(it); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
