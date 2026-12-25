@@ -251,7 +251,7 @@ export function updateCrowd(raw) {
   // animate
   const dt = Math.min(.1, raw) * (G.ts || 1);
   for (const a of actors) { if (!a.ped) continue; const p = a.ped, gy = groundH(p.x, p.y), sc = UNIT * (p.sc || 1);
-    if (p.cutHid && G.state === 'cut') { a.holder.visible = false; hideProps(a); a.lx = p.x; a.ly = p.y; continue; }   // in the way of the scene's camera
+    if (p.vh || (p.cutHid && G.state === 'cut')) { a.holder.visible = false; hideProps(a); a.lx = p.x; a.ly = p.y; continue; }   // in the way of the scene's camera
     const mv = Math.hypot(p.x - a.lx, p.y - a.ly) / Math.max(dt, 1e-3); a.spd += (Math.min(mv, 400) - a.spd) * Math.min(1, dt * 6); a.lx = p.x; a.ly = p.y;
     const m = pedPoseMode(p); let clip = 'idle', pose = null, leg = null, ph = 0, lie = false, ts = 1;
     let walky = false;
@@ -266,7 +266,7 @@ export function updateCrowd(raw) {
       case 'cower': pose = leg = 'cower'; break;
       case 'crouch': pose = 'cover'; leg = 'crouch'; break;
       case 'punch': { if (p.swingT > (a.swL || 0) + .05) a.swN = (a.swN || 0) + 1; a.swL = p.swingT; pose = ['jab', 'cross', 'hook'][(a.swN || 0) % 3]; ph = Math.min(1, Math.max(0, 1 - p.swingT / .35)); break; }
-      case 'fold': case 'guard': case 'handsup': case 'text': case 'clap': case 'cheer': case 'shrug': case 'point': case 'wave': case 'eat': pose = m; break;
+      case 'fold': case 'guard': case 'fifth': case 'handsup': case 'text': case 'clap': case 'cheer': case 'shrug': case 'point': case 'wave': case 'eat': pose = m; break;
       case 'aim': pose = p.swat ? 'aimS' : 'aimP'; break;
       case 'argue': pose = 'argue'; break;
       case 'dance': clip = (p.ph || 0) % 2 > 1 ? 'samba' : 'dance'; break;

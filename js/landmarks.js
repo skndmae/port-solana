@@ -24,7 +24,8 @@ const mesh = (root, g, m, cast = true) => { const o = new THREE.Mesh(Array.isArr
 const redLight = (root, x, y, z, s) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff3a28, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })); o.position.set(x, y, z); o.userData.s = s; root.add(o); return o; };
 
 /* ---------- the Florianturm ---------- */
-const FLO = BLD.find(b => b.name === 'Florianturm'), tower = new THREE.Group(), lamps = []; let towerGlass = null, towerWall = null;
+export const FLO = BLD.find(b => b.name === 'Florianturm'); const tower = new THREE.Group(), lamps = []; let towerGlass = null, towerWall = null;
+export const TOWER = { rail: null, deck: 141.88 };   // rail: the railing of the platform (the deck you can stand on brings its own)
 // haze: how far the tower has faded into the air (0..1), foot: melt the lowest storeys into the horizon when it is far away
 const hz = { uHz: { value: 0 }, uHc: { value: new THREE.Color() }, uFoot: { value: 0 }, uA: { value: 1 }, uDk: { value: 1 } };
 function farFx(m) {
@@ -49,9 +50,8 @@ if (FLO) {
     ...[150.4, 156.8].map(h => lathe([[2.3, h], [4.5, h], [4.5, h + .4], [2.3, h + .4]], W2)),
     ...Array.from({ length: 6 }, (_, k) => { const a = k * 1.05 + .4, h = k % 2 ? 152.3 : 158.6; return paint(new THREE.CylinderGeometry(1.5, 1.35, .8, 14).rotateZ(Math.PI / 2).translate(4.1, h, 0).rotateY(a), W); }),
     ...Array.from({ length: 4 }, (_, k) => lathe([[1.15, 165 + k * 4.8], [1.1, 169.8 + k * 4.8], [0, 169.8 + k * 4.8]], k % 2 ? W : RED, 12)), ...Array.from({ length: 5 }, (_, k) => lathe([[.46, 184.2 + k * 4.3], [.4, 188.5 + k * 4.3], [0, 188.5 + k * 4.3]], k % 2 ? RED : W, 8)), lathe([[.14, 205.7], [.08, 208.56]], '#888c90', 5),
-    ...Array.from({ length: 28 }, (_, k) => { const a = k / 28 * TAU; return box(.09, 1.35, .09, Math.cos(a) * 7.5, 142.55, Math.sin(a) * 7.5, '#7f878c'); }), ...[142.5, 143.2].map(h => paint(new THREE.TorusGeometry(7.5, .05, 4, 40).rotateX(Math.PI / 2).translate(0, h, 0), '#7f878c')),
   ].map(g => { if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g; });
-  mesh(tower, parts, farFx(wall)); mesh(tower, [lathe([[6.75, 133.8], [6.7, 136.2]], '#fff'), lathe([[6.95, 137.46], [7.1, 140.6]], '#fff'), lathe([[4.32, 142.7], [4.32, 144.6]], '#fff')], farFx(glass), false);
+  mesh(tower, parts, farFx(wall)); TOWER.rail = mesh(tower, [...Array.from({ length: 28 }, (_, k) => { const a = k / 28 * TAU; return box(.09, 1.35, .09, Math.cos(a) * 7.5, 142.55, Math.sin(a) * 7.5, '#7f878c'); }), ...[142.5, 143.2].map(h => paint(new THREE.TorusGeometry(7.5, .05, 4, 40).rotateX(Math.PI / 2).translate(0, h, 0), '#7f878c'))].map(g => { if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g; }), wall); mesh(tower, [lathe([[6.75, 133.8], [6.7, 136.2]], '#fff'), lathe([[6.95, 137.46], [7.1, 140.6]], '#fff'), lathe([[4.32, 142.7], [4.32, 144.6]], '#fff')], farFx(glass), false);
   for (const [h, s] of [[208.6, 1], [165.4, .8], [146, .7]]) lamps.push(redLight(tower, 0, h, 0, s));
   tower.scale.set(K, HK, K); scene.add(tower);
 }

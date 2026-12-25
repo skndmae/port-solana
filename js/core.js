@@ -2,10 +2,10 @@
 // The city is the centre of Dortmund inside the Wallring, built from OpenStreetMap data (c) OpenStreetMap contributors, ODbL.
 import * as THREE from 'three';
 import {
-  CD, K, HK, WX, WY, PLAY, KERB, STREET, BLD, RE, WE, STOPS, POIS, BENCHES, groundH, pushOut, landFix, solidAt3, buildingAt,
+  CD, K, HK, WX, WY, PLAY, KERB, STREET, BLD, RE, WE, STOPS, POIS, BENCHES, groundH, pushOut, landFix, solidAt3, buildingAt, INN,
   nearestRoad, nearestWalk, linePt, streetLevel, addCircle, lightState, findBuilding
 } from './city.js';
-export { groundH, pushOut, landFix, solidAt3, PLAY, KERB, STREET, K, HK, WX, WY, lightState };
+export { groundH, pushOut, landFix, solidAt3, PLAY, KERB, STREET, K, HK, WX, WY, lightState, INN };
 
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;

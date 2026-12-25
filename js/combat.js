@@ -26,6 +26,8 @@ const A = { held: false, press: false, cd: 0, t: 9, w: null, struck: true, tgt: 
 export { A };
 export const curW = () => WEAPONS[G.wpn] || WEAPONS[0];
 const ammoOf = w => G.inv[w.id] || { ammo: 0, clip: 0 };
+// people you are protecting right now are nobody's target (a step like defend sets G.spare)
+const spared = p => G.spare && p.mode === 'story' && !p.foe;
 const alive = t => t && !t.gone && !(t.mode === 'ko') && !t.dead;
 
 /* ---------- input ---------- */
@@ -69,7 +71,7 @@ function puff(x, y, h, col, n) { for (let k = 0; k < n; k++) part(x, y, h, rnd(-
 /* ---------- targeting and hits ---------- */
 function pickTarget(w) {
   const ref = player.moving ? player.a : camS.yaw, R = w.gun ? w.range : w.reach + 12, cone = w.gun ? .6 : 1.05; let best = null, bs = 1e9;
-  for (const p of G.peds) { if (!alive(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > R || d < .5) continue;
+  for (const p of G.peds) { if (!alive(p) || spared(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > R || d < .5) continue;
     const da = Math.abs(angDiff(Math.atan2(dy, dx), ref)); if (da > cone && d > 8) continue; const s = d * (1 + da * 2.2) * (p.cop && G.wanted > 0 ? .6 : 1) * (p === A.tgt ? .5 : 1) * (p.mode === 'fight' ? .4 : 1); if (s < bs) { bs = s; best = p; } }
   if (w.gun) for (const c of camTargets(player.x, player.y, R)) { const dx = c.x - player.x, dy = c.y - player.y, d = Math.hypot(dx, dy); if (d > R || d < 10) continue; const da = Math.abs(angDiff(Math.atan2(dy, dx), ref)); if (da > cone * .6) continue; const s = d * (1 + da * 2.2) * 1.15; if (s < bs) { bs = s; best = c; } }
   if (!best && w.gun) { const H = heliTarget(); if (H && Math.hypot(H.x - player.x, H.y - player.y) < 380) best = H; }
@@ -81,7 +83,7 @@ function trace(x0, y0, ang, R) {
   const cx = Math.cos(ang), cy = Math.sin(ang);
   for (let s = 4; s <= R; s += 4) { const x = x0 + cx * s, y = y0 + cy * s;
     if (solidAt3(x, y, 16)) return { x, y, h: 16 };
-    for (const p of G.peds) if (alive(p) && Math.abs(p.x - x) < 3.2 && Math.abs(p.y - y) < 3.2) return { x: p.x, y: p.y, h: 15, ped: p };
+    for (const p of G.peds) if (alive(p) && !spared(p) && Math.abs(p.x - x) < 3.2 && Math.abs(p.y - y) < 3.2) return { x: p.x, y: p.y, h: 15, ped: p };
     for (const c of G.cars) if (!c.gone && c !== player.car && Math.abs(c.x - x) < c.l && Math.abs(c.y - y) < c.l && inCar(c, x, y)) return { x, y, h: 8, car: c }; }
   return { x: x0 + cx * R, y: y0 + cy * R, h: 12 };
 }
@@ -119,7 +121,7 @@ export const meleeHook = { fn: null };   // game.js: story targets that are not 
 function meleeStrike(w) {
   let hit = null, bd = 1e9; const fa = player.a;
   if (meleeHook.fn && meleeHook.fn(player.x, player.y, fa, w)) { G.shake = Math.max(G.shake || 0, .8); return; }
-  for (const p of G.peds) { if (!alive(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > w.reach + 3) continue; if (d > 5 && Math.abs(angDiff(Math.atan2(dy, dx), fa)) > 1.05) continue; if (d < bd) { bd = d; hit = p; } }
+  for (const p of G.peds) { if (!alive(p) || spared(p)) continue; const dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy); if (d > w.reach + 3) continue; if (d > 5 && Math.abs(angDiff(Math.atan2(dy, dx), fa)) > 1.05) continue; if (d < bd) { bd = d; hit = p; } }
   const hx = player.x + Math.cos(fa) * 7, hy = player.y + Math.sin(fa) * 7, hh = groundH(player.x, player.y) + 15;
   if (hit) { hurtPed(hit, w.dmg * rnd(.85, 1.15) * (A.tired ? .55 : 1), w.kind, player.x, player.y); sfx(w.kind === 'heavy' ? 'thwack' : w.kind === 'blade' ? 'slash' : 'punch'); G.shake = Math.max(G.shake || 0, w.kind === 'heavy' ? 1.6 : .8); puff(hit.x, hit.y, hh, w.kind === 'blade' ? [.55, .08, .08] : [.85, .8, .7], 2); return; }
   for (const c of G.cars) if (!c.gone && c !== player.car && inCar(c, hx, hy)) { hitCar(c, w.dmg * .3, hx, hy, hh - 6); sfx('thwack'); return; }

@@ -4,7 +4,7 @@
 //   zoom all the way in and a bit further: you are in your own head. Zoom out: you step out again
 import * as THREE from 'three';
 import { camera, GQ } from './gfx.js';
-import { G, player, camS, groundH, solidAt3, clamp, lerp, rnd, angDiff, save } from './core.js';
+import { G, player, camS, groundH, solidAt3, clamp, lerp, rnd, angDiff, save, INN } from './core.js';
 import { AV, CUT } from './avatars.js';
 import { B as MOVE } from './body.js';
 import { riding } from './ride.js';
@@ -100,9 +100,9 @@ const A = { p: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, fov: 62 }, E = { 
 const turnTo = (o, q) => q.setFromEuler(eu.set(-o.pitch, -o.yaw - Math.PI / 2, o.roll));
 let lift = 0, liftTo = 0, liftT = 0, lastA = null, lastC = null;
 function outside(dt, c) {
-  const v = G.view, t = c || player, gy = groundH(t.x, t.y) + (c ? c.h : 0), sp = c ? Math.hypot(c.vx, c.vy) : 0, up = tall(), z = c ? v.zc : v.zf, want = (c ? (66 + sp * (up ? .12 : .07)) * (up ? 1.55 : 1) : up ? 56 : 50) * z, auto = v.follow && camS.lookT <= 0, going = !c && player.moving && player.fwd > .3;
+  const v = G.view, t = c || player, gy = groundH(t.x, t.y) + (c ? c.h : 0), sp = c ? Math.hypot(c.vx, c.vy) : 0, up = tall(), z = c ? v.zc : v.zf; let want = (c ? (66 + sp * (up ? .12 : .07)) * (up ? 1.55 : 1) : up ? 56 : 50) * z; const auto = v.follow && camS.lookT <= 0, going = !c && player.moving && player.fwd > .3;
   if (auto) { if (c) camS.yaw += angDiff(c.a, camS.yaw) * Math.min(1, (2.2 + sp / 160) * dt); else if (going) camS.yaw += angDiff(player.a, camS.yaw) * Math.min(1, 1.3 * dt); }
-  camS.dist = lerp(camS.dist, want, Math.min(1, dt * (Math.abs(want - camS.dist) > 14 ? 7 : 3))); if (!lookBusy()) camS.pitch = lerp(camS.pitch, tiltOf(c), Math.min(1, dt * 5));
+  if (INN.z) want = Math.min(want, INN.z.far); camS.dist = lerp(camS.dist, want, Math.min(1, dt * (Math.abs(want - camS.dist) > 14 ? 7 : 3))); if (!lookBusy()) camS.pitch = lerp(camS.pitch, tiltOf(c), Math.min(1, dt * 5));
   const D = camS.dist, far = D > 100 * (c && up ? 1.5 : 1), ty = gy + (c ? 13 : 17);
   // how much of the way back is free in a direction (1: all of it)
   const room = (yaw, p, wide) => { const cd = Math.cos(p) * D, ch = Math.sin(p) * D, c1 = Math.cos(yaw) * cd, s1 = Math.sin(yaw) * cd, wx = wide ? -Math.sin(yaw) * 7 : 0, wy = wide ? Math.cos(yaw) * 7 : 0, n = clamp(Math.ceil(D / 9), 14, 44); for (let i = 1; i <= n; i++) { const f = i / n, x = t.x - c1 * f, y = t.y - s1 * f, h = ty + ch * f; if (solidAt3(x, y, h) || (wide && f > .25 && (solidAt3(x + wx, y + wy, h) || solidAt3(x - wx, y - wy, h)))) return (i - 1) / n; } return 1; };
@@ -137,7 +137,7 @@ export function playCamera(dt) {
   G.shake = Math.max(0, (G.shake || 0) - dt * 12); const s = G.shake * (b > .5 ? .35 : 1);
   if (b <= 0) { camera.position.copy(A.p); turnTo(A, camera.quaternion); } else if (b >= 1) { camera.position.copy(E.p); turnTo(E, camera.quaternion); } else { camera.position.lerpVectors(A.p, E.p, b); turnTo(A, qa); turnTo(E, qe); camera.quaternion.slerpQuaternions(qa, qe, b); }
   if (s > 0) { camera.position.x += rnd(-s, s); camera.position.y += rnd(-s, s); camera.position.z += rnd(-s, s); }
-  const fv = b >= 1 ? E.fov : b <= 0 ? A.fov : lerp(A.fov, E.fov, b), f = Math.abs(camera.fov - fv) > .05 ? lerp(camera.fov, fv, b > 0 && b < 1 ? .5 : .08) : camera.fov, nr = b > .5 ? .6 : 1; if (f !== camera.fov || camera.near !== nr) { camera.fov = f; camera.near = nr; camera.updateProjectionMatrix(); }
+  const fv = b >= 1 ? E.fov : b <= 0 ? A.fov : lerp(A.fov, E.fov, b), f = Math.abs(camera.fov - fv) > .05 ? lerp(camera.fov, fv, b > 0 && b < 1 ? .5 : .08) : camera.fov, nr = INN.z && INN.z.near ? INN.z.near : b > .5 ? .6 : 1; if (f !== camera.fov || camera.near !== nr) { camera.fov = f; camera.near = nr; camera.updateProjectionMatrix(); }
   G.eyesOn = b > .5; CUT.value = b > .25 ? (c ? 2.5 : 3.4) : 0; const dot = b > .9 && !c; if (dot !== playCamera.dot) { playCamera.dot = dot; $('#aimdot').classList.toggle('hide', !dot); }
 }
 // scenes and the title have their own cameras: what only belongs to your own eyes goes back

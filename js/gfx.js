@@ -12,7 +12,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import {
   TAU, clamp, lerp, rnd, sr, srr, shade, col3, smooth, dist, angDiff, ramps, signs, benches, carts, awnings, neon, SPRAYS, SHELLS, SHELTERS, G, camS, ppos, player, groundH
 } from './core.js';
-import { CD, roofTris, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, KIND, streetLevel, nearestRoad, nearestWalk, linePt, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen } from './city.js';
+import { CD, roofTris, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, KIND, streetLevel, nearestRoad, nearestWalk, linePt, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen, INN } from './city.js';
 import { lookOf } from './looks.js';
 
 export const scene = new THREE.Scene();
@@ -403,8 +403,8 @@ scene.fog = new THREE.Fog(0xcfe2ee, 400, 2600);
 const sky = new Sky(); sky.scale.setScalar(5200); scene.add(sky);
 // the raw sky is so bright that the whole horizon burned out to white and washed over the houses in front of it; dimmed, it keeps its blue.
 // The light the city gets from the sky stays the same (environmentIntensity makes up for it).
-export const SKYDIM = { value: 1 }; sky.material.uniforms.uDim = SKYDIM; const OVER = { value: 0 }, OVERC = { value: new THREE.Color() }; Object.assign(sky.material.uniforms, { uOver: OVER, uOverC: OVERC });   // how overcast it is, and the colour of the cloud cover
-sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uDim, uOver; uniform vec3 uOverC;\n\t\tvoid main() {').replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( mix( retColor * uDim, uOverC * ( .82 + .3 * direction.y ), uOver ), 1.0 );');
+export const SKYDIM = { value: 1 }; sky.material.uniforms.uDim = SKYDIM; const OVER = { value: 0 }, OVERC = { value: new THREE.Color() }, KNEE = { value: 0 }; Object.assign(sky.material.uniforms, { uOver: OVER, uOverC: OVERC, uKnee: KNEE });   // how overcast it is, and the colour of the cloud cover; how much the glare round a low sun is held back, so that it stays orange
+sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uDim, uOver, uKnee; uniform vec3 uOverC;\n\t\tvoid main() {').replace('gl_FragColor = vec4( retColor, 1.0 );', 'retColor *= uDim; float lm = max( retColor.r, max( retColor.g, retColor.b ) ); if ( lm > .62 ) retColor *= mix( 1.0, ( .62 + .24 * log2( 1.0 + lm - .62 ) ) / lm, uKnee ); if ( uKnee > 0.0 ) { float cs = max( dot( direction, vSunDirection ), 0.0 ), lo = smoothstep( .0, .1, vSunDirection.y ); retColor += uKnee * ( mix( vec3( 7.0, 2.7, .7 ), vec3( 8.0, 6.4, 3.8 ), lo ) * smoothstep( .99988, .99993, cs ) + vec3( 1.5, .7, .2 ) * pow( cs, 2600.0 ) + vec3( .4, .18, .05 ) * pow( cs, 160.0 ) + smoothstep( .07, -.02, vSunDirection.y ) * vec3( .7, .27, .11 ) * exp( -11.0 * abs( direction.y ) ) * pow( .5 + .5 * dot( normalize( direction.xz + 1e-4 ), normalize( vSunDirection.xz ) ), 4.0 ) ); }\n\t\tgl_FragColor = vec4( mix( retColor, uOverC * ( .82 + .3 * direction.y ), uOver ), 1.0 );');
 const SU = sky.material.uniforms; SU.turbidity.value = 5; SU.rayleigh.value = 1.5; SU.mieCoefficient.value = .005; SU.mieDirectionalG.value = .82;
 const nightGeo = new THREE.SphereGeometry(4900, 24, 12); { const pos = nightGeo.attributes.position, c = new Float32Array(pos.count * 3); for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 4900, f = clamp(y * 1.8, 0, 1); _col.set('#2a2550').lerp(new THREE.Color('#070b1e'), f); c[i * 3] = _col.r; c[i * 3 + 1] = _col.g; c[i * 3 + 2] = _col.b; } nightGeo.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
 const nightDome = new THREE.Mesh(nightGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, transparent: true, opacity: 0, fog: false, depthWrite: false })); nightDome.renderOrder = -5; scene.add(nightDome);
@@ -435,7 +435,7 @@ const GradeShader = { uniforms: { tDiffuse: { value: null }, uVig: { value: .9 }
   void main(){vec2 uv=vUv,d=uv-.5;vec3 col;
   if(uCA>0.){vec2 o=d*uCA;col=vec3(texture2D(tDiffuse,uv+o).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-o).b);}else col=texture2D(tDiffuse,uv).rgb;
   if(uMotion>.01){vec3 acc=col;for(int i=1;i<7;i++){acc+=texture2D(tDiffuse,uv-d*uMotion*.07*float(i)/6.).rgb;}col=mix(col,acc/7.,smoothstep(.06,.42,length(d)));}
-  if(uSunAmt>.001){vec2 st=(uSun-uv)/24.;vec2 p=uv;float dec=1.;vec3 s=vec3(0.);for(int i=0;i<24;i++){p+=st;vec3 t=texture2D(tDiffuse,clamp(p,0.,1.)).rgb;s+=max(t-.7,0.)*dec;dec*=.94;}col+=s*uSunAmt*vec3(1.,.8,.55)*.24;}
+  if(uSunAmt>.001){vec2 st=(uSun-uv)/24.;vec2 p=uv;float dec=1.;vec3 s=vec3(0.);for(int i=0;i<24;i++){p+=st;vec3 t=texture2D(tDiffuse,clamp(p,0.,1.)).rgb;s+=max(t-.7,0.)*dec;dec*=.94;}vec3 g=s*uSunAmt*vec3(1.,.8,.55)*.24;col+=g/(1.+g*2.6);}
   float l=dot(col,vec3(.299,.587,.114));col=mix(vec3(l),col,uSat);
   col+=vec3(1.,.55,.25)*.05*smoothstep(.5,1.,l)+vec3(0.,.3,.42)*(.045+.035*uNight)*(1.-smoothstep(0.,.45,l));
   col*=mix(vec3(1.),vec3(1.1,.97,.84),uWarm);col=(col-.5)*(1.07+.06*uWarm)+.5;col=clamp(col,0.,1.);col=mix(col,col*col*(3.-2.*col),.2);
@@ -625,6 +625,8 @@ function buildStatic() {
   // railway tracks are built per tile (buildFurniture)
   waterMat = new THREE.MeshPhysicalMaterial({ color: 0x2c5b66, roughness: .12, metalness: 0, clearcoat: 1, clearcoatRoughness: .08 });
   { const wn = new THREE.TextureLoader().load('assets/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; }); wn.wrapS = wn.wrapT = THREE.RepeatWrapping; waterMat.normalMap = wn; waterMat.normalScale = new THREE.Vector2(.35, .35); }
+  // the sun on the water glitters, it does not blind
+  waterMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(.9));\n#ifdef USE_CLEARCOAT\nclearcoatSpecularDirect = min(clearcoatSpecularDirect, vec3(.9));\n#endif'); };
   addMesh(waterG, waterMat);
 
   // shop fronts: awnings and name boards from one texture atlas
@@ -1103,6 +1105,8 @@ export function streamCity(x, y, all) {
   return want.length;
 }
 export const streamStats = () => ({ built: TB.size });
+export const builtTiles = () => new Set(TB.keys());   // key: column * 1000 + row
+export const TILESIZE = TILE;
 // distance culling for the city tiles (cheap, runs a few times a second)
 let tileT = 0;
 function cullTiles(raw) { tileT -= raw; if (tileT > 0) return; tileT = .25; const cp = camera.position, far = scene.fog.far + 400; for (const t of TILES) { const d = Math.hypot(t.x - cp.x, t.z - cp.z) - t.r; if (t.lo) { const near = d < 520; t.m.visible = near; t.lo.visible = !near && d < far; } else t.m.visible = d < (t.max ? Math.min(far, t.max) : far); } }
@@ -1260,7 +1264,7 @@ function streaks() {
   STREAK.count = n; STREAK.instanceMatrix.needsUpdate = true; if (STREAK.instanceColor) STREAK.instanceColor.needsUpdate = true;
 }
 export function glow(x, h, y, r, g, b, big) { if (big) { if (gbI >= MAXPT) return; gbP[gbI * 3] = x; gbP[gbI * 3 + 1] = h; gbP[gbI * 3 + 2] = y; gbC[gbI * 3] = r; gbC[gbI * 3 + 1] = g; gbC[gbI * 3 + 2] = b; gbI++; } else { if (gsI >= MAXPT) return; gsP[gsI * 3] = x; gsP[gsI * 3 + 1] = h; gsP[gsI * 3 + 2] = y; gsC[gsI * 3] = r; gsC[gsI * 3 + 1] = g; gsC[gsI * 3 + 2] = b; gsI++; } }
-export function bubbles(list) { for (let i = 0; i < BUB.length; i++) { const s = BUB[i], p = list[i]; if (!p || Math.hypot(p.x - camera.position.x, p.y - camera.position.z, Math.max(0, camera.position.y - 34)) < (G.eyesOn ? 15 : 34)) { s.visible = false; continue; } s.visible = true; const bt = bubTex(p.say); if (s.material.map !== bt) { s.material.map = bt; s.material.needsUpdate = true; } const d3 = Math.hypot(p.x - camera.position.x, p.y - camera.position.z, camera.position.y - 27), nr = clamp(d3 / 125, .36, 1) * clamp(d3 / 170, 1, 2.4); s.scale.set(bt.userData.w * nr, bt.userData.h * nr, 1); s.position.set(p.x, groundH(p.x, p.y) + (p.mode === 'sit' ? 20 : 27) * (p.sc || 1), p.y); } }
+export function bubbles(list) { for (let i = 0; i < BUB.length; i++) { const s = BUB[i], p = list[i], gh = p ? groundH(p.x, p.y) : 0, up = camera.position.y - gh; if (!p || Math.hypot(p.x - camera.position.x, p.y - camera.position.z, Math.max(0, up - 34)) < (G.eyesOn ? 15 : 34)) { s.visible = false; continue; } s.visible = true; const bt = bubTex(p.say); if (s.material.map !== bt) { s.material.map = bt; s.material.needsUpdate = true; } const d3 = Math.hypot(p.x - camera.position.x, p.y - camera.position.z, up - 27), nr = clamp(d3 / 125, .36, 1) * clamp(d3 / 170, 1, 2.4); s.scale.set(bt.userData.w * nr, bt.userData.h * nr, 1); s.position.set(p.x, gh + (p.mode === 'sit' ? 20 : 27) * (p.sc || 1), p.y); } }
 
 export function endFx(dt, targets) {
   streaks();
@@ -1274,9 +1278,10 @@ export function endFx(dt, targets) {
   for (const p of G.parts) { const k = p.life / p.max; if (p.fire) { pf[nf * 3] = p.x; pf[nf * 3 + 1] = p.h; pf[nf * 3 + 2] = p.y; cf[nf * 3] = p.col[0] * k * 2; cf[nf * 3 + 1] = p.col[1] * k * 2; cf[nf * 3 + 2] = p.col[2] * k * 2; nf++; } else { ps[ns * 3] = p.x; ps[ns * 3 + 1] = p.h; ps[ns * 3 + 2] = p.y; cs[ns * 3] = lerp(fc.r, p.col[0], k); cs[ns * 3 + 1] = lerp(fc.g, p.col[1], k); cs[ns * 3 + 2] = lerp(fc.b, p.col[2], k); ns++; } }
   PT_SMOKE.geometry.setDrawRange(0, ns); PT_FIRE.geometry.setDrawRange(0, nf); PT_SMOKE.geometry.attributes.position.needsUpdate = PT_SMOKE.geometry.attributes.color.needsUpdate = true; PT_FIRE.geometry.attributes.position.needsUpdate = PT_FIRE.geometry.attributes.color.needsUpdate = true;
   if (flashT > 0) { flashT -= dt; const k = 1 - flashT / .5; flashM.scale.setScalar(10 + k * 70); flashM.material.opacity = Math.max(0, .9 * (1 - k)); } else flashM.material.opacity = 0;
-  MK.forEach((m, i) => { const t = G.state === 'cut' ? null : targets[i]; if (!t) { m.m.visible = m.s.visible = m.g.visible = false; return; } const camFade = smooth(t.r * 1.5, t.r * 3.6, Math.hypot(camera.position.x - t.x, camera.position.z - t.y)), q = ppos(), inFade = .35 + .65 * smooth(t.r * .5, t.r * 1.6, Math.hypot(q.x - t.x, q.y - t.y)); const gy = groundH(t.x, t.y); m.m.visible = m.s.visible = m.g.visible = true; m.m.position.set(t.x, gy, t.y); m.m.scale.set(t.r * .8, t.ghost ? 34 : 52 + Math.sin(G.T * 3) * 4, t.r * .8); m.m.material.color.set(t.col); m.m.material.opacity = (t.ghost ? .2 : .34) * camFade * inFade;
+  // where to go: a ring on the ground, a column of light you see from afar, a sign above it (all of it smaller in a room)
+  MK.forEach((m, i) => { const t = G.state === 'cut' ? null : targets[i]; if (!t) { m.m.visible = m.s.visible = m.g.visible = false; return; } const inn = !!(INN.z && INN.z.indoor), man = t.r <= 16, camFade = man ? smooth(70, 190, Math.hypot(camera.position.x - t.x, camera.position.z - t.y)) : smooth(t.r * 1.5, t.r * 3.6, Math.hypot(camera.position.x - t.x, camera.position.z - t.y)), q = ppos(), inFade = .35 + .65 * smooth(t.r * .5, t.r * 1.6, Math.hypot(q.x - t.x, q.y - t.y)); const gy = groundH(t.x, t.y); m.m.visible = m.s.visible = m.g.visible = true; m.m.position.set(t.x, gy, t.y); m.m.scale.set(t.r * .8, inn ? 30 : t.ghost ? 34 : 52 + Math.sin(G.T * 3) * 4, t.r * .8); m.m.material.color.set(t.col); m.m.material.opacity = (t.ghost || inn ? .2 : .34) * camFade * inFade;
     m.g.position.set(t.x, gy + .5, t.y); m.g.scale.setScalar(t.r * (1 + .06 * Math.sin(G.T * 4))); m.g.material.color.set(t.col); m.g.material.opacity = t.ghost ? .35 : .85;
-    if (!t.lab) { m.s.visible = false; return; } const it = iconTex(t.lab, t.col); if (m.s.material.map !== it) { m.s.material.map = it; m.s.material.needsUpdate = true; } m.s.position.set(t.x, gy + (t.ghost ? 50 : 84) + Math.sin(G.T * 3) * 3, t.y); m.s.scale.set(t.ghost ? 14 : 20, t.ghost ? 14 : 20, 1); });
+    if (!t.lab) { m.s.visible = false; return; } const it = iconTex(t.lab, t.col); if (m.s.material.map !== it) { m.s.material.map = it; m.s.material.needsUpdate = true; } m.s.position.set(t.x, gy + (inn ? 38 : t.ghost ? 50 : 84) + Math.sin(G.T * 3) * (inn ? 1.5 : 3), t.y); m.s.scale.setScalar(inn ? 7 : t.ghost ? 14 : 20); });
   SHELLS.forEach((s, i) => { const got = G.shellsGot.has(i); dummy.position.set(s[0], groundH(s[0], s[1]) + 9 + Math.sin(G.T * 2 + i) * 2, s[1]); dummy.rotation.set(0, G.T * 1.5 + i, 0); dummy.scale.setScalar(got ? 0 : 1); dummy.updateMatrix(); SHELLM.setMatrixAt(i, dummy.matrix); if (!got && G.state !== 'title') glow(s[0], groundH(s[0], s[1]) + 9, s[1], .9, .65, .2, true); });
   SHELLM.instanceMatrix.needsUpdate = true;
 }
@@ -1286,9 +1291,11 @@ export const HAZE = { dim: .68, near: 1300, far: 4300 };   // clear day air: sky
 const FOGK = [[0, '#1d2544'], [5, '#1f2746'], [6.3, '#c98f86'], [7.6, '#cbdbe6'], [16.8, '#c3d8e6'], [18.3, '#eaa983'], [19.1, '#d98676'], [19.7, '#86689a'], [20.6, '#252d50'], [24, '#1d2544']];
 const cA = new THREE.Color(), cB = new THREE.Color(), sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3();
 let tlT = 0, palmT = 0;
+let skyWide = 1;
 export function updateEnv(dt, raw) {
-  const h = G.hour, th = (h - 6.2) / 13.2 * Math.PI; sunDir.set(-Math.cos(th), Math.sin(th), .35).normalize(); const e = sunDir.y;
-  G.night = smooth(.04, -.2, e); const golden = e > -.1 ? 1 - smooth(.04, .4, e) : 0, night = G.night, rainK = G.rain;
+  const h = G.hour, th = (h - 6.2) / 13.2 * Math.PI; sunDir.set(Math.cos(th) * (G.indoor ? -1 : 1), Math.sin(th), .35).normalize();   // (up in the east, down in the west, always a little to the south; in the kitchen and the office it comes in through the window)
+  const e = sunDir.y;
+  G.night = smooth(.04, -.2, e); const golden = e > -.1 ? 1 - smooth(.04, .4, e) : 0, night = G.night, inside = G.indoor || !!(INN.z && INN.z.indoor), rainK = inside ? 0 : G.rain;   // (it does not rain or snow indoors)
   // winter: what falls is snow, not rain (rk is rain, sf snowfall), and snow lies about (wk): it settles in a second or two
   // when winter starts and builds up a little more while it snows
   const winter = !!G.winter, rk = winter ? 0 : rainK, sf = winter ? rainK : 0, snowTo = winter ? .82 + .18 * sf : 0;
@@ -1296,26 +1303,27 @@ export function updateEnv(dt, raw) {
   setTreeSeason(winter);
   { const env = golden > .45 && envSunset ? envSunset : envDay; if (env) { const k = lerp(lerp(.85, 1, golden), .1, night) * (1 - .35 * rainK - .3 * rk * golden);
     for (const m of REFL) { if (m.envMap !== env) { const had = !!m.envMap; m.envMap = env; if (!had) m.needsUpdate = true; } m.envMapIntensity = m.userData.reflK ? k * m.userData.reflK : k; } } }
-  SU.sunPosition.value.copy(sunDir); SU.turbidity.value = lerp(lerp(2.4, 4.2, golden), 14, rainK); SU.rayleigh.value = lerp(.9, 3.1, golden) * (1 - .5 * rainK); SU.mieCoefficient.value = lerp(.003, .0042, golden); if (gradePass) gradePass.uniforms.uWarm.value = golden * (1 - night) * (1 - rainK) * .85 * (1 - wk * .45);
+  KNEE.value = smooth(.6, .25, e) * (1 - night); SU.sunPosition.value.copy(sunDir); SU.turbidity.value = lerp(lerp(2.4, 4.2, golden), 14, rainK); SU.rayleigh.value = lerp(.9, 3.1, golden) * (1 - .5 * rainK); SU.mieCoefficient.value = lerp(.003, .0042, golden); if (gradePass) gradePass.uniforms.uWarm.value = golden * (1 - night) * (1 - rainK) * .85 * (1 - wk * .45);
   nightDome.material.opacity = clamp(night * 1.05, 0, 1); stars.material.opacity = night * (1 - rainK) * .95; moon.material.opacity = night * (1 - rainK * .8);
   const moonDir = lightDir.copy(sunDir).negate(); moonDir.y = Math.abs(moonDir.y) * .8 + .25; moonDir.normalize();
   // fog colour by hour, greyed by rain
   let i = 0; while (i < FOGK.length - 2 && h > FOGK[i + 1][0]) i++; const a = FOGK[i], b = FOGK[i + 1]; cA.set(a[1]).lerp(cB.set(b[1]), clamp((h - a[0]) / (b[0] - a[0]), 0, 1)); cA.lerp(cB.set(night > .5 ? '#20242c' : '#8f9aa4').multiplyScalar(night > .5 ? 1 : lerp(.42, 1, smooth(-.05, .3, e))), Math.min(1, rk * 1.15)); if (winter) cA.lerp(cB.set(night > .5 ? '#2a3038' : '#c9d1da'), Math.min(1, sf * .8 + wk * .1 * (1 - night)));
-  OVER.value = smooth(.15, .7, rk) * .96; OVERC.value.copy(cA); scene.fog.color.copy(cA); scene.fog.near = lerp(lerp(lerp(HAZE.near, 900, golden), 420, night), winter ? 110 : 130, rainK); scene.fog.far = lerp(lerp(lerp(GQ.level === 'high' ? HAZE.far : 3400, 3300, golden), 2300, night), winter ? 850 : 900, rainK) * (1 - wk * .1);
+  OVER.value = smooth(.15, .7, rk) * .96; OVERC.value.copy(cA); scene.fog.color.copy(cA).multiplyScalar(1 - .5 * smooth(.03, -.05, e) * (1 - smooth(-.12, -.28, e)));   // (at dusk the haze gets dark along with the sky)
+  scene.fog.near = lerp(lerp(lerp(HAZE.near, 900, golden), 420, night), winter ? 110 : 130, rainK); scene.fog.far = lerp(lerp(lerp(GQ.level === 'high' ? HAZE.far : 3400, 3300, golden), 2300, night), winter ? 850 : 900, rainK) * (1 - wk * .1);
   // sun or moon light
   const focus = ppos(), sunUp = e > -.05, ld = sunUp ? sunDir : moonDir;
   sun.intensity = sunUp ? 2.5 * smooth(-.05, .25, e) * (1 - .65 * rainK - .24 * rk) : .9 * night * (1 - .45 * rainK);
   if (sunUp) sun.color.setRGB(1, lerp(.6, .97, smooth(.02, .45, e)), lerp(.36, .92, smooth(.02, .45, e))); else sun.color.setRGB(.62, .72, 1);
   if (rk > 0 && sunUp) sun.color.lerp(cB.setRGB(.9, .95, 1), rk * .85); if (wk > 0) sun.color.lerp(cB.setRGB(.86, .92, 1), wk * .35);
-  const fx = Math.round(focus.x / 4) * 4, fz = Math.round(focus.y / 4) * 4; sun.position.set(fx + ld.x * 900, ld.y * 900, fz + ld.z * 900); sun.target.position.set(fx, 0, fz); sun.target.updateMatrixWorld();
+  const fx = Math.round(focus.x / 4) * 4, fz = Math.round(focus.y / 4) * 4, hi = INN.z && INN.z.high || 0; sun.position.set(fx + ld.x * 900, hi + ld.y * 900, fz + ld.z * 900); sun.target.position.set(fx, hi, fz); sun.target.updateMatrixWorld();
   hemi.color.set(night > .5 ? '#40508e' : '#bcd6ff'); hemi.groundColor.set(night > .5 ? '#3d3340' : '#6b5a45'); if (wk > 0) hemi.groundColor.lerp(cB.set(night > .5 ? '#4a5266' : '#bfc9d4'), wk * .75);   // snow throws light back up
-  hemi.intensity = lerp(.5, 1.05, night) * (1 - .25 * rainK) + G.lightning * 4;
+  hemi.intensity = lerp(.5, 1.05, night) * (1 - .25 * rainK) + (inside ? 0 : G.lightning * 4);
   SKYDIM.value = lerp(lerp(HAZE.dim, .85, golden), 1, Math.max(night, rainK)); scene.environmentIntensity = lerp(lerp(.6, .8, golden), .58, night) * (1 - .3 * rainK) / SKYDIM.value;
   renderer.toneMappingExposure = lerp(.92, 1.5, night) * (1 - wk * .08 * (1 - night));
   if (gradePass) { const U = gradePass.uniforms, lv = GQ.level; U.uNight.value = night; U.uTime.value = G.T; U.uGrain.value = lv === 'low' ? 0 : .026 + night * .02; U.uCA.value = lv === 'high' ? .0016 : 0;   // a hint of lens fringe, low enough that edges stay crisp
     const pq = ppos(), pc = pq.l ? Math.hypot(pq.vx, pq.vy) : 0; U.uMotion.value += ((lv === 'low' ? 0 : clamp((pc - 260) / 320, 0, 1) * .9) - U.uMotion.value) * Math.min(1, raw * 4);
     _sv.copy(camera.position).addScaledVector(sunDir, 3000).project(camera); const facing = camera.getWorldDirection(_v3).dot(sunDir), onScreen = _sv.z < 1 && Math.abs(_sv.x) < 1.5 && Math.abs(_sv.y) < 1.5;
-    U.uSun.value.set(_sv.x * .5 + .5, _sv.y * .5 + .5); U.uSunAmt.value = lv === 'high' && onScreen && e > -.03 ? Math.pow(clamp(facing, 0, 1), 2) * (.3 + golden * .9) * (1 - rainK) * (1 - night) : 0; }
+    U.uSun.value.set(_sv.x * .5 + .5, _sv.y * .5 + .5); U.uSunAmt.value = lv === 'high' && onScreen && !inside && e > -.03 ? Math.pow(clamp(facing, 0, 1), 2) * (.3 + golden * .6) * (1 - rainK) * (1 - night) : 0; }
   envGlow.material.opacity = night * .35; landmarkTick(night);
   // clouds and moon
   clouds.material.opacity = clamp(.28 + rainK * .7, 0, .95); clouds.material.color.copy(cA).lerp(cB.set('#ffffff'), (1 - night) * .55).multiplyScalar(rainK > .3 ? .7 : 1);
@@ -1357,14 +1365,33 @@ export function updateEnv(dt, raw) {
     for (const f of nearFT(cx, cz, 900 + TILE)) for (const t of f.trees) { const s = t.m.boundingSphere; if (Math.abs(s.center.x - cx) > 900 + s.radius || Math.abs(s.center.z - cz) > 900 + s.radius) continue;
       t.list.forEach((it, k) => { dummy.position.set(it[0], groundH(it[0], it[1]), it[1]); dummy.rotation.set(Math.sin(G.T * 1.1 + k) * wind, it.r, Math.sin(G.T * 1.5 + k * 2) * wind); dummy.scale.set(it.s, it.sy || it.s, it.s); dummy.updateMatrix(); t.m.setMatrixAt(k, dummy.matrix); }); t.m.instanceMatrix.needsUpdate = true; } }
   // sky objects follow the camera
-  streamT -= raw; if (streamT <= 0) { streamT = .12; streamCity(camera.position.x, camera.position.z, false); }
+  streamT -= raw; if (streamT <= 0 && !(INN.z && INN.z.indoor)) { streamT = .12; streamCity(camera.position.x, camera.position.z, false); }
+  { const w = INN.z && INN.z.sky || 1; if (w !== skyWide) { skyWide = w; for (const o of [nightDome, stars, skyline, skyLit]) o.scale.setScalar(w); clouds.scale.setScalar(w > 1 ? 5 : 1); clouds.position.y = w > 1 ? 7200 : 1600; moon.scale.set(260 * w, 260 * w, 1); camera.far = w > 1 ? 74000 : 7200; camera.updateProjectionMatrix(); } if (w > 1) { scene.fog.near = INN.z.air ? INN.z.air[0] : 4000; scene.fog.far = (INN.z.air ? INN.z.air[1] : 30000) * (1 - .8 * rainK); } }
   cullTiles(raw); skyline.position.copy(camera.position); skyline.material.color.copy(cA).lerp(cB.set('#ffffff'), .35 * (1 - night)).multiplyScalar(lerp(1, .55, night));
   skyLit.position.copy(camera.position); skyLit.material.opacity = smooth(.25, .8, night) * (1 - rainK * .7); skyLit.visible = skyLit.material.opacity > .01;
-  sky.position.copy(camera.position); nightDome.position.copy(camera.position); stars.position.copy(camera.position); moon.position.copy(camera.position).addScaledVector(moonDir, 4300); clouds.position.x = camera.position.x; clouds.position.z = camera.position.z;
+  sky.position.copy(camera.position); nightDome.position.copy(camera.position); stars.position.copy(camera.position); moon.position.copy(camera.position).addScaledVector(moonDir, 4300 * skyWide); clouds.position.x = camera.position.x; clouds.position.z = camera.position.z;
   // reflections: rebuild the environment map when the sky has changed enough
-  envT -= raw; if (Math.abs(h - envHour) > 1.5) envT = 0; if (envT <= 0 && (Math.abs(h - envHour) > .12 || Math.abs(rainK - envRain) > .1)) { envT = 1.2; envHour = h; envRain = rainK; const rt = pmrem.fromScene(envScene, 0, .1, 2000); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture; }
+  envT -= raw; if (Math.abs(h - envHour) > 1.5) envT = 0; if (envT <= 0 && (Math.abs(h - envHour) > .12 || Math.abs(rainK - envRain) > .1)) { envT = 1.2; envHour = h; envRain = rainK; const kn = KNEE.value; KNEE.value = 0; const rt = pmrem.fromScene(envScene, 0, .1, 2000); KNEE.value = kn; if (envRT) envRT.dispose(); envRT = rt; }
+  if (envRT && !(INN.z && INN.z.indoor)) scene.environment = envRT.texture;
 }
 export const FOGCOLOR = () => scene.fog.color;
+// inside a room (rooms.js) its own lamps and air replace the sky's. spots: up to four real lights, [x, height, y, colour, strength, reach]
+// what a room reflects is always the same, whatever hour it is outside: soft walls, a bright ceiling, a few lamps for glass and metal
+let roomRT = null;
+export function roomEnv() {
+  if (roomRT) return roomRT.texture;
+  const s = new THREE.Scene(), g = new THREE.SphereGeometry(10, 24, 16), p = g.attributes.position, c = new Float32Array(p.count * 3), flat = o => new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, ...o });
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10, v = y > 0 ? lerp(.42, .8, y) : lerp(.42, .14, -y); c[i * 3] = v; c[i * 3 + 1] = v * .98; c[i * 3 + 2] = v * .97; } g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  s.add(new THREE.Mesh(g, flat({ vertexColors: true }))); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + .4, q = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), flat({ color: new THREE.Color(5, 4.7, 4.2) })); q.position.set(Math.cos(a) * 7, 4.6, Math.sin(a) * 7); q.lookAt(0, 0, 0); s.add(q); }
+  roomRT = pmrem.fromScene(s, .02, .1, 60); s.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); return roomRT.texture;
+}
+export function roomLight(L, spots) {
+  const f = ppos(), d = L.dir || [.35, 1, .45], l = Math.hypot(d[0], d[1], d[2]), y0 = groundH(f.x, f.y); G.night = L.night ?? .6;
+  hemi.color.set(L.sky); hemi.groundColor.set(L.ground); hemi.intensity = L.hemi; sun.color.set(L.sunC || '#ffffff'); sun.intensity = L.sun || 0; sun.position.set(f.x + d[0] / l * 700, y0 + d[1] / l * 700, f.y + d[2] / l * 700); sun.target.position.set(f.x, y0, f.y); sun.target.updateMatrixWorld();
+  scene.environment = roomEnv(); scene.environmentIntensity = L.env ?? .3; renderer.toneMappingExposure = L.exp || 1.2; scene.fog.color.set(L.fog || '#0a0910'); scene.fog.near = L.near || 400; scene.fog.far = L.far || 1600;
+  rain.visible = snowFall.visible = false; lampPools.count = 0; carSpot.intensity = 0; if (gradePass) { const U = gradePass.uniforms; U.uNight.value = L.night ?? .6; U.uWarm.value = L.warm || 0; U.uSunAmt.value = 0; }
+  lampLights.forEach((o, i) => { const q = GQ.level === 'high' && spots ? spots[i] : null; o.userData.k = null; if (!q) { o.intensity = 0; o.distance = 300; return; } o.position.set(q[0], q[1], q[2]); o.color.set(q[3]); o.intensity = q[4]; o.distance = q[5] || 300; });
+}
 
 /* ---------- the two church towers everybody in Dortmund steers by ----------
    The land registry's model has the naves of St. Reinoldi and St. Petri but not their towers. Both stand at the west end:

@@ -1,6 +1,6 @@
 // Port Solana: pedestrians with personalities, awareness, routines and graded reactions, plus the two 3D leads.
 import * as THREE from 'three';
-import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen, BOSS } from './core.js';
+import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen, BOSS, INN } from './core.js';
 import { K, WE, WN, linePt, lineProj, nearestWalk, walkGreen, buildingAt, onEmbankment } from './city.js';
 import { scene, camera, instanced, blob, bubbles, mergeGeometries, tint } from './gfx.js';
 import { seenByCam, carCircles } from './vehicles.js';
@@ -115,7 +115,7 @@ const ZONE = { boom: [170, 420, 700, 1], hit: [60, 210, 320, 1], carjack: [45, 1
 const CRIME = new Set(['hit', 'carjack', 'assault', 'gunshot', 'gun', 'holdup', 'mug']), WATCH = new Set(['crash', 'dance', 'carjack', 'hit', 'boom']);
 let callerActive = 0;
 export function witness(x, y, kind, src, gen) {
-  if (G.state !== 'play' || (G.hush && kind !== 'boom')) return; const Z = ZONE[kind]; if (!Z) return; gen = gen || 0;
+  if (G.state !== 'play' || (G.hush && kind !== 'boom') || INN.z) return; const Z = ZONE[kind]; if (!Z) return; gen = gen || 0;
   const civ = !!(src && src.shooter && !src.cop); if (CRIME.has(kind) && !civ) crimeAt(x, y, kind, src);
   const heat = kind === 'gunshot' ? (G.wanted >= 2 ? 3 : 2) : 1, why = kind === 'gunshot' ? 'Shots fired!' : 'A cop saw that!';
   if (CRIME.has(kind) && !civ) { for (const c of G.cars) if (c.driver === 'cop' && c.type === 'police' && !c.dead && dist(c.x, c.y, x, y) < (kind === 'gunshot' ? 480 : 260)) { raiseWanted(Math.max(heat, G.wanted), why); break; } }
@@ -472,6 +472,7 @@ function spawnJogger(f, force) {
 const dens = h => h < 5 ? .25 : h < 7 ? .5 : h < 21 ? 1 : h < 23.5 ? .65 : .35;
 const WALKING = new Set(['walk', 'cross', 'waitcross', 'wander', 'tag', 'browse', 'pause', 'goto']);
 export function pedSpawnTick(f, force) {
+  if (INN.z) return;
   const near = G.peds.filter(p => dist(p.x, p.y, f.x, f.y) < 1000);
   const walkers = near.filter(p => WALKING.has(p.mode)).length;
   const want = Math.round(40 * dens(G.hour) * (1 - .45 * G.rain));
@@ -926,7 +927,7 @@ export function syncPeds() {
   const cp = camera.position; let n = 0; const talk = [];
   for (const p of G.peds) {
     if (n >= MAXP) break; if (p.gone || Math.abs(p.x - cp.x) > 950 || Math.abs(p.y - cp.z) > 950) continue;
-    if (p.cutHid && G.state === 'cut') continue; if (p.actor) { if (p.sayT > 0) talk.push(p); continue; } if (p.extra) continue;   // party guests and fans are only there with their real body
+    if (p.vh || (p.cutHid && G.state === 'cut')) continue; if (p.actor) { if (p.sayT > 0) talk.push(p); continue; } if (p.extra) continue;   // party guests and fans are only there with their real body
     const gy = groundH(p.x, p.y), o = pose(modePose(p), p.ph, G.T, PO), sc = p.sc;
     o.head -= p.lyaw * p.lw; _e.set(0, -p.ha, 0); _q.setFromEuler(_e); _p.set(p.x, gy, p.y); _m.B.compose(_p, _q, _s.set(sc, sc, sc));
     if (o.lie) { _m.B.multiply(_m.X.makeTranslation(0, 2.2, 0)).multiply(_m.Y.makeRotationZ(-Math.PI / 2)).multiply(_m.Z.makeTranslation(0, -10, 0)); }

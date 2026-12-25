@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { G, player, ppos, dist, clamp, rnd, pick, clear, groundH, TAU } from './core.js';
 import { scene, tint, mergeGeometries } from './gfx.js';
 import { nearestRoad } from './city.js';
-import { BL, VEH, veh, cast, put, hunter, ambush, routePath, driveAlong } from './blocks.js';
+import { BL, THINGS, VEH, veh, cast, put, hunter, ambush, routePath, driveAlong } from './blocks.js';
 import { makePed, say } from './people.js';
 import { subtitle, big } from './game.js';
 import { sfx } from './audio.js';
@@ -15,14 +15,25 @@ const bx = (l, h, w, x, y, z, c) => { const g = new THREE.BoxGeometry(l, h, w); 
 const make = L => { const m = new THREE.Mesh(mergeGeometries(L), stuff); m.castShadow = true; m.visible = false; m.frustumCulled = false; scene.add(m); return m; };
 const KINDS = {
   box: () => [bx(5, 4.6, 6, 0, 0, 0, '#b98d5a'), bx(5.06, .12, 1.1, 0, 2.28, 0, '#d9c69a'), bx(.1, 1.2, 1.12, 2.5, 1.7, 0, '#d9c69a'), bx(2.2, .9, .08, 0, .2, 3.01, '#8a6238')],
+  cookie: () => [cy(1.5, .55, 0, 0, 0, '#c98a4a'), cy(1.42, .1, 0, .3, 0, '#d9a05c'), ...[[.6, .3], [-.5, .5], [.1, -.7], [-.7, -.3]].map(([x, z]) => cy(.24, .2, x, .38, z, '#4a2412'))],
+  envelope: () => [bx(4.4, .35, 2.6, 0, 0, 0, '#f2ead6'), bx(1, .1, 1, 1.4, .2, -.5, '#c8465a')], stick: () => [bx(2.6, .5, 1, 0, 0, 0, '#22262a'), bx(.8, .3, .8, 1.6, 0, 0, '#c9d0d6')], mat: () => [cy(1.9, .22, 0, 0, 0, '#f3ecd9'), cy(1.5, .05, 0, .13, 0, '#c8465a')],
+  // one drink on a small tray (chapter 4: a shift behind the bar)
+  d_beer: () => [cy(2.5, .18, 0, 0, 0, '#3a3f45'), cy(.95, 3, 0, 1.6, 0, '#e8a92e', 1.05), cy(1.06, .8, 0, 3.4, 0, '#fff6e0', 1.12)],
+  d_wine: () => [cy(2.5, .18, 0, 0, 0, '#3a3f45'), cy(.8, .12, 0, .2, 0, '#dfe8ee'), cy(.14, 1.7, 0, 1.1, 0, '#dfe8ee'), cy(.7, 1.6, 0, 2.7, 0, '#7a1030', 1)],
+  d_cola: () => [cy(2.5, .18, 0, 0, 0, '#3a3f45'), cy(.8, 3.4, 0, 1.8, 0, '#3a1a12', .98), cy(.1, 4.6, .3, 2.9, 0, '#e2354f')],
+  d_rapido: () => [cy(2.5, .18, 0, 0, 0, '#3a3f45'), cy(.14, 1.5, 0, 1, 0, '#dfe8ee'), cy(.5, 2.4, 0, 2.9, 0, '#ffb02e', 1.4), cy(.55, .5, .9, 4.1, 0, '#e2354f'), cy(.09, 2.8, -.5, 4.6, 0, '#3f8a45')],
   papers: () => [bx(4.2, 3.4, 5.6, 0, 0, 0, '#e9e6dc'), bx(4.3, 3.5, .7, 0, 0, 0, '#3a4a5a'), bx(2.9, .2, 4.2, -.4, 1.75, 0, '#2b2b2b')],
+  bags: () => [[0, 0, 3.2], [5.4, 1.6, 2.7]].map(([x, z, r]) => { const g = new THREE.IcosahedronGeometry(r, 1); g.scale(1, .92, .9); g.translate(x, r * .8, z); return tint(g, col('#1d2024')); }).concat([[0, 0, 5.9], [5.4, 1.6, 5]].map(([x, z, y]) => { const g = new THREE.ConeGeometry(.9, 1.6, 6); g.rotateX(Math.PI); g.translate(x, y, z); return tint(g.toNonIndexed(), col('#2b2f35')); })),
   tray: () => [cy(2.9, .18, 0, 0, 0, '#aeb6bd'), cy(3, .1, 0, .12, 0, '#c9d0d6'), ...[[1.2, 0], [-1, .9], [-.4, -1.3], [.7, 1.6]].map(([x, z]) => cy(.3, 1.7, x, 1, z, '#f0d98a', .48))],
 };
 const POOL = {}; let used = {};
 export function thing(kind, x, h, y, a = 0) { const L = POOL[kind] || (POOL[kind] = []), i = used[kind] = (used[kind] ?? -1) + 1, m = L[i] || (L[i] = make(KINDS[kind]())); m.visible = true; m.position.set(x, h, y); m.rotation.set(0, -a, 0); return m; }
 export function thingsClear() { for (const k in POOL) for (const m of POOL[k]) m.visible = false; used = {}; }
+THINGS.put = thing; THINGS.clear = thingsClear;
+// what is carried on a flat hand instead of between two
+export const handFlat = k => k === 'tray' || k.startsWith('d_');
 // carried by the hero: a first guess here, then syncHeroes (game.js) puts it between the hands
-export const inHands = kind => { if (player.mode === 'foot') G.carry = { kind, t: G.T, m: thing(kind, player.x + Math.cos(player.a) * 6.4, groundH(player.x, player.y) + (kind === 'tray' ? 13.4 : 11.6), player.y + Math.sin(player.a) * 6.4, player.a) }; };
+export const inHands = kind => { if (player.mode === 'foot') G.carry = { kind, t: G.T, m: thing(kind, player.x + Math.cos(player.a) * 6.4, groundH(player.x, player.y) + (handFlat(kind) ? 13.4 : 11.6), player.y + Math.sin(player.a) * 6.4, player.a) }; };
 
 // football fans with flags: [x, y, half width, half depth, how many]
 const FANS = []; const FANM = ['Male_Adult_18', 'Female_Adult_09', 'Sports_Male_03', 'Female_Adult_15', 'Male_Adult_06'];

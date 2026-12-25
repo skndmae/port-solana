@@ -12,6 +12,8 @@ import { initCrowd, updateCrowd, crowdStats } from './crowd.js';
 import { combatDebug, setAttack, selectWeapon } from './combat.js';
 import { initPWA } from './pwa.js';
 import { setsTick } from './sets.js';
+import { roomsTick } from './rooms.js';
+import { parkTick } from './park.js';
 import { landmarksTick } from './landmarks.js';
 import { cockpitTick } from './cockpit.js';
 
@@ -71,8 +73,8 @@ function frame(now) {
     try { tickTransit(dt); } catch (err) { simErr(err); }
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }
   }
-  part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw));
-  part(beginFx); part(setsTick); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
+  part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw)); part(() => roomsTick(raw));
+  part(beginFx); part(setsTick); part(() => parkTick(raw)); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
   renderFrame();
   if (G.state !== 'title') { part(() => hud(raw)); part(drawMini); }

@@ -3,7 +3,7 @@
 // A new version downloads in the background and only takes over when the player taps "Update ready"
 // (the page shows that message, never in the middle of a mission).
 // VERSION and FILES are filled in by tools/release.py: run it before every push.
-const VERSION = '2026.12.25a';
+const VERSION = '2026.12.25b';
 // files:start
 const FILES = [
   'index.html',
@@ -13,6 +13,7 @@ const FILES = [
   'js/avatars.js',
   'js/blocks.js',
   'js/blocks2.js',
+  'js/blocks3.js',
   'js/body.js',
   'js/carmodel.js',
   'js/city.js',
@@ -21,6 +22,7 @@ const FILES = [
   'js/core.js',
   'js/crime.js',
   'js/crowd.js',
+  'js/faraway.js',
   'js/game.js',
   'js/gfx.js',
   'js/gps.js',
@@ -30,12 +32,18 @@ const FILES = [
   'js/love.js',
   'js/main.js',
   'js/mapimg.js',
+  'js/mirror.js',
   'js/missions2.js',
   'js/missions3.js',
+  'js/missions4.js',
+  'js/outing.js',
+  'js/park.js',
   'js/people.js',
   'js/pwa.js',
   'js/ride.js',
+  'js/rooms.js',
   'js/sets.js',
+  'js/sets2.js',
   'js/story.js',
   'js/transit.js',
   'js/vehicles.js',

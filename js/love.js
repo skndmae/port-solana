@@ -5,7 +5,7 @@
 // (holding hands, a kiss, warmer texts), never how hard the game is.
 import { muzzleOf } from './avatars.js';
 import { G, player, ppos, dist, rnd, pick, clamp, angDiff, save, groundH, pushOut, photoSpots, CLUB, LOOKOUT } from './core.js';
-import { buildingAt } from './city.js';
+import { buildingAt, INN } from './city.js';
 import { camera } from './gfx.js';
 import { seenByCam } from './vehicles.js';
 import { hurtPed, witness } from './people.js';
@@ -69,7 +69,7 @@ export function loveTick(dt) {
   if (C.pend && G.T > C.pend && !G.mission && G.state === 'play') { C.pend = 0; const p = G.lastPP; join(p ? p.x : undefined, p ? p.y : undefined); }
   if (C.arrive > 0) { C.arrive -= dt; if (C.arrive <= 0) arrive(); }
   if (!C.on) return;
-  C.hide = !!(G.mission && !G.mission.def.side && !G.mission.def.along); if (C.hide) return;
+  C.hide = !!(G.mission && !G.mission.def.side && (!G.mission.def.along || G.alone)); if (C.hide) return;
   if (player.mode === 'car' && player.car) carTick(dt); else footTick(dt);
   togetherTick(dt);
 }
@@ -78,14 +78,16 @@ export const stroll = () => G.love.rom === 'yes' && C.on && !C.hide && !C.inCar 
 export const handHold = () => stroll() && !C.flip && !player.run && dist(C.x, C.y, player.x, player.y) < 9;
 
 function footTick(dt) {
+  if (G.pose2) { C.inCar = false; C.car = null; C.spd = 0; C.mode = 'idle'; C.aim = null; return; }   // a step holds them (riding the chairlift, running up the stairs)
   if (C.inCar) { const c = C.car; C.inCar = false; C.car = null; if (c && !c.gone) { const fx = Math.cos(c.a), fy = Math.sin(c.a); C.x = c.x - fy * (c.w / 2 + 10); C.y = c.y + fx * (c.w / 2 + 10); const r = pushOut(C.x, C.y, 7); if (r) { C.x += r[0]; C.y += r[1]; } C.a = c.a; } else { C.x = player.x + 10; C.y = player.y; } }
   if (combat(dt)) { if (C.body || C.emo) palStop(); return; }
   if (palTick(dt)) return;   // sitting beside you, lying next to you, or posing for a selfie
   const fx = Math.cos(player.a), fy = Math.sin(player.a), rx = -fy, ry = fx, hand = G.love.rom === 'yes' && !player.run && G.wanted === 0, side = hand ? 6.4 : 10, back = hand ? 0 : 7;
   let tx = player.x + rx * side - fx * back, ty = player.y + ry * side - fy * back; C.flip = false;
   if (buildingAt(tx, ty) || pushOut(tx, ty, 4)) { tx = player.x - rx * side - fx * back; ty = player.y - ry * side - fy * back; C.flip = true; }
-  const dp = dist(C.x, C.y, player.x, player.y);
-  if (dp > 700 || (dp > 240 && !seenByCam(C.x, C.y))) { C.x = player.x - fx * 30 + rx * 8; C.y = player.y - fy * 30 + ry * 8; }
+  const dp = dist(C.x, C.y, player.x, player.y); C.stuck = dp > 60 && C.spd < 14 ? (C.stuck || 0) + dt : 0;
+  // far behind, or stuck at the corner of a house: comes round the corner while nobody looks
+  if (dp > 700 || (dp > 240 && !seenByCam(C.x, C.y)) || (C.stuck > 1 && (!seenByCam(C.x, C.y) || !sight(camera.position.x, camera.position.z, C.x, C.y)))) { C.stuck = 0; C.x = player.x - fx * 30 + rx * 8; C.y = player.y - fy * 30 + ry * 8; }
   const dx = tx - C.x, dy = ty - C.y, d = Math.hypot(dx, dy), ps = Math.hypot(player.vx || 0, player.vy || 0);
   const sp = d > 30 ? Math.min(150, Math.max(ps, d * 2.2)) : d > 1.5 ? Math.max(ps, d * 3) : 0, x0 = C.x, y0 = C.y;
   if (sp > 0) { const st = Math.min(sp * dt, d); C.x += dx / d * st; C.y += dy / d * st; }
@@ -145,16 +147,19 @@ function combat(dt) {
 /* ---------- moments together ---------- */
 const nightKey = () => `${G.love.day || 0}:${G.hour > 12 ? 0 : -1}`;
 function once(k) { const key = k + nightKey(); if (G.love.once[k] === key) return false; G.love.once[k] = key; return true; }
+export function daily(k, n, why) { if (once(k)) { bond(n, why); maybeAsk(true); } }
 function togetherTick(dt) {
   if (!together()) { C.togT = 0; return; }
   C.togT += dt; if (C.togT > 75) { C.togT = 0; bond(1, 'Time together', true); }
   const h = G.hour, foot = player.mode === 'foot', still = foot && !player.moving;
-  const atPhoto = foot && photoSpots.some(s => dist(s.x, s.y, player.x, player.y) < 70), atU = foot && dist(LOOKOUT.x, LOOKOUT.y, player.x, player.y) < 140;
+  const atPhoto = foot && photoSpots.some(s => dist(s.x, s.y, player.x, player.y) < 70), up = !!INN.z && INN.z.name === 'deck', atU = foot && (up || dist(LOOKOUT.x, LOOKOUT.y, player.x, player.y) < 140);
   const sunset = h > 17 && h < 20.6 && (atPhoto || atU), cityLights = (h > 21 || h < 4) && atU;
-  if (still && (sunset || cityLights)) { C.sunT += dt; if (C.sunT > 4) { C.sunT = 0; if (once(sunset ? 'sun' : 'lights')) { bond(4, sunset ? 'Watched the sunset together' : 'City lights from the U'); maybeAsk(true); } } } else C.sunT = 0;
+  if (still && (sunset || cityLights)) { C.sunT += dt; if (C.sunT > 4) { C.sunT = 0; if (once(sunset ? 'sun' : 'lights')) { bond(4, sunset ? up ? 'Sunset on the Florianturm' : 'Watched the sunset together' : up ? 'City lights from the Florianturm' : 'City lights from the U'); maybeAsk(true); } } } else C.sunT = 0;
   if (G.dancing && dist(CLUB.x, CLUB.y, player.x, player.y) < 300) { C.danceT += dt; if (C.danceT > 6) { C.danceT = 0; if (once('dance')) { bond(4, 'Danced at the Coral Club'); maybeAsk(true); } } } else C.danceT = 0;
   if (still && (h > 20 || h < 5)) maybeAsk(false);
 }
+// a moment a job gives the two of you (the sunset on the tower)
+export function moment(n, why) { bond(n, why); maybeAsk(true); }
 // the big question, once you are close enough
 function maybeAsk(moment) {
   const L = G.love; if (L.rom !== null || L.bond < L.ask || G.wanted > 0 || G.state !== 'play' || player.mode !== 'foot' || !together()) return;
@@ -173,7 +178,8 @@ function closeRom(choice) {
   else { L.ask = Math.min(100, L.bond + 20); setTimeout(() => subtitle(n, pick(['...Right. Another time.', 'Forget I said anything.'])), 300); }
   save();
 }
-function afterJob() { const n = pal().name; if (G.love.rom === 'yes') setTimeout(() => subtitle(n, pick(['Come here, you. ♥', 'We are good at this. Us.', 'Kiss for luck. For next time.'])), 3200); else if (G.love.rom === 'friends') { C.hi = 1.2; setTimeout(() => subtitle(n, pick(['Up top!', 'High five, partner!'])), 3200); } }
+// (not when a phone call or the next scene has begun: they have the word)
+function afterJob() { const n = pal().name, L = G.love.rom === 'yes' ? ['Come here, you. ♥', 'We are good at this. Us.', 'Kiss for luck. For next time.'] : G.love.rom === 'friends' ? ['Up top!', 'High five, partner!'] : null; if (!L) return; if (G.love.rom === 'friends') C.hi = 1.2; setTimeout(() => { if (G.state === 'play' && !G.call && !G.mission) subtitle(n, pick(L)); }, 3200); }
 
 /* ---------- texts when you are apart ---------- */
 const TX = {

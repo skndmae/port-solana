@@ -1,7 +1,7 @@
 // Port Solana: the building blocks of story missions. The cast (story people with fixed faces), cars the story drives,
 // and the kinds of steps a mission can be made of: photo, tail, catch, defend, race, sneak, and enemies who hunt your car.
 import * as THREE from 'three';
-import { G, player, ppos, dist, clamp, lerp, angDiff, rnd, pick, clear, onFoot, pushOut, groundH, TAU } from './core.js';
+import { G, player, ppos, dist, clamp, lerp, angDiff, rnd, pick, clear, onFoot, pushOut, groundH, TAU, INN } from './core.js';
 import { lanePt, linePt, nearestRoad, nearestWalk, WN, buildingAt } from './city.js';
 import { scene, camera, renderer, renderFrame, glow, MK } from './gfx.js';
 import { AV } from './avatars.js';
@@ -13,6 +13,10 @@ import { roadLegs, circuit } from './gps.js';
 import { sight } from './crime.js';
 import { subtitle, big } from './game.js';
 import { sfx } from './audio.js';
+import { goOut } from './rooms.js';
+import { hooks } from './story.js';
+export const THINGS = { put: null, clear: null };   // blocks2.js fills this in (it needs this file first)
+const thing = (...a) => THINGS.put && THINGS.put(...a), thingsClear = () => THINGS.clear && THINGS.clear();
 
 /* ---------- the cast ---------- */
 // one letter per speaker. m: the body from assets/people. (B Mae, C Pia, J Juan, M you and P your partner have their own models)
@@ -40,6 +44,17 @@ export const WHO = {
   l: { n: 'Building inspector', full: 'The city\'s building inspector', m: 'Male_Adult_13', shirt: '#2a2d33', hair: '#a5562f' },
   Z: { n: 'Officer', full: 'An officer', m: 'Police_Male_02', shirt: '#22305a', hair: '#141826' },
   z: { n: 'Officer', full: 'An officer', m: 'Police_Female_01', shirt: '#22305a', hair: '#141826' },
+  // chapter 4
+  q: { n: 'Zora', full: 'Zora Okafor', m: 'Female_Party_02', shirt: '#4a4048', hair: '#2a1a14', long: true },
+  x: { n: 'Man from Halcyon Records', full: 'Kai Winter', m: 'Male_Adult_09', shirt: '#2f3238', hair: '#1a1512', long: true },
+  o: { n: 'Madame Odile', full: 'Madame Odile', m: 'Female_Adult_11', shirt: '#3a2a22', hair: '#17110e' },
+  s: { n: 'Schmitz', full: 'Schmitz from Hörde', m: 'Wood_Male_01', shirt: '#9fb8bf', hair: '#cdbfa0' },
+  y: { n: 'Officer Pütz', full: 'Officer Pütz', m: 'Police_Male_03', shirt: '#22305a', hair: '#141826' },
+  w: { n: 'Officer Lange', full: 'Officer Lange', m: 'Police_Female_02', shirt: '#22305a', hair: '#141826' },
+  c: { n: 'Man with the red tie', full: 'Herr Klein from Halcyon', m: 'Business_Male_01', shirt: '#1d1f24', hair: '#17110e' },
+  d: { n: 'Man with the blue tie', full: 'Herr Gross from Halcyon', m: 'Business_Male_02', shirt: '#2a2f3c', hair: '#121212' },
+  n: { n: 'Somebody on the phone', m: 'Male_Adult_03' },
+  p: { get n() { return hooks.pal() + ' on the phone'; }, m: '' },
   G: { n: 'Guard', m: 'Security_Male_01', shirt: '#3a3d42', hair: '#3b3b3b' },
   g: { n: 'Guard', m: 'Security_Female_01', shirt: '#17191c', hair: '#17191c' },
 };
@@ -55,6 +70,8 @@ export const cast = key => CAST[key] && !CAST[key].gone ? CAST[key] : null;
 export function away(key, walk) { const p = CAST[key]; delete CAST[key]; if (!p || p.gone) return; if (walk) { p.mode = 'return'; p.brain = null; p.spd = 20; } else p.gone = true; }
 export function clearCast(walk) { for (const k in CAST) away(k, walk); }
 export const face = (p, q) => { if (p && q) p.a = Math.atan2(q.y - p.y, q.x - p.x); };
+// whoever attacks in this step or the next two is loaded before he comes
+export function soon(steps) { for (const s of steps) if (s && (s.waves || s.m)) for (const n of [].concat(s.m || TOUGH)) if (typeof n === 'string') pinModel(n); }
 export function preload(keys) { const keep = new Set((keys || []).map(k => WHO[k] && WHO[k].m).filter(Boolean)); unpinModels(keep); for (const m of keep) pinModel(m); }
 // walk somewhere, then do something
 export function walkTo(p, x, y, v, done) { p.pm = v > 60 ? 'run' : 'walk'; p.brain = (p, dt) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); if (d < 3) { p.brain = null; p.pm = 'idle'; if (done) done(p); return; } const s = Math.min(d, v * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); p.ph += dt * v * .2; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; } }; }
@@ -123,7 +140,7 @@ export function track(way, laps = 1) { const k = JSON.stringify([way, laps]); le
 let foes = [];
 // the fight is over: whoever still stands runs, whoever lies there stays out of it
 function calmFoes() { for (const f of foes) if (!f.gone && f.foe) { f.foe = false; f.pers = 'nervous'; if (f.mode !== 'ko' && f.mode !== 'down') fleeFrom(f, player.x, player.y, 6); } foes = []; }
-export function endBlocks(keepCast) { calmFoes(); hideCones(); G.hush = false; clearVeh(); if (!keepCast) clearCast(false); camOff(); }
+export function endBlocks(keepCast) { goOut(); calmFoes(); hideCones(); G.hush = false; clearVeh(); if (!keepCast) clearCast(false); camOff(); }
 
 /* ---------- photo: a picture taken by the game's own camera ---------- */
 let camUI = null;
@@ -154,6 +171,7 @@ const inCar = () => player.mode === 'car' && player.car;
 const carSp = () => inCar() ? Math.hypot(player.car.vx, player.car.vy) : 0;
 let btn = null;   // what the talk button does right now: { l: label, f: action }
 export const stepButton = () => btn;
+export const setBtn = b => { btn = b; };
 export const BL = {
   /* a picture of one or two people: close enough, both faces, nobody notices */
   photo: {
@@ -207,16 +225,17 @@ export const BL = {
   },
   /* hold a place against waves of attackers */
   defend: {
-    enter(st, M) { M.wave = 0; M.waitT = 1.5; M.out = 0; M.kos = 0; M.tot = st.waves.reduce((a, b) => a + b, 0); foes = []; },
+    enter(st, M) { G.spare = true;   // (your blows go past the people you protect)
+      M.wave = 0; M.waitT = 1.5; M.out = 0; M.kos = 0; M.tot = st.waves.reduce((a, b) => a + b, 0); foes = []; },
     tick(st, M, dt) {
       const alive = foes.filter(f => !f.gone && f.foe && f.mode !== 'ko' && f.hp > 0); M.kos = foes.length - alive.length; M.left = M.tot - M.kos;
       if (!alive.length) { if (M.wave >= st.waves.length) return true; M.waitT -= dt; if (M.waitT <= 0) { wave(st, M); M.waitT = 2.6; } }
       // somebody stuck behind a corner comes round another one (never in view)
-      for (const f of alive) { const d = dist(f.x, f.y, player.x, player.y); if (d < 45 || d < (f.bd ?? 1e9) - 12) { f.bd = d; f.bt = 0; } else if ((f.bt = (f.bt || 0) + dt) > 5 && (f.bt > 12 || !seenByCam(f.x, f.y))) for (let k = 0; k < 12; k++) { const a = Math.random() * TAU, R = rnd(70, 150), q = onFoot(player.x + Math.cos(a) * R, player.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) < 200 && sight(q.x, q.y, player.x, player.y) && (!seenByCam(q.x, q.y) || k > 8)) { f.x = q.x; f.y = q.y; f.bd = 1e9; f.bt = 0; break; } } }
+      if (!INN.z) for (const f of alive) { const d = dist(f.x, f.y, player.x, player.y); if (d < 45 || d < (f.bd ?? 1e9) - 12) { f.bd = d; f.bt = 0; } else if ((f.bt = (f.bt || 0) + dt) > 5 && (f.bt > 12 || !seenByCam(f.x, f.y))) for (let k = 0; k < 12; k++) { const a = Math.random() * TAU, R = rnd(70, 150), q = onFoot(player.x + Math.cos(a) * R, player.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) < 200 && sight(q.x, q.y, player.x, player.y) && (!seenByCam(q.x, q.y) || k > 8)) { f.x = q.x; f.y = q.y; f.bd = 1e9; f.bt = 0; break; } } }
       for (const f of alive) if (dist(f.x, f.y, st.x, st.y) > 900) { const s = onFoot(st.x + rnd(-200, 200), st.y + rnd(-200, 200)); f.x = s.x; f.y = s.y; }
       const q = ppos(), off = dist(q.x, q.y, st.x, st.y) > (st.r || 200); M.out = off ? M.out + dt : 0; if (M.out > 8) return st.lost || 'You left them alone with it';
     },
-    leave() { calmFoes(); },
+    leave() { G.spare = false; calmFoes(); },
     targets(st, M) { const a = foes.filter(f => !f.gone && f.foe && f.mode !== 'ko' && f.hp > 0).slice(0, 6).map(f => ({ x: f.x, y: f.y, col: '#ff5f57', lab: '', r: 10 })); if (M.out > 0 || !a.length) a.unshift({ x: st.x, y: st.y, col: '#ffd23f', lab: '!', r: 26 }); return a; },
     hud(st, M) { return { txt: M.out > 0 ? `${st.l}. Go back, ${Math.ceil(8 - M.out)} s` : st.l, bar: { l: `Wave ${Math.max(1, M.wave)} of ${st.waves.length}`, f: M.tot ? M.kos / M.tot : 0, c: '#7ee08a' } }; }
   },
@@ -243,25 +262,28 @@ export const BL = {
     hud(st, M) { return { txt: M.go ? `${st.l}. Checkpoint ${Math.min(M.cp + 1, M.pts.length)} of ${M.pts.length}` : 'Get ready', tm: M.go ? ['1st', '2nd', '3rd', '4th'][(M.pos || 1) - 1] || '' : '' }; }
   },
   /* get somewhere without the guards seeing you */
+  // lure: how many of Pia's cookies you may throw. A guard who hears one land goes and has a look
   sneak: {
-    enter(st, M) { M.det = 0; M.loud = false; M.gs = st.guards.map((g, i) => { const k = 'guard' + i, a = g.path[0], b = g.path[1] || a, p = put(k, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), 'idle', { as: st.as ? st.as[i % st.as.length] : i % 2 ? 'g' : 'G' }); p.gi = 0; p.gw = rnd(.5, 1.5); p.seen = 0; p.path = g.path;
-      p.brain = (p, dt) => { if (M.loud || p.foe) return; if (p.seen > .25) { p.pm = 'idle'; p.a += clamp(angDiff(Math.atan2(player.y - p.y, player.x - p.x), p.a), -2 * dt, 2 * dt); return; }
+    enter(st, M) { M.det = 0; M.loud = false; M.cook = st.lure || 0; M.bait = null; btn = null; M.gs = st.guards.map((g, i) => { const k = 'guard' + i, a = g.path[0], b = g.path[1] || a, p = put(k, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), 'idle', { as: st.as ? st.as[i % st.as.length] : i % 2 ? 'g' : 'G' }); p.gi = 0; p.gw = rnd(.5, 1.5); p.seen = 0; p.path = g.path;
+      p.lure = null; p.brain = (p, dt) => { if (M.loud || p.foe) return; if (p.lure && p.seen < .5) { const b = p.lure, dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy); if (d > 11) { p.pm = 'walk'; const s = Math.min(d, 36 * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); p.ph += dt * 36 * .21; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; } if ((b.w += dt) > 7) p.lure = null; return; } p.a = Math.atan2(dy, dx); p.pm = 'crouch'; if (!b.ate) { b.ate = 1; b.t = Math.max(b.t, 5.5); say(p, pick(st.yum || ['A cookie? On the floor?', 'Is that... cinnamon?', 'Five second rule.', 'Who throws away a COOKIE?']), true); } return; } if (p.seen > .25) { p.pm = 'idle'; p.a += clamp(angDiff(Math.atan2(player.y - p.y, player.x - p.x), p.a), -2 * dt, 2 * dt); return; }
         if (p.path.length < 2) { p.pm = 'idle'; p.a = p.home + Math.sin(G.T * .55 + i) * 1.1; return; } if (p.gw > 0) { p.gw -= dt; p.pm = 'idle'; p.a = p.ga !== undefined ? p.ga + Math.sin((1.8 - p.gw) * 2.2) * .8 : p.a; return; }
         const t = p.path[p.gi], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy); if (d < 3) { p.gi = (p.gi + 1) % p.path.length; p.gw = rnd(1.2, 2.4); p.ga = p.a; return; } p.pm = 'walk'; const s = Math.min(d, 24 * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); p.ph += dt * 24 * .21; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; if (Math.hypot(r[0], r[1]) > .5) { p.gt = (p.gt || 0) + dt; if (p.gt > 1.2) { p.gt = 0; p.gi = (p.gi + 1) % p.path.length; } } } }; return p; }); },
     tick(st, M, dt) {
-      const q = ppos(), foot = player.mode === 'foot', R = st.R || 190, F = .52; let hot = 0;
+      const q = ppos(), foot = player.mode === 'foot', R = st.R || 190, F = .52; let hot = 0; if (st.lure) thingsClear();
+      if (M.bait) { const b = M.bait; b.t -= dt; if (b.f < 1) { b.f = Math.min(1, b.f + dt * 2.4); if (b.f === 1) { sfx('step'); for (const p of M.gs) if (!p.gone && !p.foe && dist(p.x, p.y, b.x, b.y) < (st.hear || 190)) { p.lure = b; b.w = 0; } } } if (!b.ate) thing('cookie', b.x0 + (b.x - b.x0) * b.f, groundH(b.x, b.y) + 1 + Math.sin(b.f * Math.PI) * 16, b.y0 + (b.y - b.y0) * b.f, G.T * 9 * (1 - b.f)); if (b.t <= 0) { for (const p of M.gs) p.lure = null; M.bait = null; } }
+      btn = !M.loud && M.cook > 0 && foot && !M.bait ? { l: `Throw a cookie (${M.cook})`, f: () => { if (M.bait || M.cook <= 0) return; const a = player.a; let r = 20; while (r < 105 && !pushOut(q.x + Math.cos(a) * (r + 7), q.y + Math.sin(a) * (r + 7), 4)) r += 7; M.cook--; M.bait = { x0: player.x, y0: player.y, x: player.x + Math.cos(a) * r, y: player.y + Math.sin(a) * r, f: 0, t: 8, w: 0 }; sfx('swing'); btn = null; } } : null;
       if (!M.loud) M.gs.forEach((p, i) => { if (p.gone) return; const d = dist(p.x, p.y, q.x, q.y), off = Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), p.ha ?? p.a)), see = d < (foot ? R : R * 1.25) && off < F && sight(p.x, p.y, q.x, q.y), hear = (foot && player.moving && player.run && d < 95) || (!foot && carSp() > 40 && d < 170) || G.gunOut && d < R;
         p.seen = clamp((p.seen || 0) + (see ? (1.9 - d / R * 1.1) * (foot && !player.run ? .85 : 1.35) : hear ? .7 : -.45) * dt, 0, 1); if (p.hitAt > G.T - .3) p.seen = 1; hot = Math.max(hot, p.seen); drawCone(i, p, F, R, p.seen); if (G.night > .3) glow(p.x + Math.cos(p.a) * 5, groundH(p.x, p.y) + 14, p.y + Math.sin(p.a) * 5, .9, .8, .5, true); });
       if (hot > .3 && M.det <= .3) sfx('text'); M.det = hot;
       if (hot >= 1 && !M.loud) { M.loud = true; hideCones(); for (const p of M.gs) { if (p.gone) continue; p.mode = 'fight'; p.foe = true; p.side = 1; p.foeV = 88; p.hp = 60; p.foeSay = st.shout || ['Stop right there!', 'Alarm! At the back!', 'You, on the ground!']; foes.push(p); } if (st.loud) st.loud(M); if (st.fail) return st.fail; }
       if (foot && dist(q.x, q.y, st.x, st.y) < (st.r || 24)) return true;
     },
-    leave() { hideCones(); },
+    leave(st) { hideCones(); btn = null; if (st.lure) thingsClear(); },
     targets(st) { return [{ x: st.x, y: st.y, col: '#ffd23f', lab: '!', r: st.r || 24 }]; },
     hud(st, M) { return { txt: M.loud ? st.l2 || 'They saw you. Get it done anyway' : player.mode === 'car' ? `${st.l}. Leave the car, walk` : st.l, bar: !M.loud && M.det > .02 ? { l: M.det > .6 ? 'He sees you!' : 'Did you hear something?', f: M.det, c: M.det > .6 ? '#ff5f57' : '#ff9f1c' } : null }; }
   },
 };
 function wave(st, M) { const n = st.waves[M.wave]; M.wave++; if (M.wave > 1) big(`WAVE ${M.wave}`, st.cry ? pick(st.cry) : '', '#ff9f1c', 1.6);
-  for (let i = 0; i < n; i++) { let s = null; for (let k = 0; k < 20; k++) { const a = Math.random() * TAU, R = rnd(150, 260), q = onFoot(st.x + Math.cos(a) * R, st.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) > 110 && (!seenByCam(q.x, q.y) || k > 12)) { s = q; break; } } s = s || onFoot(st.x + 200, st.y);
+  for (let i = 0; i < n; i++) { let s = st.from ? st.from(i, M.wave) : null; if (!s) for (let k = 0; k < 20; k++) { const a = Math.random() * TAU, R = rnd(150, 260), q = onFoot(st.x + Math.cos(a) * R, st.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) > 110 && (!seenByCam(q.x, q.y) || k > 12)) { s = q; break; } } s = s || onFoot(st.x + 200, st.y);
     const p = makePed(s.x, s.y, { mode: 'fight', foe: true, pin: (st.m || TOUGH)[i % (st.m || TOUGH).length], role: st.foeName || 'Crane\'s man', pers: 'tough', shirt: pick(['#2a2a28', '#4a3430', '#20242c']), pants: '#1d1d22', side: Math.random() < .5 ? 1 : -1, foeV: rnd(84, 104), foeD: st.dmg, foeSay: st.cry, umb: false }); p.gun = false; p.hp = st.hp || 60; pinModel(p.pin); G.peds.push(p); foes.push(p); } }
 export const hunted = () => Object.keys(VEH).filter(k => k.startsWith('hunt')).map(k => VEH[k]).filter(c => c && !c.gone && !c.out && c.driver === 'story');

@@ -1,6 +1,6 @@
 // Port Solana: car models, driving physics, traffic and police AI.
 import * as THREE from 'three';
-import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, spots, G, player, ppos, lastSeen, pushOut, groundH, solidAt3, PLAY } from './core.js';
+import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, spots, G, player, ppos, lastSeen, pushOut, groundH, solidAt3, PLAY, INN } from './core.js';
 import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState, laneOff, K, STOPS } from './city.js';
 import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL, canvasTex, mergeGeometries } from './gfx.js';
 import { buildCar, buildWheel, carInfo as shapeInfo } from './carmodel.js';
@@ -482,6 +482,7 @@ export function fillSpots(force, f) {
   spotLive.clear(); for (const s of seen) spotLive.add(s);
 }
 export function carSpawnTick(f) {
+  if (INN.z && INN.z.indoor) return;
   let n = 0; for (const c of G.cars) if (c.driver === 'npc' && dist(c.x, c.y, f.x, f.y) < 1600) n++;
   const want = Math.round(20 * (G.hour > 1 && G.hour < 5.5 ? .45 : 1)); for (let k = 0; k < 8 && n < want; k++) if (spawnTraffic(f)) n++;
   for (const c of G.cars) { if (c.gone || c === player.car || c.keep) continue; const d = dist(c.x, c.y, f.x, f.y); let rm = false;

@@ -186,6 +186,8 @@ export function warmAvatars(x, gy, y, from = 0) {
   for (let i = from; i < AV.length; i++) { const a = AV[i]; if (!a || (a.warmN || 0) >= 4 || a.root.visible) continue;   // (one already on show this frame is left alone)
     a.warmN = (a.warmN || 0) + 1; a.root.visible = true; a.root.position.set(x + i * 40, gy - 90, y); a.root.updateMatrixWorld(true); }
 }
+// a soft light on whoever the picture is about: you, or in a scene whoever speaks
+export function fillAt(x, y, gy) { const dx = camera.position.x - x, dz = camera.position.z - y, d = Math.hypot(dx, dz) || 1; fillL.position.set(x + dx / d * 14, gy + 24, y + dz / d * 14); fillL.intensity = ((G.night || 0) * 1.1 + (G.rain || 0) * .3) * 20; }
 export function hideAvatars() { for (const a of AV) if (a) { a.root.visible = false; a.mask.visible = false; a.phone.visible = false; for (const id in a.arms) if (a.arms[id]) a.arms[id].visible = false; } }
 // i: 0 nova, 1 dex. mode: idle, walk, run, talk, down, dance. speed in units/s (for stride sync)
 // fight: an arm or body pose { pose, ph, w } from hands.js, plus seat (hip height when sitting), lie (flat on the back), phone, wpn, at
@@ -209,7 +211,7 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   a.blinkT -= dt; if (a.blinkT <= 0) { a.blink = .14; a.blinkT = 2 + Math.random() * 4; } let bv = 0; if (a.blink > 0) { a.blink -= dt; bv = Math.max(0, Math.sin((1 - a.blink / .14) * Math.PI)); }
   setMorph(a, 'eyeBlinkLeft', down ? 1 : bv); setMorph(a, 'eyeBlinkRight', down ? 1 : bv);
   setMorph(a, 'mouthSmileLeft', i === 0 ? .28 : .18); setMorph(a, 'mouthSmileRight', i === 0 ? .12 : .18);
-  if (i === G.ci || G.state === 'cut') { const dx = camera.position.x - x, dz = camera.position.z - y, d = Math.hypot(dx, dz) || 1; fillL.position.set(x + dx / d * 14, gy + 24, y + dz / d * 14); fillL.intensity = ((G.night || 0) * 1.1 + (G.rain || 0) * .3) * 20; }
+  if (i === G.ci && G.state !== 'cut') fillAt(x, y, gy);
   // every bone goes back to rest before the clips play, so a pose never lingers (legs after sitting). The mixer only
   // writes a bone when its value changed since the last frame, which left reset limbs at rest now and then (a flicker):
   // clearing its memory of the last frame makes it write every bone every frame
@@ -226,7 +228,7 @@ export function poseAvatar(i, x, y, ang, mode, speed, fight) {
   arms(a, i, fight, mode, dt, { down, rest: stand, txt: G.state === 'cut' && G.cut && talking && G.cut.lines[G.cut.i] ? G.cut.lines[G.cut.i][1] : undefined, stand: idle && !down ? (i === 0 ? 5 : i === 1 || i === 4 ? 3.2 : 4.5) : 0 });
   const L = i < 2 && G.looks && G.looks[i], O = OUTFITS[(L && L.o) || 0]; a.hue.h.value = O.h; a.hue.s.value = O.s;
   const masked = i === G.ci && G.mask && G.state !== 'cut'; a.mask.visible = masked && !(G.eyesOn && i === G.ci); if (masked) placeMask(a, ang); a.mask.scale.setScalar(fight && fight.scale || 1);
-  if (!down && !(fight && fight.eyeAt)) blob(x, y, gy, 11, 11, 0);
+  if (!down && !(fight && (fight.eyeAt || fight.air))) blob(x, y, gy, 11, 11, 0);
 }
 // lower the whole body so the hip joints sit at the seat height (the clip's own hip bob is taken out)
 const _sv = new THREE.Vector3();

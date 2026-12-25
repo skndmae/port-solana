@@ -70,7 +70,7 @@ async def main():
             # dying on a job you do together: your partner is not hurt and does not leave
             r = await ev("""() => { const P = __ps, G = P.G; X.love.join(); G.love.bond = 50; const i = P.debug.STORY.findIndex(d => d.along); P.debug.story(i); P.sim(.5); while (G.state === 'cut') { P.debug.skip(); P.sim(.2); } G.hp = 0; X.game.wasted(); P.sim(6); return { state: G.state, on: X.love.C.on, bond: G.love.bond, mission: !!G.mission }; }""")
             R.check('dying on a job together costs no love', not isinstance(r, str) and (r['state'] in ('play', 'dialog') and r['on'] and r['bond'] >= 50), str(r)[:400])
-            await ev("() => { __ps.debug.again && __ps.debug.again(false); }")
+            await ev("() => { const P = __ps; for (let i = 0; i < 12 && P.G.state !== 'play'; i++) { const b = document.querySelector('#dlgNo'); if (P.G.state === 'dialog' && b) b.click(); P.sim(.3); } }")
 
             # the love calendar keeps counting days across midnight, and is part of the save
             r = await ev("""() => { const P = __ps, G = P.G, d = G.love.day || 0; P.debug.hour(23.95); P.sim(.5); P.debug.hour(.05); P.sim(.5); X.core.save(); const s = JSON.parse(localStorage.getItem('port-solana-v2')); P.debug.hour(13); return [d, G.love.day, s.love && s.love.day]; }""")

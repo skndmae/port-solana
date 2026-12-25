@@ -1,6 +1,6 @@
 // Port Solana: procedural sound. Engine, tyres, wind, rain, waves, city, 3D sirens, footsteps and two radio stations.
 import * as THREE from 'three';
-import { G, player, ppos, dist, clamp, pick } from './core.js';
+import { G, player, ppos, dist, clamp, pick, INN } from './core.js';
 import { camera } from './gfx.js';
 
 export const STATIONS = ['Solana Wave FM', 'Low Tide Radio', 'Radio off'];
@@ -69,7 +69,12 @@ const SONG = [
   { bpm: 78, ch: [[62, 65, 69, 72], [59, 65, 67, 71], [60, 64, 67, 71], [57, 61, 64, 67]], rt: [38, 43, 36, 45], play(s, t, q) { const bar = s >> 4, i = s & 15, c = this.ch[bar], r = this.rt[bar];
     if (i === 0 || i === 10) kick(t, .45); if (i === 4 || i === 12) noise(t, .12, .12, 'bandpass', 1800); if (i % 4 === 2) noise(t, .025, .035, 'highpass', 6000);
     if (i === 0 || i === 7 || i === 8) tone(mf(r), t, q * 3, 'sine', .22); if (i === 0 || i === 9) for (const n of c) tone(mf(n), t, q * 5, 'triangle', .03, 1600);
-    if (i % 2 === 0 && Math.random() < .35) tone(mf(pick([69, 72, 74, 76, 79, 81])), t, q * 2, 'sine', .045); if (Math.random() < .08) noise(t, .01, .03, 'highpass', 3000); } }
+    if (i % 2 === 0 && Math.random() < .35) tone(mf(pick([69, 72, 74, 76, 79, 81])), t, q * 2, 'sine', .045); if (Math.random() < .08) noise(t, .01, .03, 'highpass', 3000); } },
+  // Zora's set in the Coral Club: four on the floor, a bass that answers, chords on the off beat
+  { bpm: 123, ch: [[57, 60, 64, 67], [57, 60, 65, 69], [55, 59, 62, 67], [52, 59, 62, 64]], rt: [33, 41, 31, 40], n: 0, play(s, t, q) { const bar = s >> 4, i = s & 15, c = this.ch[bar], r = this.rt[bar]; if (s === 0) this.n++; const big = this.n % 4 !== 3 || bar > 1;
+    if (i % 4 === 0 && big) kick(t, .62); if (i === 4 || i === 12) { noise(t, .11, .2, 'bandpass', 1700); noise(t + .012, .09, .12, 'highpass', 2600); } if (i % 4 === 2) noise(t, .05, .075, 'highpass', 7600); else if (i % 2) noise(t, .02, .03, 'highpass', 9000);
+    if ([2, 3, 6, 10, 11, 14].includes(i)) tone(mf(r + (i === 11 ? 12 : i === 14 ? 7 : 0)), t, q * 1.3, 'sawtooth', .16, 520); if (i === 3 || i === 6 || i === 11) for (const n of c) { tone(mf(n + 12), t, q * 1.1, 'sawtooth', .02, 2300); tone(mf(n + 12) * 1.006, t, q * 1.1, 'sawtooth', .02, 2300); }
+    if (this.n % 2 === 0 && i % 2 === 0) tone(mf(c[(i / 2 + bar) % 4] + 24), t, q * .9, 'square', .017, 3200); } }
 ];
 export function sfx(n, v) {
   if (!AC || G.muted) return; v = v == null ? 1 : clamp(v, 0, 1.5); const t = AC.currentTime;
@@ -104,6 +109,10 @@ export function sfx(n, v) {
   else if (n === 'rotor') noise(t, .07, .22 * v, 'lowpass', 160, SG);
   else if (n === 'cuff') { noise(t, .04, .25, 'bandpass', 3200, SG); noise(t + .12, .04, .25, 'bandpass', 2800, SG); }
   else if (n === 'glass') { noise(t, .25, .35, 'highpass', 3500, SG); tone(2600, t, .06, 'triangle', .08, 0, SG); }
+  else if (n === 'pour') { noise(t, .7, .12, 'bandpass', 1900, SG); tone(420, t, .6, 'sine', .03, 0, SG); }
+  else if (n === 'zap') { tone(62, t, .3, 'sawtooth', .16, 400, SG); noise(t, .06, .3, 'bandpass', 1100, SG); }
+  else if (n === 'static') noise(t, .14, .07 * v, 'bandpass', 2600, SG);
+  else if (n === 'alert') { tone(660, t, .1, 'square', .05, 3000, SG); tone(880, t + .1, .16, 'square', .05, 3000, SG); }
   else if (n === 'eat') { noise(t, .06, .15, 'bandpass', 1400, SG); noise(t + .15, .06, .15, 'bandpass', 1200, SG); noise(t + .3, .06, .12, 'bandpass', 1300, SG); }
   else if (n === 'zip') noise(t, .35, .14, 'bandpass', 2200, SG);
   else if (n === 'clap') noise(t, .045, .22 * v, 'bandpass', 1500, SG);
@@ -120,7 +129,7 @@ export function audioUpdate(dt, hornOn) {
     N.screech.g.gain.setTargetAtTime((c.screech || 0) * .16, t, .05); N.wind.g.gain.setTargetAtTime(Math.min(1, sp / 440) * .1, t, .2); }
   else { N.eg.gain.setTargetAtTime(0, t, .1); N.screech.g.gain.setTargetAtTime(0, t, .05); N.wind.g.gain.setTargetAtTime(.012, t, .3);
     if (G.state === 'play' && player.moving) { stepPh += dt * Math.hypot(player.vx, player.vy) * .045; if (stepPh > 1) { stepPh -= 1; sfx('step', G.wet > .3 ? 1.4 : 1); } } }
-  N.rain.g.gain.setTargetAtTime(play && !G.winter ? G.rain * .14 : 0, t, .4);   // snow falls without a sound
+  N.rain.g.gain.setTargetAtTime(play && !G.winter ? G.rain * (INN.z && INN.z.indoor ? .05 : .14) : 0, t, .4);   // snow falls without a sound
   const beach = 0; N.waves.g.gain.setTargetAtTime(play ? beach * (.05 + .035 * Math.sin(G.T * .55)) : 0, t, .3);
   N.city.g.gain.setTargetAtTime(play ? (1 - beach) * (.03 + (1 - G.night) * .02) : 0, t, .5);
   if (G.thunder) { G.thunder = 0; setTimeout(() => sfx('thunder', .8 + Math.random() * .4), 400 + Math.random() * 1600); }
@@ -128,7 +137,8 @@ export function audioUpdate(dt, hornOn) {
   if (best && play) { if (N.sp.positionX) { N.sp.positionX.value = best.x; N.sp.positionY.value = best.gh + 12; N.sp.positionZ.value = best.y; } else N.sp.setPosition(best.x, best.gh + 12, best.y); N.sg.gain.setTargetAtTime(.09, t, .1); N.so.frequency.setTargetAtTime((G.T * 2.2 | 0) % 2 ? 960 : 720, t, .04); } else N.sg.gain.setTargetAtTime(0, t, .2);
   N.hg.gain.setTargetAtTime(inCar && hornOn ? .09 : 0, t, .02);
   // radio
-  const on = G.station < 2 && inCar && !G.muted; BUS.gain.setTargetAtTime(on ? .45 : 0, t, .25);
-  if (!on) { mNext = t + .05; return; } const S = SONG[G.station], qn = 60 / S.bpm / 4; if (mNext < t) mNext = t + .02; while (mNext < t + .15) { S.play(mStep, mNext, qn); mNext += qn; mStep = (mStep + 1) % 64; }
+  // (inside the club it is Zora's music, while somebody talks a little further away)
+  const club = INN.z && INN.z.name === 'club' && INN.z.mode === 'party' && play && !G.muted, on = G.station < 2 && inCar && !G.muted; BUS.gain.setTargetAtTime(club ? G.state === 'cut' ? .16 : .42 : on ? .45 : 0, t, .25);
+  if (!on && !club) { mNext = t + .05; return; } const S = SONG[club ? 2 : G.station], qn = 60 / S.bpm / 4; if (mNext < t) mNext = t + .02; while (mNext < t + .15) { S.play(mStep, mNext, qn); mNext += qn; mStep = (mStep + 1) % 64; }
 }
 const _d = new THREE.Vector3();

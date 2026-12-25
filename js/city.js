@@ -64,7 +64,10 @@ const ringsOf = polys => { const out = []; for (const p of polys) for (const r o
 /* ---------- ground ---------- */
 const LOW = PolySet(ringsOf(CD.low), 64, 0);
 export const streetLevel = (x, y) => LOW.inside(x, y);
-export function groundH(x, y) { return LOW.inside(x, y) ? STREET : KERB; }
+// INN.z: the room (or the deck of the tower) you are in right now, see rooms.js. It knows its own floor, walls and hiding places
+export const INN = { z: null };
+const inn = (x, y) => INN.z && INN.z.has(x, y) ? INN.z : null, WALL_IN = { name: '', top: 0, flags: 0, prop: 1 };
+export function groundH(x, y) { const z = inn(x, y); return z ? z.floor(x, y) : LOW.inside(x, y) ? STREET : KERB; }
 
 /* ---------- solids: buildings, the railway embankment, trees and furniture ---------- */
 export const BLD = [];
@@ -105,7 +108,7 @@ function nearEdge(b, x, y) {
   for (const r of [b.ring, ...b.holes]) { const n = r.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2], ay = r[i * 2 + 1], dx = r[j * 2] - ax, dy = r[j * 2 + 1] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } } }
   return [qx, qy, Math.sqrt(bd)];
 }
-export function buildingAt(x, y) { const L = gAt(BG, x, y); if (L) for (const id of L) if (inBuilding(BLD[id], x, y)) return BLD[id]; return null; }
+export function buildingAt(x, y) { const z = inn(x, y); if (z) return z.block(x, y) ? WALL_IN : null; const L = gAt(BG, x, y); if (L) for (const id of L) if (inBuilding(BLD[id], x, y)) return BLD[id]; return null; }
 const EMBS = PolySet(ringsOf(CD.emb), 64, 40), DECK = PolySet(ringsOf(CD.deck), 64, 0);
 // on top of the railway embankment or one of its bridges
 export const onEmbankment = (x, y) => EMBS.inside(x, y) || DECK.inside(x, y);
@@ -130,6 +133,7 @@ function push1(px, py, r, q, inside) {
   if (d >= r || d < 1e-6) return null; return [-dx / d * (r - d), -dy / d * (r - d)];
 }
 export function pushOut(x, y, r) {
+  const z = inn(x, y); if (z) return z.push(x, y, r);
   let ox = 0, oy = 0, hit = false;
   const L = gAt(BG, x, y);
   if (L) for (const id of L) { const b = BLD[id], px = x + ox, py = y + oy; if (px < b.x0 - r || px > b.x1 + r || py < b.y0 - r || py > b.y1 + r) continue;
@@ -147,6 +151,7 @@ export function landFix(x, y, r) {
 }
 // is there something solid at this point and height (bullets, flying cars)
 export function solidAt3(x, y, h) {
+  const z = inn(x, y); if (z) return z.solid(x, y, h);
   const L = gAt(BG, x, y); if (L) for (const id of L) { const b = BLD[id]; if (h < b.top + 4 && inBuilding(b, x, y)) return true; }
   if (h < EMB + KERB && EMBS.inside(x, y)) return true;
   return false;

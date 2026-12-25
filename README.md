@@ -21,13 +21,19 @@ Play it here: https://skndmae.github.io/port-solana/
 
 ## People you meet
 
-- The story has 29 missions per run so far: chapter 1 (New in Town), chapter 2 (Small Fish) and chapter 3 (Harbour Lights). Some missions only exist after certain choices (`if` in `js/missions3.js`). The plan is seven chapters and five endings.
-- The harbour has a container yard, a crane and a barge that are not on the map: `js/sets.js` builds them, along with the rooms some scenes play in.
+- The story has 38 missions per run so far: chapter 1 (New in Town), chapter 2 (Small Fish), chapter 3 (Harbour Lights) and chapter 4 (The Mole). Some missions only exist after certain choices (`if` in `js/missions3.js`). The plan is seven chapters and five endings.
+- The harbour has a container yard, a crane and a barge that are not on the map: `js/sets.js` builds them, along with the rooms some scenes play in. The rooms you can walk around in (the Coral Club and its cellar, the scrap hall, the ballet room, the stairs of the Florianturm) are in `js/sets2.js`; `js/rooms.js` gives a room its floor, walls and light, and `js/mirror.js` is the mirror on the wall of the ballet room (a real one: it shows whoever stands in front of it).
 - The Florianturm (visible from all over town), the stadium with its yellow pylons, the front of the Coral Club and the fountains are built by hand in `js/landmarks.js`. The tunnel in the stadium's south-west corner is wide enough for a car.
 - In some scenes you choose what to do (tap a button, or press 1, 2 or 3). A choice counts once and changes later scenes: how much Mae trusts you, your partner's heart meter, whether you act with Heart or Edge, how thick Kommissar Brandt's file on you gets, whether Juan is a friend or an enemy, and who joins your crew. Press J, or open Your story in the pause menu, to see where you stand.
 - If a story job goes wrong, your partner asks if you want to try again. It starts from the last stage, not from the beginning.
 - Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
 - Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
+
+## A day in the park
+
+- The Westfalenpark in the south has its tower, its chairlift and a rose garden. At the foot of the Florianturm, E (or LIFT UP) takes you to the platform, 142 m up, with the whole city below you, by day, at sunset or at night. The sun comes up in the east and goes down in the west, so in the evening you want to stand by the sign that says STADION. The signs on the railing say what you are looking at and how far away it is.
+- Next to a telescope, E (or LOOK) shows the city up close. Drag or use the stick to look around, E again to stop.
+- The chairlift runs from the tower to the roses: stand on the platform and press E (or CHAIRLIFT). None of this works with the police behind you or during a mission.
 
 ## Traffic
 
@@ -69,7 +75,7 @@ Play it here: https://skndmae.github.io/port-solana/
 
 ## Working on it
 
-- `tests/` has two scripts that open the game in a browser and check it still works (see `tests/README.md`).
+- `tests/` has scripts that open the game in a browser and check it still works (see `tests/README.md`). A few of them play whole chapters.
 - Before pushing, run `python3 tools/release.py`: it gives the app a new version number so phones offer the update.
 - `tools/city/` turns OpenStreetMap data into the map (`assets/city.json`); its README explains how, including the 5 x 5 km map.
 
