@@ -28,7 +28,7 @@ async def main():
             await pg.goto(base); await pg.wait_for_function('window.__ps', timeout=180000)
             await pg.wait_for_function('navigator.serviceWorker.controller !== null', timeout=240000)
             info = await pg.evaluate("async () => { const k = await caches.keys(); const c = await caches.open(k.find(x => x.startsWith('ps-core-'))); return (await c.keys()).length; }")
-            listed = len(re.findall(r"^  '", open(os.path.join(site, 'sw.js'), encoding='utf-8').read(), re.M))
+            sw = open(os.path.join(site, 'sw.js'), encoding='utf-8').read().split('// files:end')[0].split('const MODELS'); listed = len(re.findall(r"^  '", sw[0], re.M)) + len(re.findall(r"^  '(?!.*\.light\.)", sw[1], re.M)) + 1
             R.check('installed, every listed file kept on the device', info == listed, f'{info} of {listed}')
             await pg.wait_for_timeout(1500); R.check('version shows in the pause menu', (await pg.text_content('#pVer') or '').startswith('Version '))
             net = []
@@ -54,7 +54,8 @@ async def main():
             await pg.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())')
             await pg.wait_for_function("!document.querySelector('#upd').classList.contains('hide')", timeout=300000)
             R.check('"New version ready" shows on the title screen', True)
-            async with pg.expect_navigation(timeout=60000): await pg.click('#upd')
+            await pg.wait_for_timeout(1200); await pg.click('#upd span'); await pg.wait_for_timeout(500); R.check('a touch next to the button does nothing', 'Updating' not in (await pg.text_content('#upd') or ''))
+            async with pg.expect_navigation(timeout=60000): await pg.click('#upd u')
             await pg.wait_for_function('window.__ps', timeout=180000); await pg.wait_for_timeout(3000)
             R.check('restarts into the new version', newv in (await pg.text_content('#pVer') or ''), await pg.text_content('#pVer'))
             R.check('no errors on the page', not errs, ' | '.join(errs[:4]))

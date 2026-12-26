@@ -3,7 +3,8 @@
 // iPhone and iPad players get a tip to add the game to the home screen, and a save code moves
 // progress between Safari and the home-screen app (they keep separate saves on iOS).
 import { G, save, saveRaw, saveReplace } from './core.js';
-import { avatarsReady } from './avatars.js';
+import { avatarsReady, MODEL_FILES } from './avatars.js';
+import { restart, forget } from './here.js';
 const $ = s => document.querySelector(s);
 
 let waiting = null, wantReload = false;
@@ -16,7 +17,7 @@ export function initPWA() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   const sw = navigator.serviceWorker;
   sw.addEventListener('message', e => { if (e.data && e.data.psVersion) { G.version = e.data.psVersion; const v = $('#pVer'); if (v) v.textContent = 'Version ' + G.version; } });
-  sw.addEventListener('controllerchange', () => { if (wantReload) location.reload(); else askVersion(); });
+  sw.addEventListener('controllerchange', () => { if (wantReload) again(); else { askVersion(); keepModels(); } });
   // register once the heroes have arrived (or after 30 s), so the first visit does not download them twice
   const t0 = performance.now(), go = () => sw.register('sw.js').then(reg => {
     const watch = w => { if (!w) return; const check = () => { if (w.state === 'installed' && sw.controller) ready(w); }; w.addEventListener('statechange', check); check(); };
@@ -25,12 +26,17 @@ export function initPWA() {
     setInterval(() => reg.update().catch(() => { }), 20 * 60 * 1000);
   }).catch(() => { });
   if (sw.controller) go(); else { const wait = setInterval(() => { if (avatarsReady || performance.now() - t0 > 30000) { clearInterval(wait); go(); } }, 1000); }
-  askVersion();
+  askVersion(); keepModels();
   // the update message only shows when restarting loses nothing: title, pause, or free roaming
-  let later = 0; const lt = $('#updLater'); if (lt) lt.addEventListener('click', () => { later = Date.now() + 10 * 60 * 1000; $('#upd').classList.add('hide'); lt.classList.add('hide'); });
-  setInterval(() => { const el = $('#upd'); if (!el) return; const ok = waiting && Date.now() > later && (G.state === 'title' || G.state === 'pause' || (G.state === 'play' && !G.mission)); el.classList.toggle('hide', !ok); if (lt) lt.classList.toggle('hide', !ok); }, 1000);
-  const u = $('#upd'); if (u) u.addEventListener('click', e => { e.preventDefault(); if (!waiting) return; save(); wantReload = true; u.innerHTML = '<b>Updating...</b>'; if (lt) lt.classList.add('hide'); waiting.postMessage('skip'); setTimeout(() => location.reload(), 4000); });
+  let later = 0, since = 0; const lt = $('#updLater'); if (lt) lt.addEventListener('click', () => { later = Date.now() + 10 * 60 * 1000; $('#upd').classList.add('hide'); lt.classList.add('hide'); });
+  setInterval(() => { const el = $('#upd'); if (!el) return; const ok = waiting && Date.now() > later && (G.state === 'title' || G.state === 'pause' || (G.state === 'play' && !G.mission)); if (ok && el.classList.contains('hide')) since = performance.now(); el.classList.toggle('hide', !ok); if (lt) lt.classList.toggle('hide', !ok); }, 1000);
+  // only the white button restarts, and not in its first second: the message comes up right where the thumbs are
+  const u = $('#upd'); if (u) u.addEventListener('click', e => { e.preventDefault(); if (!waiting || performance.now() - since < 900 || (e.detail && !e.target.closest('u'))) return; save(); wantReload = true; u.innerHTML = '<b>Updating...</b>'; if (lt) lt.classList.add('hide'); waiting.postMessage('skip'); setTimeout(again, 4000); });
 }
+// the new version starts where the old one stopped
+const again = () => { if (G.state === 'title') location.reload(); else { if (G.state === 'pause') G.state = 'play'; restart('new'); } };
+// the main characters, in the size this device uses, for playing without a connection (once they are here anyway)
+function keepModels() { const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (!c) return; if (!avatarsReady) { setTimeout(keepModels, 2000); return; } c.postMessage({ models: MODEL_FILES }); }
 function askVersion() { const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (c) c.postMessage('version'); }
 function ready(w) { waiting = w; }
 
@@ -65,7 +71,7 @@ function saveCodeUI() {
     }
     const o = dec(ta.value); if (!o) { msg.textContent = 'That does not look like a Port Solana save code.'; return; }
     if (!armed) { armed = true; go.textContent = 'Tap again to replace progress'; msg.textContent = `This save: $${Math.round(o.cash).toLocaleString()}, ${o.story} story missions done.`; return; }
-    if (saveReplace(o)) { msg.textContent = 'Loaded. Restarting...'; setTimeout(() => location.reload(), 600); } else msg.textContent = 'Could not save on this device.';
+    if (saveReplace(o)) { msg.textContent = 'Loaded. Restarting...'; forget(); setTimeout(() => location.reload(), 600); } else msg.textContent = 'Could not save on this device.';
   });
   const c = $('#pCopy'), p = $('#pPaste');
   if (c) c.addEventListener('click', () => open('copy'));

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Get Port Solana ready to push: give the service worker a new version and the current list of files to keep.
+"""Get Port Solana ready to push: give the service worker a new version and the current list of files to keep, each with a
+short fingerprint of what is in it (so a phone only downloads what has changed).
 
 Run it from the game folder before every push:
     python3 tools/release.py
 
 Players' devices notice the new version and show "Update ready" when it is safe to restart.
 """
-import datetime, os, re, sys
+import datetime, hashlib, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SW = os.path.join(ROOT, 'sw.js')
@@ -28,6 +29,10 @@ def files():
     return out
 
 
+def fingerprint(f):
+    return hashlib.sha256(open(os.path.join(ROOT, f), 'rb').read()).hexdigest()[:12]
+
+
 def main():
     src = open(SW, encoding='utf-8').read()
     old = re.search(r"const VERSION = '([^']*)';", src).group(1)
@@ -37,9 +42,11 @@ def main():
     else:
         letter = 'a'
     new = today + letter
-    listed = '\n'.join(f"  '{f}'," for f in files())
+    lines = lambda L: '\n'.join(f"  '{f}': '{fingerprint(f)}'," for f in L)
+    # the main characters come in two sizes: phones and tablets keep the light ones, computers the full ones
+    models = [f for f in files() if f.endswith('.gltf.json')]; rest = [f for f in files() if f not in models]
     src = re.sub(r"const VERSION = '[^']*';", f"const VERSION = '{new}';", src)
-    src = re.sub(r"// files:start\n.*?// files:end", f"// files:start\nconst FILES = [\n{listed}\n];\n// files:end", src, flags=re.S)
+    src = re.sub(r"// files:start\n.*?// files:end", f"// files:start\nconst FILES = {{\n{lines(rest)}\n}};\nconst MODELS = {{\n{lines(models)}\n}};\n// files:end", src, flags=re.S)
     open(SW, 'w', encoding='utf-8').write(src)
     print(f'Version {old} -> {new}, {len(files())} files listed')
 

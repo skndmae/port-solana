@@ -11,6 +11,7 @@ import { loadAvatars, AV } from './avatars.js';
 import { initCrowd, updateCrowd, crowdStats } from './crowd.js';
 import { combatDebug, setAttack, selectWeapon } from './combat.js';
 import { initPWA } from './pwa.js';
+import { initHere, goOn, lastPlace, tired } from './here.js';
 import { setsTick } from './sets.js';
 import { roomsTick } from './rooms.js';
 import { parkTick } from './park.js';
@@ -23,7 +24,7 @@ if (saved && saved.quality) G.quality = saved.quality;
 if (saved && SEASONS.includes(saved.season)) G.season = saved.season;
 G.winter = winterNow();
 initGfx($('#c'));
-const autoLevel = () => isTouch ? 'medium' : 'high';
+const autoLevel = () => isTouch ? tired() ? 'low' : 'medium' : 'high';
 applyQuality(G.quality === 'auto' ? autoLevel() : G.quality);
 setOnQuality(q => applyQuality(q === 'auto' ? autoLevel() : q));
 addEventListener('resize', () => { resizeGfx(); resizeMini(); }); resizeMini();
@@ -35,7 +36,8 @@ populate();
 streamCity(focus().x, focus().y, true);
 try { initTransit(); } catch (err) { console.warn('transit', err); }
 if (saved && (saved.story || saved.cash)) $('#cont').textContent = `Saved game: $${(saved.cash || 0).toLocaleString()} and ${savedCount(saved).join(' of ')} story missions done. Pick anyone to continue.`;
-document.querySelectorAll('#start .go').forEach(b => b.addEventListener('click', e => { e.currentTarget.blur(); initAudio(); startGame(+e.currentTarget.dataset.c); }));
+document.querySelectorAll('#start .go').forEach(b => b.addEventListener('click', e => { e.currentTarget.blur(); initAudio(); const ci = +e.currentTarget.dataset.c; startGame(ci, lastPlace(ci)); }));
+initHere($('#c')); const straightOn = goOn();
 
 let last = performance.now(), spawnT = 0, ema = .016, perfT = 0, letter = 0, first = true;
 // automatic quality: each 4-second stretch of play is judged on its average frame time (after an 8-second warm-up,
@@ -76,10 +78,10 @@ function frame(now) {
   part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw)); part(() => roomsTick(raw));
   part(beginFx); part(setsTick); part(() => parkTick(raw)); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
-  renderFrame();
+  if (!G.lost) renderFrame();   // (the graphics card has let go of the picture: here.js starts again)
   if (G.state !== 'title') { part(() => hud(raw)); part(drawMini); }
   try { audioUpdate(raw, hornOn); } catch (err) { if (!window.__audioErr) { window.__audioErr = String(err); console.warn('audio', err); } }
-  if (first) { first = false; const l = $('#loading'); if (l) l.classList.add('hide'); }
+  if (first) { first = false; const l = $('#loading'); if (l && !straightOn) l.classList.add('hide'); }
   perfT += raw; if (perfT > 4) { perfT = 0; const avg = winN > 30 ? winSum / winN : 0; winSum = 0; winN = 0; if (G.quality === 'auto' && avg && playT > 8) autoTune(avg, now); }
 }
 requestAnimationFrame(frame);

@@ -8,6 +8,7 @@ Play it here: https://skndmae.github.io/port-solana/
 
 - On iPhone or iPad: open the link in Safari, tap Share, then Add to Home Screen. It opens full screen, and after the first visit the game is kept on the device, so it starts fast and even works without signal.
 - When a new version is out, a green "New version ready" message appears on the title screen, in the pause menu or while you roam freely (never during a mission). Tap it to restart into the new version.
+- A phone sometimes closes a page in the middle of the game, because it needs the memory for something else. The game then goes straight back to where you were: the same spot, the same car, the same stage of the job. If you leave by yourself, the title screen comes as always, and whoever you played last goes on from the same place (for two hours).
 - The home-screen app keeps its own save. To bring your progress over, open Pause, Copy save code, then in the other place Pause, Paste save code.
 
 ## How to play
@@ -76,7 +77,8 @@ Play it here: https://skndmae.github.io/port-solana/
 ## Working on it
 
 - `tests/` has scripts that open the game in a browser and check it still works (see `tests/README.md`). A few of them play whole chapters.
-- Before pushing, run `python3 tools/release.py`: it gives the app a new version number so phones offer the update.
+- Before pushing, run `python3 tools/release.py`: it gives the app a new version number so phones offer the update. Every file gets a fingerprint, so an update only downloads what has changed.
+- Phones get lighter copies of the main characters (`assets/*.light.gltf.json`), because Safari closes a page that needs too much memory. After changing a character, run `python3 tools/light_models.py`.
 - `tools/city/` turns OpenStreetMap data into the map (`assets/city.json`); its README explains how, including the 5 x 5 km map.
 
 ## Credits

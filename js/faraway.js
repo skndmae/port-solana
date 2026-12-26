@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { G } from './core.js';
 import { CD, BLD, LAMPS, WX, WY, KERB } from './city.js';
-import { scene, snowFx, GQ, TILESIZE as TILE, canvasTex } from './gfx.js';
+import { scene, snowFx, GQ, TILESIZE as TILE, canvasTex, LOAD_R, PHONE } from './gfx.js';
 
 let far = null; const NT = { value: 0 };
 // seen this flat, even dull ground would throw the low sun back like a lake
@@ -13,7 +13,7 @@ const noShine = m => { const f = m.onBeforeCompile, key = m.customProgramCacheKe
 const col = (c, h) => { c[0] = (h >> 16 & 255) / 255; c[1] = (h >> 8 & 255) / 255; c[2] = (h & 255) / 255; return c; };
 
 function groundPicture(img) {
-  const W = 2048, H = Math.round(W * WY / WX), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), k = W / WX; g.fillStyle = '#6f7a5a'; g.fillRect(0, 0, W, H); if (img) g.drawImage(img, 0, 0, W, H);
+  const W = PHONE ? 1536 : 2048, H = Math.round(W * WY / WX), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), k = W / WX; g.fillStyle = '#6f7a5a'; g.fillRect(0, 0, W, H); if (img) g.drawImage(img, 0, 0, W, H);
   const fill = (polys, style) => { g.fillStyle = style; g.beginPath(); for (const rings of polys) for (const r of rings) { g.moveTo(r[0] * k, r[1] * k); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i] * k, r[i + 1] * k); g.closePath(); } g.fill('evenodd'); };
   const kinds = {}; for (const a of CD.areas) (kinds[a[0]] || (kinds[a[0]] = [])).push(a.slice(1)); for (const p of kinds.wood || []) fill([p], 'rgba(44,72,34,.5)'); fill(CD.low, '#55575b'); for (const p of kinds.water || []) fill([p], '#3f6f86'); return c;
 }
@@ -23,7 +23,7 @@ function build(cx, cy, near) {
   // the ground: the city's own picture, and plain land all the way to the horizon
   { const land = new THREE.Mesh(new THREE.CircleGeometry(68000, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c6b45, roughness: 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 24 })); snowFx(land.material, 'plain'); noShine(land.material); land.position.set(cx, KERB - 16, cy); root.add(land);
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }); snowFx(m, 'plain'); noShine(m); const p = new THREE.Mesh(new THREE.PlaneGeometry(WX, WY).rotateX(-Math.PI / 2), m); p.position.set(WX / 2, KERB - 9, WY / 2); root.add(p);
-    const put = img => { const t = new THREE.CanvasTexture(groundPicture(img)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; m.map = t; m.needsUpdate = true; }; put(null); new THREE.ImageLoader().load('assets/tex/ground.jpg', put); }
+    const put = img => { const t = new THREE.CanvasTexture(groundPicture(img)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const c = t.image; t.onUpdate = () => { t.onUpdate = null; c.width = c.height = 1; }; if (m.map) m.map.dispose(); m.map = t; m.needsUpdate = true; }; put(null); new THREE.ImageLoader().load('assets/tex/ground.jpg', put); }
   // the houses that are not standing there for real: one block each, along its longest wall
   const L = [], small = { high: 5200, medium: 8500, low: 15000 }[GQ.level] || 8500; for (const b of BLD) { if (!(b.flags & 1) || b.tiny || b.prop || b.base > 30 || b.name === 'Florianturm') continue; if (near(Math.floor(b.cx / TILE), Math.floor(b.cy / TILE))) continue; const A = (b.x1 - b.x0) * (b.y1 - b.y0); if (A < small) continue; L.push(b); }
   const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), n = L.length, roof = new Float32Array(n * 3), mat = new THREE.MeshStandardMaterial({ roughness: .92 }), im = new THREE.InstancedMesh(g, mat, n), O = new THREE.Object3D(), C = new THREE.Color(), q = [0, 0, 0];
@@ -47,9 +47,10 @@ if (vUp < .5) { vec2 c = vec2(vQ.x / 27.0, vQ.y / 33.0), f = fract(c), i = floor
   const haze = new THREE.Mesh(new THREE.CylinderGeometry(66500, 66500, 3700, 64, 1, true).translate(cx, KERB + 1650, cy), new THREE.MeshBasicMaterial({ map: hz, transparent: true, depthWrite: false, fog: false, side: THREE.BackSide })); haze.frustumCulled = false; haze.renderOrder = -1; root.add(haze);
   scene.add(root); return { root, lamps, n, haze };
 }
+function drop() { far.root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); }); scene.remove(far.root); far = null; }
 // show it from a place (cx, cy); reach: how far the real city is built around that place
-export function farShow(cx, cy, reach = 4570) {
+export function farShow(cx, cy, reach = LOAD_R - 130) {
   if (!far) far = build(cx, cy, (i, j) => Math.hypot(Math.max(0, i * TILE - cx, cx - (i + 1) * TILE), Math.max(0, j * TILE - cy, cy - (j + 1) * TILE)) < reach); far.root.visible = true; return far.n;
 }
-export function farHide() { if (far) far.root.visible = false; }
+export function farHide() { if (!far) return; if (PHONE) drop(); else far.root.visible = false; }   // (a phone needs the space for other things)
 export function farTick() { if (!far || !far.root.visible) return; far.haze.material.color.copy(scene.fog.color); NT.value = G.night || 0; far.lamps.material.opacity = (G.night || 0) * .95; far.lamps.visible = (G.night || 0) > .03; }

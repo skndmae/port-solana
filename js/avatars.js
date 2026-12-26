@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { scene, blob, camera } from './gfx.js';
+import { scene, blob, camera, PHONE, freePictures } from './gfx.js';
 import { G, groundH } from './core.js';
 import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
 import { restOf, Body, poseAt, Chat, beat } from './hands.js';
@@ -12,6 +12,9 @@ export const CUT = { value: 0 };
 const SCALE = 13.6;              // world units per metre, matches the crowd and the old heroes
 // 0 Nova, 1 Dex (the heroes), 2 Mae (the boss at the Coral Club), 3 Pia (the cookie angel), 4 Juan Faraz (a villain). Same rig, so they borrow Nova's moves
 const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json'], ['assets/mae.gltf.json', 'assets/anim_nova.json'], ['assets/pia.gltf.json', 'assets/anim_nova.json'], ['assets/juan.gltf.json', 'assets/anim_nova.json']];
+// phones and tablets get the same people with smaller pictures on them (tools/light_models.py)
+const fileOf = i => PHONE ? FILES[i][0].replace('.gltf', '.light.gltf') : FILES[i][0];
+export const MODEL_FILES = FILES.map((f, i) => fileOf(i));
 export const AV = [null, null, null, null, null];
 // soft character light at night so the heroes read against dark streets (always in the scene, so shaders never recompile)
 const fillL = new THREE.PointLight(0xffd9b8, 0, 75, 1); fillL.castShadow = false; scene.add(fillL);
@@ -116,7 +119,7 @@ async function loadModel(url) {
   try { return await loader.parseAsync(json, ''); } finally { setTimeout(() => made.forEach(u => URL.revokeObjectURL(u)), 4000); }
 }
 async function loadOne(i) {
-  const [g, clipsRaw] = await Promise.all([loadModel(FILES[i][0]), fetch(FILES[i][1]).then(r => { if (!r.ok) throw new Error('anim ' + r.status); return r.json(); })]);
+  const [g, clipsRaw] = await Promise.all([loadModel(fileOf(i)).catch(e => { if (!PHONE) throw e; return loadModel(FILES[i][0]); }), fetch(FILES[i][1]).then(r => { if (!r.ok) throw new Error('anim ' + r.status); return r.json(); })]);
   const model = g.scene, root = new THREE.Group(), body = new THREE.Group(); body.add(model); root.add(body); root.scale.setScalar(SCALE); root.visible = false;
   const faces = [], hue = { h: { value: 0 }, s: { value: 1 } }, outMats = [];
   const softHair = [];
@@ -144,7 +147,8 @@ async function loadOne(i) {
   const rig = buildRig(model), hb = rest ? new Body(rest, rig.bones, model) : null;
   const mask = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.5, 1.0, 20, 1, true, -1.85, 3.7), new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: .92, side: THREE.DoubleSide })); mask.visible = false; mask.castShadow = false; scene.add(mask);
   const phone = makePhone(); scene.add(phone);
-  return { root, body, model, mixer, act, add, rig, hb, chat: new Chat(), restT: 3, rest: null, arms: {}, cur: 'idle', faces, hue, outMats, mask, phone, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
+  const av = { root, body, model, mixer, act, add, rig, hb, chat: new Chat(), restT: 3, rest: null, arms: {}, cur: 'idle', faces, hue, outMats, mask, phone, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
+  baseColour(av, i); freePictures(model); return av;   // (the colour of the clothes is measured on their picture, so that comes first)
 }
 
 // how each of them likes to stand: Nova, Dex, Mae, Pia, Juan (null: arms at the side)

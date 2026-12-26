@@ -23,10 +23,27 @@ export const GQ = { level: 'medium', pr: 1, baseFov: 62 };
 const dummy = new THREE.Object3D();
 const _col = new THREE.Color();
 
+/* ---------- memory ---------- */
+// An iPhone gives a web page about as much memory as three or four big apps; when the page wants more, Safari closes it and loads
+// it again, in the middle of the game. So on phones and tablets everything big comes in a smaller size (see also the light models in
+// avatars.js), and whatever has arrived on the graphics card is not kept a second time in the page's own memory
+export const PHONE = matchMedia('(pointer: coarse)').matches;
+// the pictures on a loaded model: closed as soon as the last texture that needs one has been sent to the card
+export function freePictures(root) {
+  const need = new Map(), all = new Set();
+  root.traverse(o => { if (o.material) for (const m of [].concat(o.material)) for (const k in m) { const t = m[k]; if (t && t.isTexture && t.source.data && !all.has(t)) { all.add(t); need.set(t.source, (need.get(t.source) || 0) + 1); } } });
+  for (const t of all) t.onUpdate = () => { t.onUpdate = null; const n = need.get(t.source) - 1; need.set(t.source, n); if (n <= 0 && t.source.data && t.source.data.close) t.source.data.close(); };
+}
+// the corners of a piece of the city (its size is worked out before, the camera needs that to know what is in the picture)
+const NONE = new Float32Array(0);
+function freeCorners(g) { if (!g.boundingSphere) g.computeBoundingSphere(); for (const k in g.attributes) g.attributes[k].onUpload(function () { this.array = NONE; }); if (g.index) g.index.onUpload(function () { this.array = NONE; }); return g; }
+
 /* ---------- canvas textures ---------- */
 export function canvasTex(w, h, draw, rep, srgb = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  t.onUpdate = () => { t.onUpdate = null; c.width = c.height = 1; };   // painted once, and never painted over
+  return t;
 }
 const stationLabelMats = new Map();
 function stationLabelMat(s) {
@@ -348,7 +365,7 @@ M.road = new THREE.MeshStandardMaterial({ color: new THREE.Color(1.42, 1.24, 1.0
 const GROUNDMAP = { value: null }, GROUNDON = { value: 0 };
 M.yard = new THREE.MeshStandardMaterial({ vertexColors: true, map: groundTex, roughness: .95, metalness: 0 });
 surfaceFx(M.yard, 2); snowFx(M.yard, 'yard');
-new THREE.TextureLoader().load('assets/tex/ground.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; GROUNDMAP.value = t; GROUNDON.value = 1; });
+new THREE.TextureLoader().load('assets/tex/ground.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; t.onUpdate = () => { t.source.data = null; }; GROUNDMAP.value = t; GROUNDON.value = 1; });
 M.plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: 0 });
 M.sign = new THREE.MeshBasicMaterial({ vertexColors: true });
 M.lampHead = new THREE.MeshBasicMaterial({ color: 0x333333 });
@@ -358,7 +375,7 @@ surfaceFx(M.road, 0); surfaceFx(M.ground, 1);
 snowFx(M.road, 'road'); snowFx(M.ground, 'ground'); snowFx(M.stripe, 'road'); snowFx(M.dash, 'road'); snowFx(M.roof, 'roof'); snowFx(M.flat, 'flat'); snowFx(M.plain, 'plain');
 for (const m of [M.bldA, M.bldB, M.bldC, M.bldD, M.bldE, M.church]) snowFx(m, 'build');
 { const TL = new THREE.TextureLoader(), rep = 1;
-  const tex = (f, srgb, r, done) => TL.load('assets/tex/' + f, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, r); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; done(t); });
+  const tex = (f, srgb, r, done) => TL.load('assets/tex/' + f, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, r); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.onUpdate = () => { t.source.data = null; }; done(t); });
   tex('asphalt_c.webp', true, rep, t => { M.road.map = t; M.road.needsUpdate = true; });
   tex('asphalt_r.webp', false, rep, t => { M.road.roughnessMap = t; M.road.needsUpdate = true; });
   tex('asphalt_n.webp', false, rep, t => { M.road.normalMap = t; M.road.normalScale.set(.8, .8); M.road.needsUpdate = true; });
@@ -461,7 +478,7 @@ let shF = 0, shForce = true;
 export function applyQuality(level) {
   GQ.level = level; GQ.dyn = 1; shForce = true; setShadowSpan(level === 'low' ? 150 : 190); const dpr = window.devicePixelRatio || 1;
   GQ.pr = level === 'low' ? Math.min(dpr, 1) : level === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
-  const ms = level === 'low' ? 1024 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  const ms = level === 'low' ? 1024 : PHONE ? 1536 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   renderer.shadowMap.enabled = true;
   if (level === 'high' && !gtaoPass) { gtaoPass = new GTAOPass(scene, camera, 256, 256); gtaoPass.blendIntensity = .9; gtaoPass.updateGtaoMaterial({ radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1 }); composer.insertPass(gtaoPass, 1);
     // see-through layers that never write depth (sky, clouds, skyline, glows, decals) stay out of the shading pass too,
@@ -499,7 +516,7 @@ let lampPools, waterMat, neonMats = [], signGlowMats = [], skyline, skyLit;
 const TILE = 2400, TILES = [];
 const tkey = (x, y) => Math.floor(x / TILE) * 1000 + Math.floor(y / TILE);
 function tileGeo(map, x, y) { const k = tkey(x, y); let g = map.get(k); if (!g) map.set(k, g = GB()); return g; }
-function addMesh(geo, mat, shadow, recv) { if (!geo.p.length) return null; const b = toGeo(geo), m = new THREE.Mesh(b, mat); m.castShadow = !!shadow; m.receiveShadow = recv !== false; scene.add(m); const s = b.boundingSphere; TILES.push({ m, x: s.center.x, z: s.center.z, r: s.radius }); return m; }
+function addMesh(geo, mat, shadow, recv) { if (!geo.p.length) return null; const b = freeCorners(toGeo(geo)), m = new THREE.Mesh(b, mat); m.castShadow = !!shadow; m.receiveShadow = recv !== false; scene.add(m); const s = b.boundingSphere; TILES.push({ m, x: s.center.x, z: s.center.z, r: s.radius }); return m; }
 // one instanced mesh per tile, so culling works on trees, lamps and furniture too
 function tiledInstances(geo, mat, items, place, shadow, lodGeo, maxD, cell) {
   const T2 = cell || (maxD ? 1200 : TILE), by = new Map(); for (const it of items) { const k = Math.floor(it[0] / T2) * 1000 + Math.floor(it[1] / T2); let a = by.get(k); if (!a) by.set(k, a = []); a.push(it); }
@@ -631,7 +648,7 @@ function buildStatic() {
 
   // shop fronts: awnings and name boards from one texture atlas
   const names = [...new Set(awnings.map(a => a.name))], CW = 512, CH = 72, cols = 4, rows = Math.ceil(names.length / cols);
-  const half = matchMedia('(pointer: coarse)').matches ? .5 : 1, atlas = canvasTex(CW * cols * half, CH * rows * half, x => { x.scale(half, half); x.fillStyle = '#16181c'; x.fillRect(0, 0, CW * cols, CH * rows);
+  const half = PHONE ? .5 : 1, atlas = canvasTex(CW * cols * half, CH * rows * half, x => { x.scale(half, half); x.fillStyle = '#16181c'; x.fillRect(0, 0, CW * cols, CH * rows);
     names.forEach((n, i) => { const X = (i % cols) * CW, Y = (i / cols | 0) * CH, hue = [...n].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 6; x.fillStyle = ['#f4efe4', '#ffd23f', '#7fd3ff', '#ff8f8f', '#9cf2b8', '#ffb46b'][hue];
       x.font = `800 ${n.length > 14 ? 34 : 44}px Outfit, Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, X + CW / 2, Y + CH / 2 + 2, CW - 20); }); });
   const sg = GB(), ag = GB(), signMat = nearFade(new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true }), 34, 52); signGlowMats.push(signMat);
@@ -1095,7 +1112,7 @@ function buildTileGeo(key) {
 const TB = new Map();   // built tiles: key -> the meshes in it
 function buildTile(key) { const n0 = scene.children.length, t0 = TILES.length; buildTileGeo(key); buildFurniture(key); TB.set(key, { objs: scene.children.slice(n0), tl: TILES.slice(t0) }); }
 function dropTile(key) { const r = TB.get(key); if (!r) return; FT.delete(key); for (const o of r.objs) { scene.remove(o); if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); } const dead = new Set(r.tl); for (let i = TILES.length - 1; i >= 0; i--) if (dead.has(TILES[i])) TILES.splice(i, 1); TB.delete(key); }
-const LOAD_R = 4700, DROP_R = 6400; let streamT = 0;
+export const LOAD_R = PHONE ? 4000 : 4700; const DROP_R = PHONE ? 5200 : 6400; let streamT = 0;   // (on a phone the haze closes at 3400)
 // build the tiles near (x, y): all of them now (startup, teleports) or one per call while playing
 export function streamCity(x, y, all) {
   const want = [], t0 = Math.floor((x - LOAD_R) / TILE), t1 = Math.floor((x + LOAD_R) / TILE), u0 = Math.floor((y - LOAD_R) / TILE), u1 = Math.floor((y + LOAD_R) / TILE), dTile = (i, j) => Math.hypot(Math.max(0, i * TILE - x, x - (i + 1) * TILE), Math.max(0, j * TILE - y, y - (j + 1) * TILE));
@@ -1116,8 +1133,8 @@ function cullTiles(raw) { tileT -= raw; if (tileT > 0) return; tileT = .25; cons
 const SKY_MARKS = [   // [name, x, y in metres from the centre (y grows southward)]
   ['tower', 1000, 2144], ['stadium', -804, 2366], ['furnace', 520, 3350], ['gasometer', 760, 3330], ['steelworks', 1900, -1500], ['port', -1750, -1850], ['turbines', -600, -9500]];
 function skyPaint(lights) {
-  return canvasTex(4096, 512, x => {
-    x.clearRect(0, 0, 4096, 512); const B = 302, bearing = (mx, my) => ((Math.atan2(mx - 100, my) / TAU) % 1 + 1) % 1 * 4096;
+  const Q = PHONE ? .5 : 1; return canvasTex(4096 * Q, 512 * Q, x => {
+    x.scale(Q, Q); x.clearRect(0, 0, 4096, 512); const B = 302, bearing = (mx, my) => ((Math.atan2(mx - 100, my) / TAU) % 1 + 1) % 1 * 4096;
     const onMap = (mx, my) => mx > CD.X0 && mx < CD.X0 + CD.WX / K && my > CD.Y0 && my < CD.Y0 + CD.WY / K;
     let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
     const at = (name, f) => { const m = SKY_MARKS.find(q => q[0] === name); if (m && !onMap(m[1], m[2])) f(bearing(m[1], m[2])); };

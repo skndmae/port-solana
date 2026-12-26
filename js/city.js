@@ -10,12 +10,23 @@ export const M2U = K;   // game units per real metre on the ground
 const clampv = (v, a, b) => v < a ? a : v > b ? b : v;
 
 /* ---------- uniform grids ---------- */
-function makeGrid(cell) { const nx = Math.ceil(WX / cell) + 2, ny = Math.ceil(WY / cell) + 2; return { cell, nx, ny, c: new Array(nx * ny) }; }
-function gAdd(g, x0, y0, x1, y1, v) {
-  const C = g.cell, i0 = clampv(Math.floor(x0 / C), 0, g.nx - 1), i1 = clampv(Math.floor(x1 / C), 0, g.nx - 1), j0 = clampv(Math.floor(y0 / C), 0, g.ny - 1), j1 = clampv(Math.floor(y1 / C), 0, g.ny - 1);
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * g.nx + i; (g.c[k] || (g.c[k] = [])).push(v); }
+// A grid is packed into two plain rows of numbers instead of a little list for every square: there are more than a million squares,
+// and on a phone those lists needed more memory than the rest of the city put together. each(add) names everything that belongs in
+// it as add(x0, y0, x1, y1, number); it runs twice, once to count and once to fill in. Whatever comes later (a barge) goes to `more`
+function makeGrid(cell, each, nx = Math.ceil(WX / cell) + 2, ny = Math.ceil(WY / cell) + 2) {
+  const n = nx * ny, off = new Uint32Array(n + 1), last = new Int32Array(n), g = { cell, nx, ny, off, val: null, more: null }, over = (x0, y0, x1, y1, v, f) => {
+    const i0 = clampv(Math.floor(x0 / cell), 0, nx - 1), i1 = clampv(Math.floor(x1 / cell), 0, nx - 1), j0 = clampv(Math.floor(y0 / cell), 0, ny - 1), j1 = clampv(Math.floor(y1 / cell), 0, ny - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * nx + i; if (last[k] === v) continue; last[k] = v; f(k, v); } };   // (once per square)
+  g.over = over; last.fill(-1); each((x0, y0, x1, y1, v) => over(x0, y0, x1, y1, v, k => { off[k + 1]++; })); for (let k = 0; k < n; k++) off[k + 1] += off[k];
+  const val = g.val = new Uint32Array(off[n]), at = off.slice(0, n); last.fill(-1); each((x0, y0, x1, y1, v) => over(x0, y0, x1, y1, v, k => { val[at[k]++] = v; })); g.over = null; return g;
 }
-function gAt(g, x, y) { const i = Math.floor(x / g.cell), j = Math.floor(y / g.cell); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return null; return g.c[j * g.nx + i] || null; }
+function gAdd(g, x0, y0, x1, y1, v) {
+  const C = g.cell, i0 = clampv(Math.floor(x0 / C), 0, g.nx - 1), i1 = clampv(Math.floor(x1 / C), 0, g.nx - 1), j0 = clampv(Math.floor(y0 / C), 0, g.ny - 1), j1 = clampv(Math.floor(y1 / C), 0, g.ny - 1); if (!g.more) g.more = new Map();
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * g.nx + i, L = g.more.get(k); if (L) L.push(v); else g.more.set(k, [v]); }
+}
+// which square a point is in (-1: outside), and the things in it one after the other (-1: that was all)
+function gSq(g, x, y) { const i = Math.floor(x / g.cell), j = Math.floor(y / g.cell); return i < 0 || j < 0 || i >= g.nx || j >= g.ny ? -1 : j * g.nx + i; }
+function gIt(g, k, q) { if (k < 0) return -1; const a = g.off[k] + q, e = g.off[k + 1]; if (a < e) return g.val[a]; const L = g.more && g.more.get(k); return L && a - e < L.length ? L[a - e] : -1; }
 
 /* ---------- polygon sets with an exact inside test (parity, local to one grid cell) ---------- */
 function segX(ax, ay, bx, by, cx, cy, dx, dy) {
@@ -31,8 +42,7 @@ function PolySet(rings, cell, margin) {
   let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9; for (let i = 0; i < ed.length; i += 2) { bx0 = Math.min(bx0, ed[i]); bx1 = Math.max(bx1, ed[i]); by0 = Math.min(by0, ed[i + 1]); by1 = Math.max(by1, ed[i + 1]); }
   if (!ne) { bx0 = by0 = 0; bx1 = by1 = cell; }
   const ox = Math.floor((bx0 - m) / cell) * cell - cell, oy = Math.floor((by0 - m) / cell) * cell - cell;
-  const g = { cell, nx: Math.ceil((bx1 + m - ox) / cell) + 2, ny: Math.ceil((by1 + m - oy) / cell) + 2 }; g.c = new Array(g.nx * g.ny);
-  for (let e = 0; e < ne; e++) { const o = e * 4; gAdd(g, Math.min(ed[o], ed[o + 2]) - m - ox, Math.min(ed[o + 1], ed[o + 3]) - m - oy, Math.max(ed[o], ed[o + 2]) + m - ox, Math.max(ed[o + 1], ed[o + 3]) + m - oy, e); }
+  const g = makeGrid(cell, add => { for (let e = 0; e < ne; e++) { const o = e * 4; add(Math.min(ed[o], ed[o + 2]) - m - ox, Math.min(ed[o + 1], ed[o + 3]) - m - oy, Math.max(ed[o], ed[o + 2]) + m - ox, Math.max(ed[o + 1], ed[o + 3]) + m - oy, e); } }, Math.ceil((bx1 + m - ox) / cell) + 2, Math.ceil((by1 + m - oy) / cell) + 2);
   // inside state at every cell centre, from one horizontal scanline per row of cells
   const st = new Uint8Array(g.nx * g.ny), rows = Array.from({ length: g.ny }, () => []);
   for (let e = 0; e < ne; e++) { const o = e * 4, y0 = Math.min(ed[o + 1], ed[o + 3]) - oy, y1 = Math.max(ed[o + 1], ed[o + 3]) - oy; for (let j = Math.max(0, Math.ceil(y0 / cell - .5)); j <= Math.min(g.ny - 1, Math.floor(y1 / cell - .5)); j++) rows[j].push(e); }
@@ -46,15 +56,15 @@ function PolySet(rings, cell, margin) {
     ed, g,
     inside(x, y) {
       const i = Math.floor((x - ox) / cell), j = Math.floor((y - oy) / cell); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return false;
-      const k = j * g.nx + i, list = g.c[k]; let s = st[k]; if (!list) return s === 1;
+      const k = j * g.nx + i; let s = st[k];
       const cx = ox + (i + .5) * cell, cy = oy + (j + .5) * cell;
-      for (const e of list) { const o = e * 4; if (segX(x, y, cx, cy, ed[o], ed[o + 1], ed[o + 2], ed[o + 3])) s ^= 1; }
+      for (let q = g.off[k], n = g.off[k + 1]; q < n; q++) { const o = g.val[q] * 4; if (segX(x, y, cx, cy, ed[o], ed[o + 1], ed[o + 2], ed[o + 3])) s ^= 1; }
       return s === 1;
     },
     // nearest boundary point among edges filed in this cell (within the margin)
     nearest(x, y) {
-      const list = gAt(g, x - ox, y - oy); if (!list) return null; let bd = 1e18, qx = 0, qy = 0;
-      for (const e of list) { const o = e * 4, ax = ed[o], ay = ed[o + 1], dx = ed[o + 2] - ax, dy = ed[o + 3] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } }
+      const k = gSq(g, x - ox, y - oy); if (k < 0 || g.off[k] === g.off[k + 1]) return null; let bd = 1e18, qx = 0, qy = 0;
+      for (let q = g.off[k], n = g.off[k + 1]; q < n; q++) { const o = g.val[q] * 4, ax = ed[o], ay = ed[o + 1], dx = ed[o + 2] - ax, dy = ed[o + 3] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } }
       return [qx, qy, Math.sqrt(bd)];
     },
   };
@@ -71,13 +81,13 @@ export function groundH(x, y) { const z = inn(x, y); return z ? z.floor(x, y) : 
 
 /* ---------- solids: buildings, the railway embankment, trees and furniture ---------- */
 export const BLD = [];
-const BG = makeGrid(128);
+let BG = null;
 // The buildings are the land registry's (tools/city/official/buildings.py): whole tenths of a unit, points relative to the first corner.
 // A few landmarks the game builds on keep their older record (bldsOld).
 const abs = (r, x, y) => { const o = new Array(r.length); for (let i = 0; i < r.length; i += 2) { o[i] = (x + r[i]) / 10; o[i + 1] = (y + r[i + 1]) / 10; } return o; };
 const bounds = o => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = o.ring; for (let i = 0; i < r.length; i += 2) { if (r[i] < x0) x0 = r[i]; if (r[i] > x1) x1 = r[i]; if (r[i + 1] < y0) y0 = r[i + 1]; if (r[i + 1] > y1) y1 = r[i + 1]; }
   o.x0 = x0; o.y0 = y0; o.x1 = x1; o.y1 = y1; o.cx = (x0 + x1) / 2; o.cy = (y0 + y1) / 2; return o; };
-const addBuilding = o => { BLD.push(o); if ((o.flags & 2) && o.base < 22) gAdd(BG, o.x0 - 34, o.y0 - 34, o.x1 + 34, o.y1 + 34, o.id); };
+const solid = o => (o.flags & 2) && o.base < 22, addBuilding = o => { BLD.push(o); if (BG && solid(o)) gAdd(BG, o.x0 - 34, o.y0 - 34, o.x1 + 34, o.y1 + 34, o.id); };
 // something solid that is not on the map (a stack of containers, a barge): people, cars, bullets and guards' eyes stop at it. sets.js draws it
 export function addProp(ring, top) { const o = bounds({ id: BLD.length, style: 0, wall: 0, roof: 0, kind: 8, base: 0, eave: top, rt: 0, flags: 2, name: '', ring, holes: [], et: null, ef: '', tris: null, top, prop: 1 }); addBuilding(o); return o; }
 export const KIND = { home: 1, garage: 2, roof: 3, hall: 4, office: 5, public: 6, church: 7, shed: 8, tank: 9 };
@@ -99,6 +109,7 @@ for (const b of CD.bldsOld || []) {
   if (/Dortmunder U/.test(o.name)) { o.eave = 46 * HK; o.top = Math.max(o.top, o.eave); }
   addBuilding(o);
 }
+BG = makeGrid(128, add => { for (const o of BLD) if (solid(o)) add(o.x0 - 34, o.y0 - 34, o.x1 + 34, o.y1 + 34, o.id); }); CD.blds = CD.bldsOld = null;
 // the roof as triangles [x, y, height] * 3, worked out when a square of the city is built
 export function roofTris(b) { if (b.tris || !b.rv) return b.tris; const V = b.rv, o = new Array(b.ri.length * 3); let k = 0; for (const i of b.ri) { o[k++] = (b.ox + V[i * 3]) / 10; o[k++] = (b.oy + V[i * 3 + 1]) / 10; o[k++] = V[i * 3 + 2] / 10; } return o; }
 function pipRing(r, x, y) { let c = false; const n = r.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], yi = r[i * 2 + 1], xj = r[j * 2], yj = r[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
@@ -108,7 +119,7 @@ function nearEdge(b, x, y) {
   for (const r of [b.ring, ...b.holes]) { const n = r.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2], ay = r[i * 2 + 1], dx = r[j * 2] - ax, dy = r[j * 2 + 1] - ay, l2 = dx * dx + dy * dy, t = l2 > 0 ? clampv(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1) : 0, px = ax + dx * t, py = ay + dy * t, d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; qx = px; qy = py; } } }
   return [qx, qy, Math.sqrt(bd)];
 }
-export function buildingAt(x, y) { const z = inn(x, y); if (z) return z.block(x, y) ? WALL_IN : null; const L = gAt(BG, x, y); if (L) for (const id of L) if (inBuilding(BLD[id], x, y)) return BLD[id]; return null; }
+export function buildingAt(x, y) { const z = inn(x, y); if (z) return z.block(x, y) ? WALL_IN : null; const k = gSq(BG, x, y); for (let q = 0, id; (id = gIt(BG, k, q)) >= 0; q++) if (inBuilding(BLD[id], x, y)) return BLD[id]; return null; }
 const EMBS = PolySet(ringsOf(CD.emb), 64, 40), DECK = PolySet(ringsOf(CD.deck), 64, 0);
 // on top of the railway embankment or one of its bridges
 export const onEmbankment = (x, y) => EMBS.inside(x, y) || DECK.inside(x, y);
@@ -122,8 +133,8 @@ function waterPush(px, py, r) {
   return push1(px, py, r, q, ins);
 }
 // round obstacles (tree trunks, benches, shelters, fountains)
-const CG = makeGrid(128), CIRC = [];
-export function addCircle(x, y, r) { CIRC.push([x, y, r]); gAdd(CG, x - r - 30, y - r - 30, x + r + 30, y + r + 30, CIRC.length - 1); }
+const CIRC = [], round = (add, [x, y, r], i) => add(x - r - 30, y - r - 30, x + r + 30, y + r + 30, i); let CG = null;
+export function addCircle(x, y, r) { CIRC.push([x, y, r]); if (CG) round((...a) => gAdd(CG, ...a), CIRC[CIRC.length - 1], CIRC.length - 1); }
 for (let i = 0; i < CD.trees.length; i += 2) addCircle(CD.trees[i], CD.trees[i + 1], 3.4);
 for (let i = 0; i < CD.founts.length; i += 2) addCircle(CD.founts[i], CD.founts[i + 1], 13);
 
@@ -135,13 +146,13 @@ function push1(px, py, r, q, inside) {
 export function pushOut(x, y, r) {
   const z = inn(x, y); if (z) return z.push(x, y, r);
   let ox = 0, oy = 0, hit = false;
-  const L = gAt(BG, x, y);
-  if (L) for (const id of L) { const b = BLD[id], px = x + ox, py = y + oy; if (px < b.x0 - r || px > b.x1 + r || py < b.y0 - r || py > b.y1 + r) continue;
+  const k = gSq(BG, x, y);
+  for (let q = 0, id; (id = gIt(BG, k, q)) >= 0; q++) { const b = BLD[id], px = x + ox, py = y + oy; if (px < b.x0 - r || px > b.x1 + r || py < b.y0 - r || py > b.y1 + r) continue;
     const s = push1(px, py, r, nearEdge(b, px, py), inBuilding(b, px, py)); if (s) { ox += s[0]; oy += s[1]; hit = true; } }
   { const px = x + ox, py = y + oy, q = EMBS.nearest(px, py); if (q) { const s = push1(px, py, r, q, EMBS.inside(px, py)); if (s) { ox += s[0]; oy += s[1]; hit = true; } } }
   { const s = waterPush(x + ox, y + oy, r); if (s) { ox += s[0]; oy += s[1]; hit = true; } }
-  const C = gAt(CG, x, y);
-  if (C) for (const k of C) { const c = CIRC[k], dx = x + ox - c[0], dy = y + oy - c[1], d = Math.hypot(dx, dy), m = c[2] + r; if (d < m && d > 1e-4) { ox += dx / d * (m - d); oy += dy / d * (m - d); hit = true; } }
+  const u = gSq(CG, x, y);
+  for (let q = 0, id; (id = gIt(CG, u, q)) >= 0; q++) { const c = CIRC[id], dx = x + ox - c[0], dy = y + oy - c[1], d = Math.hypot(dx, dy), m = c[2] + r; if (d < m && d > 1e-4) { ox += dx / d * (m - d); oy += dy / d * (m - d); hit = true; } }
   const lf = landFix(x + ox, y + oy, r); if (lf) { ox += lf[0]; oy += lf[1]; hit = true; }
   return hit ? [ox, oy] : null;
 }
@@ -152,7 +163,7 @@ export function landFix(x, y, r) {
 // is there something solid at this point and height (bullets, flying cars)
 export function solidAt3(x, y, h) {
   const z = inn(x, y); if (z) return z.solid(x, y, h);
-  const L = gAt(BG, x, y); if (L) for (const id of L) { const b = BLD[id]; if (h < b.top + 4 && inBuilding(b, x, y)) return true; }
+  const k = gSq(BG, x, y); for (let q = 0, id; (id = gIt(BG, k, q)) >= 0; q++) { const b = BLD[id]; if (h < b.top + 4 && inBuilding(b, x, y)) return true; }
   if (h < EMB + KERB && EMBS.inside(x, y)) return true;
   return false;
 }
@@ -184,15 +195,15 @@ export function lineProj(e, x, y) {
     if (d < bd) { bd = d; bs = C[i] + t * (C[i + 1] - C[i]); const l = Math.sqrt(l2); bo = ((x - ax) * -dy + (y - ay) * dx) / l; } }
   return [bs, bo, bd];
 }
-function lineGrid(edges, cell) { const g = makeGrid(cell); edges.forEach((e, k) => { const P = e.pts; for (let i = 0; i < P.length / 2 - 1; i++) gAdd(g, Math.min(P[i * 2], P[i * 2 + 2]) - 8, Math.min(P[i * 2 + 1], P[i * 2 + 3]) - 8, Math.max(P[i * 2], P[i * 2 + 2]) + 8, Math.max(P[i * 2 + 1], P[i * 2 + 3]) + 8, k); }); for (let i = 0; i < g.c.length; i++) if (g.c[i]) g.c[i] = [...new Set(g.c[i])]; return g; }
+const lineGrid = (edges, cell) => makeGrid(cell, add => edges.forEach((e, k) => { const P = e.pts; for (let i = 0; i < P.length / 2 - 1; i++) add(Math.min(P[i * 2], P[i * 2 + 2]) - 8, Math.min(P[i * 2 + 1], P[i * 2 + 3]) - 8, Math.max(P[i * 2], P[i * 2 + 2]) + 8, Math.max(P[i * 2 + 1], P[i * 2 + 3]) + 8, k); }));
 function nearestLine(g, edges, x, y, maxD, ok) {
   let best = null, bd = maxD * maxD; const C = g.cell, R = Math.ceil(maxD / C);
   const i0 = Math.floor(x / C), j0 = Math.floor(y / C);
   for (let r = 0; r <= R; r++) {
     for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) {
       if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;
-      const L = g.c[j * g.nx + i]; if (!L) continue;
-      for (const k of L) { const e = edges[k]; if (ok && !ok(e)) continue; if (x < e.x0 - 40 - Math.sqrt(bd) || x > e.x1 + 40 + Math.sqrt(bd) || y < e.y0 - 40 - Math.sqrt(bd) || y > e.y1 + 40 + Math.sqrt(bd)) continue; const p = lineProj(e, x, y); if (p[2] < bd) { bd = p[2]; best = { e, s: p[0], off: p[1], d: Math.sqrt(p[2]) }; } }
+      const c = j * g.nx + i;
+      for (let q = g.off[c], n = g.off[c + 1]; q < n; q++) { const e = edges[g.val[q]]; if (ok && !ok(e)) continue; if (x < e.x0 - 40 - Math.sqrt(bd) || x > e.x1 + 40 + Math.sqrt(bd) || y < e.y0 - 40 - Math.sqrt(bd) || y > e.y1 + 40 + Math.sqrt(bd)) continue; const p = lineProj(e, x, y); if (p[2] < bd) { bd = p[2]; best = { e, s: p[0], off: p[1], d: Math.sqrt(p[2]) }; } }
     }
     if (best && best.d < (r - 0.5) * C) break;
   }
@@ -247,7 +258,7 @@ for (const e of RE) {
 }
 const RG = lineGrid(RE, 160);
 export function nearestRoad(x, y, maxD, ok) { return nearestLine(RG, RE, x, y, maxD || 400, ok || (e => e.drive)); }
-export const roadName = e => e.name;
+export const roadName = e => e.name; CD.rn = CD.roads = null;
 
 /* ---------- footpaths ---------- */
 // kinds: 0 pavement, 1 pedestrian street, 2 crossing, 3 steps, 4 path, 5 living street
@@ -268,7 +279,7 @@ const ZEBRAS = [-1311,-593,-1109,264,-1008,811,-964,-476,-962,-473,-959,-469,-90
   const paint = (x, y, l) => { if (!l) { let bd = 8 * K; for (const q of L) { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; l = q; } } if (!l) return; } S.push([l.x, l.y]); for (const q of L) if (Math.abs(q.x - l.x) < 9 * K && Math.abs(q.y - l.y) < 9 * K && Math.abs(Math.sin(q.a - l.a)) < .4 && Math.abs((q.x - l.x) * -Math.sin(l.a) + (q.y - l.y) * Math.cos(l.a)) < 1.8 * K) q.e.zebra = true; };
   const X0 = CD.X0 ?? -1147, Y0 = CD.Y0 ?? -940; for (let i = 0; i < ZEBRAS.length; i += 2) paint((ZEBRAS[i] - X0) * K, (ZEBRAS[i + 1] - Y0) * K);
   for (const l of L) { const mx = l.x / K + X0, my = l.y / K + Y0; if (Math.abs(mx) < 1143 && Math.abs(my) < 940) continue; if ((l.e.i * 7919 + 13) % 100 < 5 && !S.some(s => Math.hypot(s[0] - l.x, s[1] - l.y) < 70 * K)) paint(l.x, l.y, l); } }
-const WG = lineGrid(WE, 128);
+const WG = lineGrid(WE, 128); CD.wn = CD.walk = null;   // (everything read so far lives on in RE, WE and BLD: the raw lists can go)
 export function nearestWalk(x, y, maxD, ok) { const f = ok || (e => e.kind !== 2 && e.len > 4); return nearestLine(WG, WE, x, y, maxD || 300, e => !e.blocked && f(e)); }
 // can people step onto this crossing now
 export const walkGreen = (e, T) => !(e.kind === 2 && e.ctrl >= 0) || lightState(e.ctrl, e.grp, T) === 2;
@@ -289,6 +300,7 @@ for (let i = 0; i < CD.lamps.length; i += 2) if (!buildingAt(CD.lamps[i], CD.lam
 for (let i = 0; i < CD.founts.length; i += 2) FOUNTS.push([CD.founts[i], CD.founts[i + 1]]);
 for (let i = 0; i < CD.ents.length; i += 2) ENTS.push([CD.ents[i], CD.ents[i + 1]]);
 for (const b of BENCHES) addCircle(b.x, b.y, 5.5);
+CG = makeGrid(128, add => CIRC.forEach((c, i) => round(add, c, i)));
 export const findBuilding = name => BLD.find(b => b.name === name) || BLD.find(b => b.name.includes(name)) || null;
 export const findStop = name => STOPS.find(s => s.name === name) || null;
 // metres east and south of the Reinoldikirche-ish map origin, to game units (for hand-placed spots)

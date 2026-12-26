@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { scene, camera, GQ, canvasTex } from './gfx.js';
+import { scene, camera, GQ, canvasTex, PHONE, freePictures } from './gfx.js';
 import { G, groundH, dist } from './core.js';
 import { pedPoseMode } from './people.js';
 import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
@@ -112,7 +112,7 @@ async function loadTemplate(name) {
     const json = await fetch(DIR + name + '.gltf.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); const made = [];
     for (const list of [json.buffers || [], json.images || []]) for (const it of list) if (it.uri && it.uri.startsWith('data:')) { it.uri = toBlobUrl(it.uri); made.push(it.uri); }
     t1 = performance.now(); const g = await loader.parseAsync(json, ''); setTimeout(() => made.forEach(u => URL.revokeObjectURL(u)), 4000);
-    t2 = performance.now(); templates.set(name, prepTemplate(name, g)); times.push([Math.round(t1 - t0), Math.round(t2 - t1), Math.round(performance.now() - t2)]);
+    t2 = performance.now(); freePictures(g.scene); templates.set(name, prepTemplate(name, g)); times.push([Math.round(t1 - t0), Math.round(t2 - t1), Math.round(performance.now() - t2)]);
   } catch (e) { broken.add(name); console.warn('person failed', name, e); index = index.filter(m => m.n !== name); }
   loading.delete(name);
 }
@@ -173,7 +173,7 @@ function pump(L) {
 }
 function dropTemplate(t) { for (let i = actors.length - 1; i >= 0; i--) if (actors[i].t === t) { if (actors[i].ped) release(actors[i]); scrap(actors[i]); actors.splice(i, 1); }
   t.root.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { if (m.map) m.map.dispose(); m.dispose(); } } }); templates.delete(t.name); }
-const LIMITS = { low: { n: 8, r: 300, cache: 12 }, medium: { n: 16, r: 440, cache: 22 }, high: { n: 26, r: 580, cache: 36 } };
+const LIMITS = { low: { n: 8, r: 300, cache: 12 }, medium: { n: 16, r: 440, cache: PHONE ? 14 : 22 }, high: { n: 26, r: 580, cache: PHONE ? 18 : 36 } };
 
 function applyPose(a, name, w) {
   const P = a.t.poses[name]; if (!P || w <= 0) return; const rootQ = a.model.getWorldQuaternion(new THREE.Quaternion()).invert(), pq = new THREE.Quaternion(), loc = new THREE.Quaternion();

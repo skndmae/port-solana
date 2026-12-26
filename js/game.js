@@ -122,6 +122,10 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 export function stopInputs() { for (const k in keys) keys[k] = false; touch.jx = touch.jy = 0; touch.jid = null; touch.brake = touch.drift = touch.horn = false; drag.id = null; knobAt(0, 0); document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
 function knobAt(x, y) { knob.style.transform = `translate(${x * 46}px,${y * 46}px)`; }
+// the browser keeps its hands off: dragging down on the picture never means "load the page again", and a thumb that starts at the
+// very edge of a phone does not swipe back to the page before
+cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+cv.addEventListener('touchstart', e => { const x = e.changedTouches[0].clientX; if (x < 28 || x > innerWidth - 28) e.preventDefault(); }, { passive: false });
 cv.addEventListener('pointerdown', e => {
   if (G.state === 'cut') { nextLine(); return; } if (G.state !== 'play') return;
   if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && touch.jid === null) { touch.jid = e.pointerId; const r = joy.getBoundingClientRect(); touch.ox = r.left + r.width / 2; touch.oy = r.top + r.height / 2; if (Math.hypot(e.clientX - touch.ox, e.clientY - touch.oy) > 90) { touch.ox = e.clientX; touch.oy = e.clientY; } moveJoy(e); }
@@ -868,18 +872,29 @@ function startOver() {
   Object.assign(G, freshKit(), { story: 0, mask: false, load: false, photos: {}, selfies: 0, stam: 100 }); G.shellsGot.clear(); player.surr = false; if (player.car) player.car.driver = null;
   loadStory(null); G.sid = STORY[0].id; ownCar(); $('#pause').classList.add('hide'); save(); arrive(); toast('Fresh start in Port Solana', 3);
 }
-export function startGame(ci) {
+// where you are, in a few words (here.js writes it down): the spot, the time of day, what you drive, who is with you, and how far the job is
+export function here() {
+  const q = ppos(), z = INN.z && (typeof INN.z.exit === 'function' ? INN.z.exit() : INN.z.exit), p = z || q, c = player.mode === 'car' ? player.car : null, M = G.mission && !G.mission.def.side ? { def: G.mission.def, ck: G.mission.ck } : retry;
+  return { ci: G.ci, x: Math.round(p.x), y: Math.round(p.y), a: +(c ? c.a : player.a).toFixed(2), h: +G.hour.toFixed(2), pal: COMP.on ? 1 : 0, car: c && CT[c.type] && c.type !== 'police' && !Object.values(VEH).includes(c) ? [c.type, c.col, c.name] : null, m: M ? M.def.id : null, ck: M ? M.ck : null };
+}
+// and back there, after the phone has closed the game in between
+function comeBack(r) {
+  emptyStreet(); G.hour = r.h; respawn(r.x, r.y, r.a); clear(player, 6); streamCity(player.x, player.y, true); G.state = 'play'; PIA.ph = 'off'; PIA.pend = r.auto || r.m || window.__noPia ? -1 : 99; PIA.at = G.T + 2.2; if (r.pal) joinPal(player.x + 12, player.y + 8);
+  const d = STORY[G.story]; if (r.m && r.ck && d && d.id === r.m) { startAgain({ def: d, ck: r.ck }); return; }
+  if (r.car && CT[r.car[0]]) { const c = makeCar(r.car[0], r.x, r.y, r.a, r.car[1]); c.name = r.car[2]; G.cars.push(c); enterCar(c, true); }
+}
+export function startGame(ci, back) {
   initBody();
   G.ci = ci; G.scene = false; const s = load(); if (s) { G.cash = s.cash || 0; G.story = (s.story || 0) + (s.sv ? 0 : s.story ? 1 : 0); if (G.story > STORY.length) G.story = STORY.length; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; if (s.view) Object.assign(G.view, s.view); loadStory(s.st); if (s.sid) { const i = STORY.findIndex(d => d.id === s.sid); if (i >= 0) G.story = i; } } else { G.cash = freshKit().cash; loadStory(null); }
   G.sid = STORY[G.story] ? STORY[G.story].id : null; ownCar();
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');
-  arrive(); setTimeout(() => toast(s ? 'Welcome back to Port Solana' : 'Welcome to Port Solana', 3), 700); refreshChatter(true);
+  if (back) comeBack(back); else arrive(); if (!back || !back.auto) setTimeout(() => toast(s ? 'Welcome back to Port Solana' : 'Welcome to Port Solana', 3), 700); refreshChatter(true);
 }
 // off the train at the main station, two in the afternoon, with an empty street around you
+function emptyStreet() { for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = []; maeHome(); }   // gone frees their benches and spots
 function arrive() {
-  for (const c of G.cars.slice()) if (c.driver === 'npc') removeCar(c); G.cars = G.cars.filter(x => !x.gone); for (const p of G.peds) p.gone = true; G.peds = []; G.dogs = [];   // gone frees their benches and spots
-  maeHome(); G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
+  emptyStreet(); G.hour = 14; respawn(SPAWN.x, SPAWN.y, SPAWN.a); G.state = 'play'; try { cv.focus({ preventScroll: true }); } catch (_) { }
   PIA.ph = 'off'; PIA.pend = window.__noPia ? -1 : G.story === 0 ? 0 : 99; PIA.at = G.T + 2.2;   // every start: Pia brings cookies at the station first (99: a welcome back)
 }
 // your own car waits at your flat
