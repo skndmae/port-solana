@@ -56,7 +56,7 @@ export function midnight(S, r = road(S)) {
   const has = n => S.allies.includes(n), vossDead = S.dead.includes('Voss'), out = [];
   if (r === 'mae') out.push({ l: 'Give the deed back to Mae', end: 'home' });
   if (r === 'own') out.push({ l: 'Bring the deed to Mae', end: 'home', ok: S.mae >= 50, why: 'Mae does not trust you enough' });
-  if (r === 'mae' || r === 'own') out.push({ l: 'Put everything on the U Tower screen', end: 'headline', ok: has('Ilka') && !vossDead, why: vossDead ? 'Voss can not stand trial any more' : 'You need Ilka for that' });
+  if (r === 'mae' || r === 'own') out.push({ l: 'Put everything on the U Tower screen', end: 'headline', ok: has('Ilka') && !vossDead, why: vossDead ? 'Voss cannot stand trial any more' : 'You need Ilka for that' });
   if (r === 'voss') { out.push({ l: 'Stay loyal to Voss', end: 'crown', v: 'right hand', ok: !vossDead, why: 'Voss is gone' }); out.push({ l: 'Turn on Voss and take it all', end: 'crown', v: 'on top' }); }
   if (r === 'own' || r === 'voss') out.push({ l: 'Take the money and run', end: 'train' });
   if (r) out.push({ l: 'Walk into the police station and take the blame', end: 'fall', ok: S.file >= 5, why: 'Brandt has too little on you for that' });

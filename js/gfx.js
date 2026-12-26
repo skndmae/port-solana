@@ -381,6 +381,7 @@ M.yard = new THREE.MeshStandardMaterial({ vertexColors: true, map: groundTex, ro
 surfaceFx(M.yard, 2); snowFx(M.yard, 'yard');
 new THREE.TextureLoader().load('assets/tex/ground.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; t.onUpdate = () => { t.source.data = null; }; GROUNDMAP.value = t; GROUNDON.value = 1; });
 M.plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: 0 });
+M.rail = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });   // (steel, and never any snow on it)
 M.sign = new THREE.MeshBasicMaterial({ vertexColors: true });
 M.lampHead = new THREE.MeshBasicMaterial({ color: 0x333333 });
 M.dash = new THREE.MeshStandardMaterial({ color: 0xf2cf5b, roughness: .8 });
@@ -484,7 +485,7 @@ export function initGfx(canvas) {
   pmrem = new THREE.PMREMGenerator(renderer); loadReflections(); REFL.add(M.bldA); REFL.add(M.bldB); REFL.add(M.bldC); REFL.add(M.bldD); REFL.add(M.bldE); REFL.add(M.shop); REFL.add(M.church);
   const sc = sun.shadow.camera; sc.near = 20; sc.far = 1800; setShadowSpan(190);
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .9;
-  buildStatic(); landmarks(); spires();
+  buildStatic(); spires();
 }
 // the sun's shadow map covers a square round the player; a smaller square means fewer things to draw into it and sharper shadows
 let shSpan = 190; const AHEAD = 70, SHP = new THREE.Vector3(), _shx = new THREE.Vector3(), _shy = new THREE.Vector3(), _shc = new THREE.Vector3();
@@ -987,14 +988,22 @@ function buildFurniture(key) {
         P0[t].push([p[0], p[1], out]); circle(p[0], p[1], t === 'pillar' ? 6.5 : t === 'bike' ? 4.5 : 2.4);
         if (t === 'bollard') for (const o of [4, 8]) P0.bollard.push([p[0] + Math.cos(c[2]) * o, p[1] + Math.sin(c[2]) * o, out]); } }
     for (const k in FG.furn) if (P0[k].length) tiledInstances(FG.furn[k], k === 'pillar' ? FG.post : M.plain, P0[k], it => put(it[0], groundH(it[0], it[1]), it[1], -it[2] + Math.PI / 2), k === 'pillar', null, k === 'pillar' ? 2000 : 1300); }
-  // railway tracks: sleepers and two rails, each piece in the tile of its middle
-  if (B.rails.length) { const tg = GB(), RAILC = col3('#9aa0a6'), SLP = col3('#4b4540'), KB = KERB;
-    for (const P of B.rails) for (let i = 0; i < P.length / 2 - 1; i++) { const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < .1 || !inside((ax + bx) / 2, (az + bz) / 2)) continue;
-      const ux = dx / l, uz = dz / l, nx = -uz, nz = ux, ya = KB + (onEmbankment(ax, az) ? EMB : 0) + .32, yb = KB + (onEmbankment(bx, bz) ? EMB : 0) + .32;
-      const strip = (o0, o1, dy, c) => { const q = [[ax + nx * o0, ya + dy, az + nz * o0], [bx + nx * o0, yb + dy, bz + nz * o0], [bx + nx * o1, yb + dy, bz + nz * o1], [ax + nx * o1, ya + dy, az + nz * o1]];
-        const s = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]), o = s < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]; for (const k of o) vtx(tg, q[k][0], q[k][1], q[k][2], 0, 1, 0, c, .005, .005); };
-      strip(-1.3 * K, 1.3 * K, 0, SLP); strip(-.78 * K, -.68 * K, 1.3, RAILC); strip(.68 * K, .78 * K, 1.3, RAILC); }
-    addMesh(tg, M.plain, false); }
+  // railway tracks: sleepers and two rails on the ballast. In a street and on paving only the rails, let in flush, each in a dark
+  // strip that the wheels keep free of snow. Every piece belongs to the tile of its middle
+  if (B.rails.length) { const tg = GB(), rg = GB(), RAILC = col3('#a3aab0'), WORN = col3('#7f868c'), SLOT = col3('#43464a'), SLP = col3('#4b4540');
+    for (const P of B.rails) for (let i = 0; i < P.length / 2 - 1; i++) { const ax = P[i * 2], az = P[i * 2 + 1], dx = P[i * 2 + 2] - ax, dz = P[i * 2 + 3] - az, l = Math.hypot(dx, dz); if (l < .1 || !inside(ax + dx / 2, az + dz / 2)) continue;
+      const ux = dx / l, uz = dz / l, nx = -uz, nz = ux, n = Math.max(1, Math.ceil(l / 26)), kind = k => { const x = ax + dx * (k + .5) / n, z = az + dz * (k + .5) / n; return onEmbankment(x, z) ? 2 : railBed(x, z) ? 1 : streetLevel(x, z) ? 0 : -1; };
+      for (let k = 0, e; k < n; k = e) { const q = kind(k); e = k + 1; while (e < n && kind(e) === q) e++; const x0 = ax + dx * k / n, z0 = az + dz * k / n, x1 = ax + dx * e / n, z1 = az + dz * e / n, y = q === 2 ? KERB + EMB : q === 0 ? ROADY : KERB;
+        const strip = (g, o0, o1, h, c) => { const v = [[x0 + nx * o0, z0 + nz * o0], [x1 + nx * o0, z1 + nz * o0], [x1 + nx * o1, z1 + nz * o1], [x0 + nx * o1, z0 + nz * o1]], s = (v[1][1] - v[0][1]) * (v[2][0] - v[0][0]) - (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]); for (const t of s < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) vtx(g, v[t][0], y + h, v[t][1], 0, 1, 0, c, .005, .005); };
+        if (q > 0) { strip(tg, -1.3 * K, 1.3 * K, .32, SLP); for (const m of [-.73, .73]) strip(rg, (m - .05) * K, (m + .05) * K, 1.62, RAILC); }
+        else for (const m of [-.73, .73]) { strip(rg, (m - .13) * K, (m + .13) * K, .1, SLOT); strip(rg, (m - .04) * K, (m + .04) * K, .16, WORN); } } }
+    addMesh(tg, M.ground, false); addMesh(rg, M.rail, false); }
+}
+// the ballast beds of the railway
+let BEDS = null;
+function railBed(x, y) {
+  if (!BEDS) BEDS = CD.rail.map(p => { const r = p[0]; let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); b = Math.min(b, r[i + 1]); c = Math.max(c, r[i]); d = Math.max(d, r[i + 1]); } return [a, b, c, d, p]; });
+  for (const [a, b, c, d, p] of BEDS) { if (x < a || x > c || y < b || y > d) continue; let on = false; for (const r of p) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > y) !== (r[j + 1] > y) && x < (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) on = !on; if (on) return true; } return false;
 }
 // the built tiles whose furniture lies within r of (x, z)
 function nearFT(x, z, r) { const out = []; for (let i = Math.floor((x - r) / TILE); i <= Math.floor((x + r) / TILE); i++) for (let j = Math.floor((z - r) / TILE); j <= Math.floor((z + r) / TILE); j++) { const f = FT.get(i * 1000 + j); if (f) out.push(f); } return out; }
@@ -1412,7 +1421,7 @@ export function updateEnv(dt, raw) {
   streamT -= raw; if (streamT <= 0 && !(INN.z && INN.z.indoor)) { streamT = .12; streamCity(camera.position.x, camera.position.z, false); }
   { const w = INN.z && INN.z.sky || 1; if (w !== skyWide) { skyWide = w; for (const o of [nightDome, stars, skyline, skyLit]) o.scale.setScalar(w); clouds.scale.setScalar(w > 1 ? 5 : 1); clouds.position.y = w > 1 ? 7200 : 1600; moon.scale.set(260 * w, 260 * w, 1); camera.far = w > 1 ? 74000 : 7200; camera.updateProjectionMatrix(); } if (w > 1) { scene.fog.near = INN.z.air ? INN.z.air[0] : 4000; scene.fog.far = (INN.z.air ? INN.z.air[1] : 30000) * (1 - .8 * rainK); } }
   cullTiles(raw); skyline.position.copy(camera.position); skyline.material.color.copy(cA).lerp(cB.set('#ffffff'), .35 * (1 - night)).multiplyScalar(lerp(1, .55, night));
-  skyLit.position.copy(camera.position); skyLit.material.opacity = smooth(.25, .8, night) * (1 - rainK * .7); skyLit.visible = skyLit.material.opacity > .01;
+  skyLit.position.copy(camera.position); skyLit.material.opacity = smooth(.25, .8, night) * (1 - rainK * .7); skyLit.visible = skyWide === 1 && skyLit.material.opacity > .01; skyline.visible = skyWide === 1;   // (from high up you see the real one)
   sky.position.copy(camera.position); nightDome.position.copy(camera.position); stars.position.copy(camera.position); moon.position.copy(camera.position).addScaledVector(moonDir, 4300 * skyWide); clouds.position.x = camera.position.x; clouds.position.z = camera.position.z;
   // reflections: rebuild the environment map when the sky has changed enough
   envT -= raw; if (Math.abs(h - envHour) > 1.5) envT = 0; if (envT <= 0 && (Math.abs(h - envHour) > .12 || Math.abs(rainK - envRain) > .1)) { envT = 1.2; envHour = h; envRain = rainK; const kn = KNEE.value; KNEE.value = 0; const rt = pmrem.fromScene(envScene, 0, .1, 2000); KNEE.value = kn; if (envRT) envRT.dispose(); envRT = rt; }
@@ -1462,39 +1471,5 @@ function spires() {
   make('Petrikirche', 6.7, 12.55, 0, 14, '#a99d88', [[17, 1], [31, 2], [44.5, 2]], [[[[45, 7.1], [46.2, 6.9], [50, 5.55], [58, 4.6], [80, 2.2], [97, .42], [101.5, .1]]]], '#566b62');
 }
 
-/* ---------- landmarks: the golden U on top of the Dortmunder U, and its LED screens ---------- */
 const _sv = new THREE.Vector3(), _v3 = new THREE.Vector3();
-let uMat = null, ledMat = null;
-function landmarks() {
-  const b = BLD.find(x => /Dortmunder U/.test(x.name)); if (!b) return;
-  // the tower on top of the old brewery, about 14 m more
-  const cx = b.cx, cy = b.cy, roof0 = KERB + b.eave, tw = 19 * K, th = 14 * HK, x0 = cx - tw / 2, x1 = cx + tw / 2, y0 = cy - tw / 2, y1 = cy + tw / 2;
-  const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw).translate(cx, roof0 + th / 2, cy), new THREE.MeshStandardMaterial({ color: 0x7d5c4a, roughness: .9 })); tower.castShadow = tower.receiveShadow = true; scene.add(tower);
-  const roof = roof0 + th;
-  // the letter: 9 m tall, gold, glowing at night, on a steel frame facing the city centre (east)
-  const w = 7.6, h = 9, t = 1.6, R = w / 2, sh = new THREE.Shape();
-  sh.moveTo(-R, h); sh.lineTo(-R, R); sh.absarc(0, R, R, Math.PI, 0, false); sh.lineTo(R, h); sh.lineTo(R - t, h); sh.lineTo(R - t, R); sh.absarc(0, R, R - t, 0, Math.PI, true); sh.lineTo(-R + t, h); sh.closePath();
-  const ug = new THREE.ExtrudeGeometry(sh, { depth: 1.1, bevelEnabled: true, bevelThickness: .12, bevelSize: .12, bevelSegments: 2, curveSegments: 20 }); ug.translate(0, 0, -.55); ug.scale(K, HK, K); ug.rotateY(Math.PI / 2);
-  uMat = new THREE.MeshStandardMaterial({ color: 0xffc43d, metalness: .85, roughness: .26, emissive: 0xffa020, emissiveIntensity: 0 }); REFL.add(uMat);
-  const frameH = 4.2 * HK, U = new THREE.Mesh(ug, uMat); U.position.set(cx, roof + frameH, cy); U.castShadow = true; scene.add(U);
-  const steel = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: .6, metalness: .5 }), parts = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(new THREE.BoxGeometry(.35 * K, frameH, .35 * K).translate(cx + sx * 2.6 * K, roof + frameH / 2, cy + sz * 3.4 * K));
-  for (const yy of [.35, .95]) { parts.push(new THREE.BoxGeometry(5.6 * K, .25 * HK, .25 * K).translate(cx, roof + frameH * yy, cy - 3.4 * K)); parts.push(new THREE.BoxGeometry(5.6 * K, .25 * HK, .25 * K).translate(cx, roof + frameH * yy, cy + 3.4 * K)); parts.push(new THREE.BoxGeometry(.25 * K, .25 * HK, 7 * K).translate(cx - 2.6 * K, roof + frameH * yy, cy)); parts.push(new THREE.BoxGeometry(.25 * K, .25 * HK, 7 * K).translate(cx + 2.6 * K, roof + frameH * yy, cy)); }
-  const fr = new THREE.Mesh(mergeGeometries(parts), steel); fr.castShadow = true; scene.add(fr);
-  // the "flying pictures": LED screens wrapped around the top floors, playing slow colourful loops
-  ledMat = new THREE.ShaderMaterial({ fog: true, uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 }, uB: { value: 1 } }]),
-    vertexShader: '#include <fog_pars_vertex>\nvarying vec2 vUv;void main(){vUv=uv;vec4 mvPosition=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
-    fragmentShader: `#include <fog_pars_fragment>
-uniform float uT,uB;varying vec2 vUv;
-void main(){vec2 p=vUv*vec2(8.,1.5);float t=uT*.25;float scene=floor(mod(uT/14.,3.));
-vec3 c;if(scene<.5){c=.5+.5*cos(6.2832*(vec3(0.,.33,.67)+p.x*.12+t+sin(p.y*3.+t*3.)*.25));}
-else if(scene<1.5){vec2 q=fract(p*vec2(1.,2.)+vec2(t*.6,0.))-.5;float bird=smoothstep(.12,.0,abs(q.y+.08*sin(q.x*12.+uT*6.)))*step(abs(q.x),.3);c=mix(vec3(.05,.25,.55),vec3(1.,.85,.4),bird);}
-else{float r=length(fract(p+vec2(t,-t*.5))-.5);c=mix(vec3(.9,.2,.4),vec3(.1,.8,.9),smoothstep(.2,.45,r+.1*sin(uT*2.)));}
-float pix=step(.18,fract(vUv.x*240.))*step(.18,fract(vUv.y*36.));c*=mix(.45,1.,pix)*uB;gl_FragColor=vec4(c,1.);
-#include <fog_fragment>
-}` });
-  const sh2 = 7 * HK, y = roof - sh2 / 2 - .8 * HK, ex = (x1 - x0) / 2 + .15 * K, ez = (y1 - y0) / 2 + .15 * K;
-  const leds = [new THREE.PlaneGeometry(2 * ez, sh2).rotateY(Math.PI / 2).translate(cx + ex, y, cy), new THREE.PlaneGeometry(2 * ez, sh2).rotateY(-Math.PI / 2).translate(cx - ex, y, cy), new THREE.PlaneGeometry(2 * ex, sh2).translate(cx, y, cy + ez), new THREE.PlaneGeometry(2 * ex, sh2).rotateY(Math.PI).translate(cx, y, cy - ez)];
-  scene.add(new THREE.Mesh(mergeGeometries(leds), ledMat));
-}
-export function landmarkTick(night) { if (helmMat) helmMat.emissiveIntensity = night * .32; if (uMat) uMat.emissiveIntensity = .15 + night * 1.6; if (ledMat) { ledMat.uniforms.uT.value = G.T; ledMat.uniforms.uB.value = lerp(.75, 1.9, night); } }
+export function landmarkTick(night) { if (helmMat) helmMat.emissiveIntensity = night * .32; }

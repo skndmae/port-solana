@@ -1,6 +1,6 @@
 // Port Solana: player, controls, camera, police, missions, story, chatter and HUD.
 import * as THREE from 'three';
-import { CAMPUS, TAU, clamp, lerp, angDiff, dist, rnd, pick, clear, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, INN, PLAY, M as MET,
+import { ez, CAMPUS, TAU, clamp, lerp, angDiff, dist, rnd, pick, clear, ramps, SPRAYS, G, player, camS, lastSeen, ppos, pushOut, groundH, solidAt3, INN, PLAY, M as MET,
   SAFE, SPAWN, HBF, POLICE_SP, HOSP_SP, LOOKOUT, MARKET, CLUB, BOSS, BOSS_P, BANK, SIDE, SHELLS, JOBS, SHOP, shade, save, load, neon, onFoot, SEASONS, winterNow, freshKit } from './core.js';
 import { CD, BLD, RE, K, nearestRoad, nearestWalk, streetLevel, lanePt, linePt, CREDIT } from './city.js';
 import * as CityTransit from './city.js';
@@ -23,10 +23,12 @@ import { chapter2 } from './missions2.js';
 import { fansTick, handFlat } from './blocks2.js';
 import { chapter3, MAE_DORM } from './missions3.js';
 import { chapter4 } from './missions4.js';
+import { chapter5 } from './missions5.js';
 import { KITCHEN, OFFICE } from './sets.js';
 import { thumbSteer, letWheel, FEEL } from './drive.js';
 import { playCamera, outOfEyes, look, measureEye, mouseHeld, dropFinger } from './view.js';
 import { roomStep, roomPlan, closeRoom } from './rooms.js';
+import { bodyComing } from './crowd.js';
 import { outLabel, outAction, outTick, outStop } from './outing.js';
 
 const $ = s => document.querySelector(s);
@@ -45,8 +47,9 @@ export function subtitle(who, text, dur) { if (!G.subsOn && G.state !== 'cut') r
 
 /* ---------- chatter: a handwritten bank, refreshed by Claude when available ---------- */
 const LINES = {
-  hurt: ['Ow!', 'My back!', 'Seriously?!', 'I just got these shoes!', 'Watch where you drive!', 'That is going to bruise.'],
-  angry: ["I'm calling my lawyer!", 'Unbelievable!', 'Learn to drive!', 'You owe me a smoothie!', 'This city, I swear.'],
+  hurt: ['Ow!', 'My back!', 'Seriously?!', 'I just got these shoes!', 'Not the face!', 'That is going to bruise.'],
+  ran: ['Watch where you drive!', 'Learn to drive!', 'Eyes on the road!', 'I was WALKING here!', 'Red means stop!'],
+  angry: ["I'm calling my lawyer!", 'Unbelievable!', 'What is wrong with you?!', 'You owe me a smoothie!', 'This city, I swear.'],
   call: ['Police? Someone just stole a car!', 'Hello? You need to send someone now!', 'Officer, it is happening right now!', 'I can describe them. Sunglasses. Attitude.'],
   film: ['This is going straight online.', 'Are you seeing this?!', 'Content!', 'Smile for the camera!', 'Nobody will believe this.'],
   scared: ['Run!', 'Not today!', 'Oh no no no!', 'Everybody move!', 'I did not sign up for this!'],
@@ -95,7 +98,7 @@ export async function refreshChatter(force) {
   const prompt = `You write ambient lines for pedestrians and a radio DJ in an original, light-hearted open-world driving game set in Port Solana, a fictional German city in the Ruhr area with brick houses, trams, old churches, beer halls and football fever. Keep it PG-13, witty and varied. No real people, brands, places outside the game, slurs or emoji. Every line is under 50 characters, without quotation marks.
 Context: ${ctx}
 Return only a JSON object with exactly these keys, each an array of 5 fresh lines: ${CATS.join(', ')}.
-Meanings: hurt = knocked over by a car; angry = getting up afterwards; call = phoning the police about the player; film = filming the player on a phone; scared = fleeing danger; dodge = jumping out of a car's way; argue = driver whose car the player hit; phone = casual phone call overheard; chat = two locals gossiping (may mention the Coral Club or the developer Victor Crane); vendor = street food stall seller (currywurst, fries, coffee); photo = tourist taking sunset photos; club = people queuing for the Coral Club at night; notice = someone realising the player is staring at them; nervous = an anxious person walking away from a stranger who stares; tough = a tough person squaring up to the player; fan = an impressed stranger who thinks the player looks famous; bump = annoyed after the player bumped into them; sorry = apologising after a bump even though it was not their fault; eaves = two friends noticing the player listening in on their chat; whoa = bystander shocked by a crash or stunt; honked = pedestrian startled by a car horn; siren = passer-by hearing police sirens; cheer = clubbers cheering someone dancing; handsup = bystander with a gun pointed at them begging; quarrel = a couple arguing on the street; snatch = victim of a bag snatcher; thanks = victim thanking the player for stopping a thief; copask = patrol officer questioning a pedestrian; suspect = pedestrian being questioned by police; busk = street performer talking to the crowd; fight = tough guy brawling with the player; shots = bystander hearing gunshots; dj = radio DJ between songs on Solana Wave FM, may reference the recent events.`;
+Meanings: hurt = just punched or pushed over; ran = knocked over by a car; angry = getting up afterwards; call = phoning the police about the player; film = filming the player on a phone; scared = fleeing danger; dodge = jumping out of a car's way; argue = driver whose car the player hit; phone = casual phone call overheard; chat = two locals gossiping (may mention the Coral Club or the developer Victor Crane); vendor = street food stall seller (currywurst, fries, coffee); photo = tourist taking sunset photos; club = people queuing for the Coral Club at night; notice = someone realising the player is staring at them; nervous = an anxious person walking away from a stranger who stares; tough = a tough person squaring up to the player; fan = an impressed stranger who thinks the player looks famous; bump = annoyed after the player bumped into them; sorry = apologising after a bump even though it was not their fault; eaves = two friends noticing the player listening in on their chat; whoa = bystander shocked by a crash or stunt; honked = pedestrian startled by a car horn; siren = passer-by hearing police sirens; cheer = clubbers cheering someone dancing; handsup = bystander with a gun pointed at them begging; quarrel = a couple arguing on the street; snatch = victim of a bag snatcher; thanks = victim thanking the player for stopping a thief; copask = patrol officer questioning a pedestrian; suspect = pedestrian being questioned by police; busk = street performer talking to the crowd; fight = tough guy brawling with the player; shots = bystander hearing gunshots; dj = radio DJ between songs on Solana Wave FM, may reference the recent events.`;
   try { const v = await sample.json(prompt, { modelTier: 'quick', cache: false }); chatterOK = true;
     if (v && typeof v === 'object') for (const k of CATS) if (Array.isArray(v[k])) { const fresh = v[k].filter(s => typeof s === 'string').map(s => s.replace(/[\u0000-\u001f<>]/g, '').trim()).filter(s => s.length > 1 && s.length <= 70).slice(0, 8); if (fresh.length) FRESH[k] = fresh; } }
   catch (e) { if (e && e.code === 'not_granted') chatterOff = true; else if (e && e.code === 'rate_limited') chatterNext = G.T + 600; }
@@ -172,7 +175,8 @@ export function letGo() { if (!G.ctl && !G.cam && !G.pose && !G.pose2) return; i
 
 /* ---------- player ---------- */
 function nearestEnterable() { let best = null, bd = 48; for (const c of G.cars) { if (c.driver === 'story' || c.locked || c.dead || c.hp <= 0 || c.gone || c.air) continue; const d = dist(c.x, c.y, player.x, player.y); if (d < bd) { bd = d; best = c; } } return best; }
-function action() { if (G.state !== 'play' || (!(player.mode === 'foot' && nearestEnterable()) && outAction())) return;   // (a car next to you comes first, as the button says)
+function action() { if (G.ctl && G.mission && player.mode === 'car') return;   // somebody else is driving
+  if (G.state !== 'play' || (!(player.mode === 'foot' && nearestEnterable()) && outAction())) return;   // (a car next to you comes first, as the button says)
   if (nearPartner() && (!COMP.on || STORY[G.story]?.place)) { talkToPartner(); return; } if (stationNow()) { openStation(); return; } if (player.mode === 'foot') { if (player.downT > 0 || player.surr) return; if (seated()) { standUp(); return; } const c = nearestEnterable(); if (c) enterCar(c); else if (!crimeAction() && benchNear()) doMove('sit'); } else exitCar(); }
 // given: the car a checkpoint puts you back into (nobody is robbed a second time)
 function enterCar(c, given) {
@@ -358,12 +362,13 @@ const fromMae = d => { if (d.s === AT_MAE && !d.place) Object.assign(d, { place:
 STORY.push(...chapter2({ AT_MAE, WALL_FAR: race1[Math.floor(race1.length / 2)] }));
 STORY.push(...chapter3({ AT_MAE }));
 STORY.push(...chapter4({ AT_MAE }));
+STORY.push(...chapter5());
 STORY.forEach(fromMae);
 // some jobs only exist after certain choices: the others are skipped and not counted
 const real = d => !d.if || d.if(), storyDone = () => STORY.slice(0, G.story).filter(real).length, storyLen = () => STORY.filter(real).length;
 export function savedCount(s) { const st = G.st, n = G.story; G.st = { ...st, ...(s.st || {}), flag: (s.st && s.st.flag) || {}, pick: (s.st && s.st.pick) || {} }; G.story = Math.min(s.story || 0, STORY.length); const r = [storyDone(), storyLen()]; G.st = st; G.story = n; return r; }
 // what happens around the story's own steps: where the cast is, Mae away from her door, a card for each chapter
-export const CHAPTERS = { 1: 'New in Town', 2: 'Small Fish', 3: 'Harbour Lights', 4: 'The Mole' };
+export const CHAPTERS = { 1: 'New in Town', 2: 'Small Fish', 3: 'Harbour Lights', 4: 'The Mole', 5: 'Mae\'s Secret' };
 const JOBTXT = ['Got a package that needed to be across town five minutes ago.', 'A very important cake needs delivering. Avoid bumps.', 'Someone left their lucky football scarf behind. Get it to them before kick-off.', 'Hot pizza, cold customer. Move!', 'A florist needs a rush order delivered before the wedding starts.'];
 const RACETXT = ['Underground race starting now. Five checkpoints, winner takes the pot.', 'Some show-off thinks he is faster than you. Prove him wrong.'];
 // a point on a real road somewhere between r0 and r1 from here
@@ -409,7 +414,7 @@ const step = () => G.mission && G.mission.def.st[G.mission.si];
 function enterStep() {
   const M = G.mission; let st = M.def.st[M.si]; while (st && st.if && !st.if()) { M.si++; st = M.def.st[M.si]; } if (!st) return passMission();
   if (st.zone && player.mode === 'car') exitCar(); letGo(); roomStep(st); G.alone = !!st.alone; soon(M.def.st.slice(M.si, M.si + 3));
-  M.t = 0; if (st.time) M.timer = st.time; else if (M.def.v2) M.timer = null;
+  M.ez = fell.k === M.def.id + ' ' + M.si ? Math.min(3, fell.n) : 0; M.t = 0; if (st.time) M.timer = st.time * ez(-.2); else if (M.def.v2) M.timer = null;
   if (!M.ck || st.ck) { const q = ppos(), c = player.mode === 'car' ? player.car : null; M.ck = { si: M.si, hub: { did: { ...M.did }, on: M.on, back: M.back }, x: q.x, y: q.y, a: c ? c.a : player.a, hour: G.hour, car: c && !Object.values(VEH).includes(c) ? [c.type, c.col, c.name] : null, veh: c ? Object.keys(VEH).find(k => VEH[k] === c) || null : null }; }
   G.hush = !!st.quiet; if (st.on) st.on(M); if (G.mission !== M) return; const b = BL[st.k]; if (b && b.enter) b.enter(st, M);
   if (st.stars) raiseWanted(st.stars, st.cry || 'Cops are on to you!'); if (st.k === 'jump') G.jumpFlag = false; if (st.k === 'punch') JUAN.done = false;
@@ -421,7 +426,7 @@ function talkTick(dt) { const M = G.mission; if (!M.talk.length) return; M.talkT
 function updateMission(dt) {
   const M = G.mission; if (!M) return; const st = M.def.st[M.si]; M.t += dt;
   if (M.timer != null) { M.timer -= dt; if (M.timer <= 0) return failMission('Out of time'); }
-  if (M.def.v2) { for (const k in VEH) { const c = VEH[k]; if (c.must && (c.gone || c.dead || c.hp <= 0)) return failMission(`The ${c.name} is wrecked`); } talkTick(dt); }
+  if (M.def.v2) { for (const k in VEH) { const c = VEH[k]; if (c.must && (c.gone || c.dead || c.hp <= 0)) return failMission(`${/'s |^The /.test(c.name) ? '' : 'The '}${c.name} is wrecked`); } talkTick(dt); }
   const q = ppos(), b = BL[st.k];
   if (b) { const res = b.tick(st, M, dt); if (G.mission !== M) return; if (typeof res === 'string') return failMission(res); if (res === true) nextStep(); else if (res && res.to) nextStep(res.to); return; }
   if (st.k === 'goto') { const rightCar = !st.with || player.car === VEH[st.with], slow = !st.stop || Math.hypot(q.vx || 0, q.vy || 0) < 60; if (st.tick) { const res = st.tick(M, dt); if (G.mission !== M) return; if (typeof res === 'string') return failMission(res); if (res === true) return nextStep(); }
@@ -446,8 +451,8 @@ function passMission() {
 }
 // a scene waits until you are back in the game (not paused, not on the map, not knocked out)
 function whenPlay(f) { if (player.mode === 'car') player.downT = 0; if (G.state === 'play' && !(player.downT > 0)) f(); else if (G.state !== 'title') setTimeout(() => whenPlay(f), 400); }
-let retry = null;
-export function failMission(why, quiet) { const M = G.mission; if (!M) return; const d = M.def, st = d.st[M.si], b = BL[st.k]; if (b && b.leave) b.leave(st, M);
+let retry = null, fell = { k: '', n: 0 };   // (fell: the step that went wrong last, and how often)
+export function failMission(why, quiet) { const M = G.mission; if (!M) return; { const k = M.def.id + ' ' + M.si; fell = { k, n: fell.k === k ? fell.n + 1 : 1 }; } const d = M.def, st = d.st[M.si], b = BL[st.k]; if (b && b.leave) b.leave(st, M);
   if (!d.side) { if (!COMP.on) COMP.pend = G.T + .5; retry = { def: d, ck: M.ck || { si: 0 }, why: why || '', t: G.T + (quiet ? 1 : 2.6) }; } if (d.juan) JUAN.on = false; G.mission = null; G.hush = G.alone = false; letGo();
   if (d.clean) d.clean(); if (d.v2) { endBlocks(false); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); for (const c of G.cars) if (c.driver === 'cop' && c.keep) c.keep = false; }
   if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
@@ -456,10 +461,10 @@ export function failMission(why, quiet) { const M = G.mission; if (!M) return; c
 function remember(d) { if (!d.side && (!G.mem || G.mem.id !== d.id)) G.mem = { id: d.id, st: JSON.parse(JSON.stringify(G.st)), cash: 0, bond: 0 }; }
 function undo(id) { const m = G.mem; G.mem = null; if (!m || m.id !== id) return; loadStory(m.st); G.cash = Math.max(0, G.cash - (m.cash || 0)); if (m.bond) G.love.bond = clamp(G.love.bond - m.bond, 0, 100); }
 // you end a job before it is done (pause menu, or "Later" when somebody asks). It waits at its start
-export function dropMission() { const M = G.mission, d = M ? M.def : retry && retry.def; if (!d) return; if (M) failMission('', true); retry = pending = pendingStart = castFor = null; undo(d.id); clearWanted(); save(); toast(d.side ? 'Side job ended' : `"${d.t}" is over for now. You can start it again whenever you like`, 5); }
+export function dropMission() { const M = G.mission, d = M ? M.def : retry && retry.def; if (!d) return; if (M) failMission('', true); fell = { k: '', n: 0 }; retry = pending = pendingStart = castFor = null; undo(d.id); clearWanted(); save(); toast(d.side ? 'Side job ended' : `"${d.t}" is over for now. You can start it again whenever you like`, 5); }
 // after a failed job your partner asks: again from the last stage, or later. Coming back to the game in the middle of one, the same question
 function retryTick() { if (retry && player.mode === 'car') player.downT = 0; if (!retry || G.state !== 'play' || G.T < retry.t || player.downT > 0) return; pending = retry; pendingStart = null; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = retry.def.t;
-  $('#dlgText').textContent = retry.back ? 'There you are. We were in the middle of this one. Do we go on, or leave it for now?' : `${retry.why ? retry.why + '. ' : ''}${pick(['Again? I know you have it in you.', 'Shake it off. We pick up where it went wrong.', 'Nobody saw that. Well, some people. Again?'])}`; $('#dlgReward').textContent = retry.ck.si > 0 ? `${retry.back ? 'Goes on' : 'Starts'} from the last stage` : ''; $('#dlgYes').textContent = retry.back ? 'Go on' : 'Try again'; $('#dlgNo').textContent = retry.back ? 'End it for now' : 'Later'; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
+  $('#dlgText').textContent = retry.back ? 'There you are. We were in the middle of this one. Do we go on, or leave it for now?' : `${retry.why ? retry.why + '. ' : ''}${pick(['Again? I know you have it in you.', 'Shake it off. We pick up where it went wrong.', 'Nobody saw that. Well, some people. Again?', 'They are getting tired, too. Again?'])}`; $('#dlgReward').textContent = retry.ck.si > 0 ? `${retry.back ? 'Goes on' : 'Starts'} from the last stage` : ''; $('#dlgYes').textContent = retry.back ? 'Go on' : 'Try again'; $('#dlgNo').textContent = retry.back ? 'End it for now' : 'Later'; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
 function startAgain(R) { const k = R.ck, d = R.def; clearWanted(); G.hp = 100; if (player.car) { player.car.driver = null; player.car = null; } if (k.x !== undefined) { respawn(k.x, k.y, k.a); streamCity(k.x, k.y, true); }
   if (k.hour !== undefined) G.hour = k.hour; if (COMP.on) { COMP.inCar = false; COMP.x = player.x + 12; COMP.y = player.y + 8; }
   startMission(d, k); const c = k.veh ? VEH[k.veh] : k.car ? makeCar(k.car[0], k.x, k.y, k.a, k.car[1]) : null; if (c) { if (!k.veh) { c.name = k.car[2]; for (const o of G.cars) if (dist(o.x, o.y, c.x, c.y) < 44) removeCar(o); G.cars.push(c); } else { c.x = k.x; c.y = k.y; c.a = k.a; } enterCar(c, true); } }
@@ -501,13 +506,17 @@ export function startCut(lines, px, py, onEnd, npc, nopal, o = {}) {
   const boss = !npc && dist(px, py, BOSS.x, BOSS.y) < 90; if (boss) npc = BOSS;
   if (boss) { const nx = Math.cos(BOSS.a), ny = Math.sin(BOSS.a); px = BOSS_P.x; py = BOSS_P.y; const p = { x: BOSS.x + nx * 2.6 * K + ny * 1.5 * K, y: BOSS.y + ny * 2.6 * K - nx * 1.5 * K }; const r2 = pushOut(p.x, p.y, 7); player.x = p.x + (r2 ? r2[0] : 0); player.y = p.y + (r2 ? r2[1] : 0); player.a = Math.atan2((BOSS.y + py) / 2 - player.y, (BOSS.x + px) / 2 - player.x); }
   G.cut = { sit: !!o.sit, lines: nopal ? lines.filter(l => l[0] !== 'P') : lines.slice(), cast: o.cast || null, black: !!o.black, i: -1, t: 0, px, py, onEnd, shot: 0, boss, npc, nopal }; G.state = 'cut'; bigT = 0; E.big.classList.remove('show'); $('#black').classList.toggle('on', !!o.black); if (COMP.on && !nopal) { COMP.x = px; COMP.y = py; COMP.inCar = false; COMP.car = null; } E.toast.classList.remove('show'); toastT = 0; stopInputs(); $('#hud').classList.add('cutting'); $('#tc').classList.add('hide'); E.skip.classList.remove('hide'); $('#cuttap').classList.remove('hide'); nextLine();
+  const c = G.cut; if (c && !c.black && !c.choice && faceless(c)) { c.wait = 6; $('#black').classList.add('now', 'on'); E.subs.classList.remove('show'); }
 }
-function nextLine() { const c = G.cut; if (!c || c.choice) return; c.i++; if (c.i >= c.lines.length) return endCut(); const l = c.lines[c.i]; if (l[0] === '?') return askChoice(c, l[1]); const [w, txt] = l, who = spk(w); if (c.who !== 'M' && posOf(c, c.who)) c.other = c.who; if (c.who && c.who !== w) c.prev = c.who; c.who = w; c.t = c.dur = Math.max(2.6, txt.length * .062) + .4; c.snap = true; c.look = l[3] || null; if (l[2]) l[2]();   // (something happens with this line)
+// a scene opens when its people have their faces: on a slow line the picture stays dark for a moment, six seconds at most
+function faceless(c) { for (const k in c.cast || {}) { const p = c.cast[k]; if (dist(p.x, p.y, player.x, player.y) < 220 && (p === BOSS ? !AV[2] : p === PIA ? !AV[3] : p === JUAN ? !AV[4] : bodyComing(p))) return true; } return false; }
+function openCut(c) { c.wait = 0; $('#black').classList.remove('now', 'on'); const l = c.lines[c.i]; if (l && l[0] !== '?') subtitle(spk(l[0]), fillT(l[1]), c.t); }
+function nextLine() { const c = G.cut; if (!c || c.choice) return; if (c.wait > 0) return openCut(c); c.i++; if (c.i >= c.lines.length) return endCut(); const l = c.lines[c.i]; if (l[0] === '?') return askChoice(c, l[1]); const [w, txt] = l, who = spk(w); if (c.who !== 'M' && posOf(c, c.who)) c.other = c.who; if (c.who && c.who !== w) c.prev = c.who; c.who = w; c.t = c.dur = Math.max(2.6, txt.length * .062) + .4; c.snap = true; if (l[2]) l[2](); c.look = (typeof l[3] === 'function' ? l[3]() : l[3]) || null;   // (something happens with this line)
   subtitle(who, fillT(txt), c.t); }
 // skipping stops at the next choice: nobody decides for you
-function skipCut() { const c = G.cut; if (!c || c.choice) return; for (let i = c.i + 1; i < c.lines.length; i++) if (c.lines[i][0] === '?') { c.i = i - 1; nextLine(); return; } endCut(); }
-function endCut() { const c = G.cut; if (!c) return; G.cut = null; for (const o of G.cars) if (o.cutHid && !o.gone) { o.cutHid = false; o.mesh.visible = true; } G.state = 'play'; $('#black').classList.remove('on'); $('#choice').classList.add('hide'); $('#hud').classList.remove('cutting'); if (isTouch) $('#tc').classList.remove('hide'); E.skip.classList.add('hide'); $('#cuttap').classList.add('hide'); E.subs.classList.remove('show'); camS.yaw = player.a; camS.lookT = 0; if (c.onEnd) c.onEnd(); }
-function updateCut(dt) { const c = G.cut; if (!c) return; if (c.cast) castCut(c); if (c.choice) { if (c.choice.t) { c.ct -= dt; $('#chT').style.width = Math.max(0, c.ct / c.choice.t * 100) + '%'; if (c.ct <= 0) pickChoice(c.choice.safe || 0); } return; } c.t -= dt; if (c.t <= 0) nextLine(); }
+function skipCut() { const c = G.cut; if (!c || c.choice) return; if (c.wait > 0) openCut(c); for (let i = c.i + 1; i < c.lines.length; i++) if (c.lines[i][0] === '?') { c.i = i - 1; nextLine(); return; } endCut(); }
+function endCut() { const c = G.cut; if (!c) return; G.cut = null; for (const o of G.cars) if (o.cutHid && !o.gone) { o.cutHid = false; o.mesh.visible = true; } G.state = 'play'; $('#black').classList.remove('now', 'on'); $('#choice').classList.add('hide'); $('#hud').classList.remove('cutting'); if (isTouch) $('#tc').classList.remove('hide'); E.skip.classList.add('hide'); $('#cuttap').classList.add('hide'); E.subs.classList.remove('show'); camS.yaw = player.a; camS.lookT = 0; if (c.onEnd) c.onEnd(); }
+function updateCut(dt) { const c = G.cut; if (!c) return; if (c.cast) castCut(c); if (c.wait > 0) { if ((c.wait -= dt) <= 0 || !faceless(c)) openCut(c); return; } if (c.choice) { if (c.choice.t) { c.ct -= dt; $('#chT').style.width = Math.max(0, c.ct / c.choice.t * 100) + '%'; if (c.ct <= 0) pickChoice(c.choice.safe || 0); } return; } c.t -= dt; if (c.t <= 0) nextLine(); }
 // where the speaker stands: null for a voice on the phone (the picture stays on whoever is there)
 function posOf(c, w) { if (w === 'M') return player; if (w === 'P') return c.nopal ? null : { x: c.px, y: c.py }; if (c.cast && c.cast[w]) return c.cast[w]; if (w === 'B' && c.boss) return BOSS; if ((w === 'C' || w === 'B') && c.npc) return c.npc; if (w === 'J' && JUAN.on) return JUAN; return null; }
 // who a line is for: whoever spoke before. You and your partner count as one side: people look at you
@@ -589,6 +598,9 @@ export function updateCamera(dt) {
   if (G.state === 'cut' && G.cut && G.cut.who === 'C' && G.cut.npc && G.cut.i > 0) { const c = G.cut, n = c.npc, d = dist(n.x, n.y, player.x, player.y) || 1, ux = (player.x - n.x) / d, uy = (player.y - n.y) / d, gy = groundH(n.x, n.y), sd = c.i % 2 ? 1 : -1;
     camS.x = n.x + ux * 13 - uy * 3.6 * sd; camS.z = n.y + uy * 13 + ux * 3.6 * sd; camS.y = gy + 22.7; camera.position.set(camS.x, camS.y, camS.z); fillAt(n.x, n.y, gy); camera.lookAt(n.x, gy + 21.7, n.y); c.snap = false;
     if (Math.abs(camera.fov - 30) > .1) { camera.fov = 30; camera.updateProjectionMatrix(); } return; }
+  // a small thing they talk about, close up: { x, y, h, a: seen from there, d: how near, up }
+  if (G.state === 'cut' && G.cut && G.cut.look && typeof G.cut.look === 'object') { const c = G.cut, q = c.look, d = q.d * (1.12 - .14 * clamp(1 - c.t / (c.dur || 1), 0, 1)) * (camera.aspect < .8 ? 1.5 : 1); for (const o of G.cars) if (o.cutHid) { o.cutHid = false; o.mesh.visible = true; }
+    camS.x = q.x + Math.cos(q.a) * d; camS.z = q.y + Math.sin(q.a) * d; camS.y = q.h + (q.up ?? 3); camera.position.set(camS.x, camS.y, camS.z); camera.lookAt(q.x, q.h, q.y); c.snap = true; if (Math.abs(camera.fov - 30) > .1) { camera.fov = 30; camera.updateProjectionMatrix(); } return; }
   if (G.state === 'cut' && G.cut) { const c = G.cut, voice = !posOf(c, c.who), sw = c.look && posOf(c, c.look) ? c.look : voice ? 'M' : c.who, sp = posOf(c, sw), gy = groundH(sp.x, sp.y); let side = sw === 'M' ? -1 : 1, back = 27 + 5 * clamp(c.t / (c.dur || 1), 0, 1);
     if (c.snap || c.shotI !== c.i || !c.shot) { c.shotI = c.i; c.shot = findShot(c, sw, sp, gy, back, side); } const ls = nearer(c.shot.ref, sp, sw === c.look), dx = ls.x - sp.x, dy = ls.y - sp.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
     side = c.shot.s; back *= c.shot.f; const tx = ls.x + ux * back - uy * c.shot.w * side, ty = ls.y + uy * back + ux * c.shot.w * side, k = c.snap ? 1 : 1 - Math.exp(-dt * 4); if (c.snap) for (const p of G.peds) { if (p.mode === 'story' || p.cop || p.foe || p.gone) continue; const lx = sp.x - tx, ly = sp.y - ty, t = clamp(((p.x - tx) * lx + (p.y - ty) * ly) / (lx * lx + ly * ly || 1), -.2, 1); if (Math.hypot(tx + lx * t - p.x, ty + ly * t - p.y) < 13) p.gone = true; }   // nobody strolls through the picture

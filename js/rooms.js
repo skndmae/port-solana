@@ -96,7 +96,7 @@ function build(z) {
 /* ---------- going in and out ---------- */
 const black = document.querySelector('#black');
 // the picture goes black at once and comes back slowly
-export function blink(ms = 260) { black.classList.add('now', 'on'); clearTimeout(blink.t); blink.t = setTimeout(() => { black.classList.remove('now'); if (!(G.cut && G.cut.black)) black.classList.remove('on'); }, ms); }
+export function blink(ms = 260) { black.classList.add('now', 'on'); clearTimeout(blink.t); blink.t = setTimeout(() => { if (G.cut && G.cut.wait > 0) return; black.classList.remove('now'); if (!(G.cut && G.cut.black)) black.classList.remove('on'); }, ms); }
 export const inRoom = n => !!INN.z && (n === undefined || INN.z.name === n);
 export function setMode(m) { const z = INN.z; if (!z || !m || z.mode === m) return; z.mode = m; if (z.geos.length && z.modes[m] && !z.raw) bake(z, z.modes[m]); if (z.onMode) z.onMode(m); }
 function shut() { const z = INN.z; if (!z) return; INN.z = null; z.g.visible = false; if (z.onShut) z.onShut(z); }

@@ -16,6 +16,8 @@ import { setsTick } from './sets.js';
 import { roomsTick } from './rooms.js';
 import { parkTick } from './park.js';
 import { landmarksTick } from './landmarks.js';
+import { uTick } from './utower.js';
+import { sets3Tick } from './sets3.js';
 import { cockpitTick } from './cockpit.js';
 
 const $ = s => document.querySelector(s);
@@ -76,8 +78,8 @@ function frame(now) {
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }
   }
   perfT += raw; if (perfT > 4) { perfT = 0; const avg = winN > 30 ? winSum / winN : 0; winSum = 0; winN = 0; if (G.quality === 'auto' && avg && playT > 8) autoTune(avg, now); }
-  part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw)); part(() => roomsTick(raw));
-  part(beginFx); part(setsTick); part(() => parkTick(raw)); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
+  part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw)); part(uTick); part(() => roomsTick(raw));
+  part(beginFx); part(setsTick); part(() => sets3Tick(G.T)); part(() => parkTick(raw)); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
   if (!G.lost) renderFrame();   // (the graphics card has let go of the picture: here.js starts again)
   if (G.state !== 'title') { part(() => hud(raw)); part(drawMini); }

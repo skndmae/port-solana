@@ -119,6 +119,8 @@ export function cockpitTick(dt) {
   c.mesh.updateMatrixWorld(true); const spin = (c.steer || 0) * 3.6, M = c.mesh.matrixWorld; g.userData.sp.rotation.x = spin;
   drawT -= dt; if (drawT <= 0 && (G.eyesOn || d < 60)) { drawT = .11; drawDash(c, .11); }
   mirror(c, s, g); if (!avatarsReady || G.state === 'dead') return; const slip = clamp(spin * .6, -.95, .95);
+  // somebody else drives (chapter 5: Abuelita): she sits behind the wheel, you sit next to her and hold something
+  if (G.chauf && AV[G.ci] && seatedIn(0)) { const p = G.chauf; eye.set(s.x - 1.6, s.y, s.z).applyMatrix4(M); p.x = p.px = eye.x; p.y = p.py = eye.z; p.a = p.ha = c.a; p.pm = 'sit'; pal.set(s.x - .3, s.y - .1, -s.z).applyMatrix4(M); poseAvatar(G.ci, c.x, c.y, c.a, 'idle', 0, { pose: 'sit', ph: 0, w: 1, eyeAt: pal, scale: BODY, over: { pose: 'tin', ph: 0, w: 1 } }); return; }
   if (AV[G.ci] && seatedIn(0)) { onRim(hR, s, HAND - slip, 1, M); onRim(hL, s, Math.PI - HAND - slip, -1, M); eye.set(s.x, s.y, s.z).applyMatrix4(M); poseAvatar(G.ci, c.x, c.y, c.a, 'idle', 0, { pose: 'drive', ph: 0, w: 1, eyeAt: eye, scale: BODY, hands: { R: hR, L: hL }, quick: .12 }); }
   if (PAL.on && !PAL.hide && PAL.inCar && PAL.car === c && AV[1 - G.ci] && c.type !== 'bus' && seatedIn(1)) { pal.set(s.x - .3, s.y - .1, -s.z).applyMatrix4(M); poseAvatar(1 - G.ci, c.x, c.y, c.a, 'idle', 0, { pose: 'sit', ph: 0, w: 1, eyeAt: pal, scale: BODY }); }
 }

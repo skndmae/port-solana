@@ -43,7 +43,9 @@ async def main():
             # you left by yourself in the middle of a job: a question first, and both answers work
             ask = "() => { const q = s => document.querySelector(s); return { open: !q('#dlg').classList.contains('hide'), state: __ps.G.state, yes: q('#dlgYes').textContent, no: q('#dlgNo').textContent, m: __ps.G.mission && __ps.G.mission.def.id }; }"
             for answer in ('#dlgYes', '#dlgNo'):
-                await pg.evaluate("async () => { const S = await import('./js/story.js'), K = await import('./js/core.js'); S.applyFx({ flag: { x_again: 1 } }); K.save(); }"); await pg.wait_for_timeout(4000); await pg.reload(); await pg.wait_for_function('window.__ps', timeout=180000); await pg.wait_for_timeout(2500); await pg.click('#start .go[data-c="1"]'); await pg.wait_for_timeout(4500)
+                await pg.evaluate("async () => { const S = await import('./js/story.js'), K = await import('./js/core.js'); S.applyFx({ flag: { x_again: 1 } }); K.save(); }"); await pg.wait_for_timeout(4000); await pg.reload(); await pg.wait_for_function('window.__ps', timeout=180000); await pg.wait_for_timeout(2500); await pg.click('#start .go[data-c="1"]')
+                try: await pg.wait_for_function("!document.querySelector('#dlg').classList.contains('hide')", timeout=25000)
+                except Exception: pass
                 q = await pg.evaluate(ask); R.check('you left in the middle of a job: it asks first', q == {'open': True, 'state': 'dialog', 'yes': 'Go on', 'no': 'End it for now', 'm': None}, str(q)); await pg.click(answer); await pg.wait_for_timeout(2500); c = await pg.evaluate(WHERE); f = await pg.evaluate("[__ps.G.st.flag.x_again ?? null, !!__ps.debug.retry, __ps.G.sid]")
                 if answer == '#dlgYes': R.check('go on: the last stage again', c['m'] == 'c4m2' and c['si'] >= 1 and f[0] == 1, f'{c} {f}')
                 else: R.check('end it for now: the job is over and waits at its start', c['m'] is None and c['state'] == 'play' and f == [None, False, 'c4m2'], f'{c} {f}')

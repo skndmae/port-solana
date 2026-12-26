@@ -11,11 +11,13 @@ const key = (x, y) => Math.round(x / 8) + ',' + Math.round(y / 8);
 function chains() {
   const RL = CD.railLines.map(r => { const p = []; for (let i = 0; i < r.length; i += 2) p.push([r[i], r[i + 1]]); return p; }), ends = new Map(), used = new Set(), out = [];
   RL.forEach((p, i) => { for (const [e, pt] of [[0, p[0]], [1, p[p.length - 1]]]) { const k = key(pt[0], pt[1]); let a = ends.get(k); if (!a) ends.set(k, a = []); a.push([i, e]); } });
-  const grab = (pt) => { for (const [j, e] of ends.get(key(pt[0], pt[1])) || []) if (!used.has(j)) return [j, e]; return null; };
+  // the piece that goes on most straight ahead: a tram cannot turn round on the spot
+  const off = (p, e) => { const n = p.length, a = e ? p[n - 1] : p[0]; for (let i = 1; i < n; i++) { const b = e ? p[n - 1 - i] : p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 4 || i === n - 1) return [(b[0] - a[0]) / (l || 1), (b[1] - a[1]) / (l || 1)]; } return [0, 0]; };
+  const grab = (p, e) => { const pt = e ? p[p.length - 1] : p[0], u = off(p, e); let best = null, bc = .5; for (const [j, f] of ends.get(key(pt[0], pt[1])) || []) { if (used.has(j)) continue; const v = off(RL[j], f), c = -(u[0] * v[0] + u[1] * v[1]); if (c > bc) { bc = c; best = [j, f]; } } return best; };
   for (let i = 0; i < RL.length; i++) {
     if (used.has(i)) continue; used.add(i); let pts = RL[i].slice();
-    for (let n = grab(pts[pts.length - 1]); n; n = grab(pts[pts.length - 1])) { used.add(n[0]); const q = RL[n[0]].slice(); if (n[1] === 1) q.reverse(); pts = pts.concat(q.slice(1)); }
-    for (let n = grab(pts[0]); n; n = grab(pts[0])) { used.add(n[0]); const q = RL[n[0]].slice(); if (n[1] === 0) q.reverse(); pts = q.slice(0, -1).concat(pts); }
+    for (let n = grab(pts, 1); n; n = grab(pts, 1)) { used.add(n[0]); const q = RL[n[0]].slice(); if (n[1] === 1) q.reverse(); pts = pts.concat(q.slice(1)); }
+    for (let n = grab(pts, 0); n; n = grab(pts, 0)) { used.add(n[0]); const q = RL[n[0]].slice(); if (n[1] === 0) q.reverse(); pts = q.slice(0, -1).concat(pts); }
     out.push(pts);
   }
   return out;
@@ -40,20 +42,25 @@ export function initTransit() {
     TRAMS.push({ L: c.L, stops: c.near, s: c.near[0] + Math.random() * (c.near[c.near.length - 1] - c.near[0]), dir: Math.random() < .5 ? 1 : -1, v: 0, dwell: 0, last: -1, root, car1, car2 });
   }
 }
+// a carriage stands on two bogies: they give it its middle and its angle, so it swings through a bend and does not jump from one piece of rail to the next
+function onRails(L, s) { const a = at(L, s - 48), b = at(L, s + 48); return Math.hypot(b[0] - a[0], b[1] - a[1]) < 40 ? at(L, s) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(b[1] - a[1], b[0] - a[0])]; }
+// how much further out its corners reach in a bend than on a straight line
+function swing(L, s) { const a = at(L, s - 70), b = at(L, s + 70), m = at(L, s); return Math.hypot((a[0] + b[0]) / 2 - m[0], (a[1] + b[1]) / 2 - m[1]); }
 // is somebody (or a car) standing on the rails ahead? How far away, measured from the front of the tram
 const HALF = 146, WIDE = 27;
 function ahead(t) {
   const look = 60 + t.v * t.v / 300, f = t.s + t.dir * HALF, on = []; let best = 1e9;
   for (let d = 0; d <= look; d += 20) on.push([d, at(t.L, f + t.dir * d)]);
-  const live = !(t.skip > 0), test = (x, y, r) => { for (const [d, p] of on) { if (d >= best) break; if (Math.abs(p[0] - x) < 40 && Math.abs(p[1] - y) < 40 && Math.hypot(p[0] - x, p[1] - y) < r) { best = d; break; } } };
-  if (G.state === 'play') test(ppos().x, ppos().y, player.mode === 'car' ? WIDE + 3 : 28);   // (in a bend the long carriages reach further out than their middle)
+  const live = !(t.skip > 0), test = (x, y, r, sw) => { for (const [d, p] of on) { if (d >= best) break; if (Math.abs(p[0] - x) < 60 && Math.abs(p[1] - y) < 60 && Math.hypot(p[0] - x, p[1] - y) < r + (sw ? swing(t.L, f + t.dir * d) : 0)) { best = d; break; } } };
+  if (G.state === 'play') test(ppos().x, ppos().y, player.mode === 'car' ? WIDE + 3 : 29, 1);
   if (live) { for (const c of G.cars) if (!c.gone && c !== player.car && !(c.spot && c._z)) test(c.x, c.y, WIDE); for (const p of G.peds) if (!p.gone && p.mode !== 'ko' && p.mode !== 'sit') test(p.x, p.y, 20); } return best;   // (cars asleep in their bays do not count, and nobody blocks the line for ever)
 }
 // a tram is solid: you are pushed out of its way, hard if it was moving
 function shove(q, ang, hero, v) {
   const o = hero || ppos(), car = o === player.car, r = car ? o.w / 2 : 6, dx = o.x - q[0], dy = o.y - q[1], c = Math.cos(ang), s = Math.sin(ang), lx = dx * c + dy * s, lz = -dx * s + dy * c; if (Math.abs(lx) > 70 + r || Math.abs(lz) > 18 + r) return;
   const pz = 18 + r - Math.abs(lz), px = 70 + r - Math.abs(lx), side = pz < px, k = side ? pz * (Math.sign(lz) || 1) : px * (Math.sign(lx) || 1); o.x += side ? -s * k : c * k; o.y += side ? c * k : s * k; if (o.vx !== undefined) { o.vx *= .6; o.vy *= .6; }
-  if (!car && v > 45 && !(player.downT > 0)) { player.downT = 1.1; player.vx = (side ? -s * Math.sign(k) : c * Math.sign(k)) * 120; player.vy = (side ? c * Math.sign(k) : s * Math.sign(k)) * 120; sfx('hurt'); }
+  if (!car && v > 45 && !(player.downT > 0) && !(side && pz < 6)) {   // (brushing along its side only pushes you away)
+    player.downT = 1.1; player.vx = (side ? -s * Math.sign(k) : c * Math.sign(k)) * 120; player.vy = (side ? c * Math.sign(k) : s * Math.sign(k)) * 120; sfx('hurt'); }
 }
 export function tickTransit(dt) {
   const cp = camera.position, night = G.night || 0;
@@ -67,7 +74,7 @@ export function tickTransit(dt) {
       if (nextStop != null && gap < 6) { t.dwell = 5 + Math.random() * 3; t.last = nextStop; t.v = 0; t.s = nextStop; }
       if (t.s <= 0 || t.s >= t.L.len) { t.s = Math.max(0, Math.min(t.L.len, t.s)); t.dir = -t.dir; t.dwell = 8; t.v = 0; t.last = -1; } }
     const p = at(t.L, t.s); const vis = Math.hypot(p[0] - cp.x, p[1] - cp.z) < 1700; t.root.visible = vis; t.px = p[0]; t.py = p[1]; if (!vis) continue;
-    for (const [car, off] of [[t.car1, 76], [t.car2, -76]]) { const q = at(t.L, t.s + off * t.dir * -1 * -1); car.position.set(q[0], groundH(q[0], q[1]) + 1, q[1]); car.rotation.y = -q[2]; car.userData.glass.emissiveIntensity = night * .9; if (G.state === 'play' && dt > 0) shove(q, q[2], null, t.v); }
+    for (const [car, off] of [[t.car1, 76], [t.car2, -76]]) { const q = onRails(t.L, t.s + off * t.dir); car.position.set(q[0], groundH(q[0], q[1]) + 1, q[1]); car.rotation.y = -q[2]; car.userData.glass.emissiveIntensity = night * .9; if (G.state === 'play' && dt > 0) shove(q, q[2], null, t.v); }
   }
 }
 export const transitDebug = () => TRAMS.map(t => ({ len: Math.round(t.L.len), stops: t.stops.length, s: Math.round(t.s), pos: at(t.L, t.s), v: Math.round(t.v), dwell: +t.dwell.toFixed(1) }));

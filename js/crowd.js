@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { scene, camera, GQ, canvasTex, PHONE, freePictures } from './gfx.js';
+import { scene, camera, GQ, canvasTex, glowTex, PHONE, freePictures } from './gfx.js';
 import { G, groundH, dist } from './core.js';
 import { pedPoseMode } from './people.js';
 import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
@@ -156,9 +156,9 @@ let rotateT = 0;
 const pinned = new Set(), broken = new Set();
 export function pinModel(n) { if (n) pinned.add(n); }
 export function unpinModels(keep) { for (const n of pinned) if (!keep || !keep.has(n)) pinned.delete(n); }
-export const modelReady = n => templates.has(n);
+export const bodyComing = p => crowdReady && !!p.pin && !p.actor && !p.gone && !broken.has(p.pin);   // (still on the way: until then a simple stand-in is drawn)
 // at the start three bodies load side by side, so real people replace the stand-ins sooner; after that one at a time
-const parallel = () => templates.size < 6 ? 3 : 1;
+const parallel = () => templates.size < 6 || (G.cut && G.cut.wait > 0) ? 3 : 1;   // (and side by side again while a scene waits for them)
 function pump(L) {
   for (const n of pinned) if (!templates.has(n) && !loading.has(n) && !broken.has(n)) { if (queue[0] !== n) { queue = queue.filter(q => q !== n); queue.unshift(n); } break; }
   if (queue.length || loading.size >= parallel()) return;
@@ -211,7 +211,12 @@ function makeFlag() {
     FLAG = { p: new THREE.CylinderGeometry(.14, .17, 28, 7).rotateX(Math.PI / 2).translate(0, 0, 9.4), c: [cloth(0), cloth(2.1), cloth(4.2)], pm: new THREE.MeshStandardMaterial({ color: '#c9b48a', roughness: .7 }), cm: new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: .85 }) }; }
   const g = new THREE.Group(); g.add(new THREE.Mesh(FLAG.p, FLAG.pm)); g.userData.c = FLAG.c.map(q => { const m = new THREE.Mesh(q, FLAG.cm); m.castShadow = true; g.add(m); return m; }); return g;
 }
-const MAKE = { flag: makeFlag, phone: makePhone, umb: makeUmbrella, pistol: () => makeArm('pistol'), smg: () => makeArm('smg') }, _mz = new THREE.Vector3();
+// a church candle as long as a forearm, with or without a flame. The middle of the hands is at y 0
+function makeCandle(lit) {
+  const g = new THREE.Group(), wax = new THREE.MeshStandardMaterial({ color: '#f1e8d0', roughness: .55 }), b = new THREE.Mesh(new THREE.CylinderGeometry(.52, .52, 7.4, 16), wax), r = new THREE.Mesh(new THREE.CylinderGeometry(.56, .56, .7, 16), new THREE.MeshStandardMaterial({ color: '#b8283e', roughness: .5 })), w = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .5, 5), new THREE.MeshStandardMaterial({ color: '#2b1d14' })); b.position.y = 1.5; r.position.y = 1.9; w.position.y = 5.4; b.castShadow = true; g.add(b, r, w);
+  if (lit) { const f = new THREE.Mesh(new THREE.SphereGeometry(.3, 10, 8).scale(1, 2.3, 1), new THREE.MeshBasicMaterial({ color: '#ffd27a', toneMapped: false })), h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#ffb04a', blending: THREE.AdditiveBlending, transparent: true, opacity: .55, depthWrite: false })); f.position.y = h.position.y = 6.1; h.scale.setScalar(5); g.add(f, h); g.userData.f = f; } return g;
+}
+const MAKE = { candle: () => makeCandle(false), candleL: () => makeCandle(true), flag: makeFlag, phone: makePhone, umb: makeUmbrella, pistol: () => makeArm('pistol'), smg: () => makeArm('smg') }, _mz = new THREE.Vector3();
 const prop = (a, k) => { let o = a.prop[k]; if (!o) { o = a.prop[k] = MAKE[k](); scene.add(o); } return o; };
 // id: the arm pose, ph: how far through it, h: { phone, umb, gun } what is in the hands, T: how fast the arms change over
 function crowdArms(a, dt, id, ph, h, T, S) {
@@ -275,6 +280,7 @@ export function updateCrowd(raw) {
     if (p.mode === 'stumble' && p.hitBy !== 'rise') pose = 'shoved';
     if (pose === 'argue' || pose === 'clap' || pose === 'wave' || pose === 'cheer') { a.loop = (a.loop || Math.random()) + dt / (pose === 'argue' ? 3.6 : pose === 'clap' ? .42 : .8); ph = a.loop % 1; }
     const umb = G.rain > .3 && p.umb && !p.cop && (walky || m === 'wait' || m === 'idle') && !lie && clip !== 'run'; if (umb) pose = 'umbrella'; const flag = p.flag && !lie; if (flag) { pose = 'flag'; a.loop = (a.loop || Math.random()) + dt / 1.7; ph = a.loop % 1; }
+    const both = p.hold && !lie && MAKE[p.hold]; if (both) pose = 'candle';
     // somebody with nothing to do stands the way people stand; somebody talking uses the hands
     const far = Math.hypot(p.x - cp.x, p.y - cp.z) > 330, still = !walky && clip === 'idle' && !lie && !leg; let bob = 0;
     if (!pose && still && !far && (m === 'chat' || m === 'talk' || m === 'vendor' || p.sayT > 0)) { const g = a.chat.step(dt, true, m === 'talk' && G.state === 'cut' && G.cut && G.cut.lines[G.cut.i] ? G.cut.lines[G.cut.i][1] : undefined); if (g) { pose = g; bob = a.chat.bob(); } } else a.chat.step(dt, false);
@@ -299,6 +305,7 @@ export function updateCrowd(raw) {
     const dog = p.dog && p.dog.lead === p && !lie && clip !== 'run' && !far; if (dog && !pose) pose = 'lead';
     if (pose !== a.pose) { a.pose = pose; a.poseN = (a.poseN || 0) + 1; }
     crowdArms(a, dt, pose, ph, { phone: pose === 'phone' || pose === 'film' || pose === 'text', umb: umb && !flag, flag, near: Math.hypot(p.x - cp.x, p.y - cp.z, cp.y - gy - 20) < 26, gun }, /^(jab|cross|hook|shoved)$/.test(pose) ? .06 : pose === 'guard' || armed ? .16 : .3, bob);
+    if (both && a.hb && a.armW > .4) { const l = a.bones.Bip01_L_Finger2, r = a.bones.Bip01_R_Finger2; if (l && r) { const o = prop(a, p.hold); l.getWorldPosition(o.position); r.getWorldPosition(_mz); o.position.add(_mz).multiplyScalar(.5); o.rotation.set(Math.sin(G.T * 1.3) * .02, 0, Math.cos(G.T * 1.1) * .02); if (o.userData.f) o.userData.f.scale.set(1, .9 + Math.sin(G.T * 11) * .12, 1); o.visible = a.holder.visible; } }
     if (dog && a.hb) { const h = a.bones.Bip01_L_Finger2; if (h) p.dog.hand = h.getWorldPosition(p.dog.hand || new THREE.Vector3()), p.dog.handT = G.T; }
   }
 }

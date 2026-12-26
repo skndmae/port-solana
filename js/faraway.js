@@ -1,5 +1,5 @@
 // Port Solana: the whole of Dortmund seen from high up. Streets and houses are only built for the few hundred metres around
-// you; from the deck of the Florianturm you can see twenty times as far, so everything beyond that is drawn here in one go:
+// you; from the deck of the Florianturm or the roof of the U Tower you can see twenty times as far, so everything beyond that is drawn here in one go:
 // the ground from the official aerial photos with the real streets and lakes on it, every house as a plain block in its own
 // size, direction and colours, and at night its windows and the street lamps. Built the first time you go up.
 import * as THREE from 'three';
@@ -25,7 +25,7 @@ function build(cx, cy, near) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }); snowFx(m, 'plain'); noShine(m); const p = new THREE.Mesh(new THREE.PlaneGeometry(WX, WY).rotateX(-Math.PI / 2), m); p.position.set(WX / 2, KERB - 9, WY / 2); root.add(p);
     const put = img => { const t = new THREE.CanvasTexture(groundPicture(img)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const c = t.image; t.onUpdate = () => { t.onUpdate = null; c.width = c.height = 1; }; if (m.map) m.map.dispose(); m.map = t; m.needsUpdate = true; }; put(null); new THREE.ImageLoader().load('assets/tex/ground.jpg', put); }
   // the houses that are not standing there for real: one block each, along its longest wall
-  const L = [], small = { high: 5200, medium: 8500, low: 15000 }[GQ.level] || 8500; for (const b of BLD) { if (!(b.flags & 1) || b.tiny || b.prop || b.base > 30 || b.name === 'Florianturm') continue; if (near(Math.floor(b.cx / TILE), Math.floor(b.cy / TILE))) continue; const A = (b.x1 - b.x0) * (b.y1 - b.y0); if (A < small) continue; L.push(b); }
+  const L = [], small = { high: 5200, medium: 8500, low: 15000 }[GQ.level] || 8500; for (const b of BLD) { if (!(b.flags & 1) || b.tiny || b.prop || b.base > 30 || b.artU || b.name === 'Florianturm') continue; if (near(Math.floor(b.cx / TILE), Math.floor(b.cy / TILE))) continue; const A = (b.x1 - b.x0) * (b.y1 - b.y0); if (A < small) continue; L.push(b); }
   const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), n = L.length, roof = new Float32Array(n * 3), mat = new THREE.MeshStandardMaterial({ roughness: .92 }), im = new THREE.InstancedMesh(g, mat, n), O = new THREE.Object3D(), C = new THREE.Color(), q = [0, 0, 0];
   L.forEach((b, i) => { const r = b.ring; let a = 0, bl = 0, area = 0; for (let j = 0; j < r.length; j += 2) { const k = (j + 2) % r.length, dx = r[k] - r[j], dy = r[k + 1] - r[j + 1], l = dx * dx + dy * dy; area += r[j] * r[k + 1] - r[k] * r[j + 1]; if (l > bl) { bl = l; a = Math.atan2(dy, dx); } }
     const c = Math.cos(a), s = Math.sin(a); let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (let j = 0; j < r.length; j += 2) { const u = r[j] * c + r[j + 1] * s, v = -r[j] * s + r[j + 1] * c; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
@@ -34,7 +34,7 @@ function build(cx, cy, near) {
   g.setAttribute('aRoof', new THREE.InstancedBufferAttribute(roof, 3));
   mat.onBeforeCompile = sh => { sh.uniforms.uNt = NT;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aRoof; varying vec3 vRoof, vQ; varying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoof = aRoof; vUp = normal.y; vQ = vec3(abs(normal.x) > .5 ? position.z * length(instanceMatrix[2].xyz) : position.x * length(instanceMatrix[0].xyz), position.y * length(instanceMatrix[1].xyz), fract(instanceMatrix[3].x * .137 + instanceMatrix[3].z * .291));');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRoof, vQ; varying float vUp; uniform float uNt;').replace('#include <color_fragment>', '#include <color_fragment>\nif (vUp > .5) diffuseColor.rgb = vRoof;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRoof, vQ; varying float vUp; uniform float uNt;').replace('#include <color_fragment>', '#include <color_fragment>\nif (vUp > .5) diffuseColor.rgb = vRoof;\ndiffuseColor.rgb *= 1.0 - .58 * uNt;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vUp < .5) { vec2 c = vec2(vQ.x / 27.0, vQ.y / 33.0), f = fract(c), i = floor(c); float fine = clamp(1.6 - 2.4 * max(fwidth(c.x), fwidth(c.y)), 0.0, 1.0), h = fract(sin(dot(i, vec2(12.9898, 78.233)) + vQ.z * 91.7) * 43758.5453), w = smoothstep(.24, .32, f.x) * smoothstep(.76, .68, f.x) * smoothstep(.26, .34, f.y) * smoothstep(.78, .7, f.y);
   diffuseColor.rgb *= 1.0 - .42 * mix(.26, w, fine); totalEmissiveRadiance += mix(.085, w * step(.66, h), fine) * uNt * mix(vec3(1.0, .7, .36), vec3(.72, .84, 1.0), step(.94, h)) * 1.25; }`); };
@@ -45,11 +45,12 @@ if (vUp < .5) { vec2 c = vec2(vQ.x / 27.0, vQ.y / 33.0), f = fract(c), i = floor
   // haze all round where the land ends, so that it melts into the sky
   const hz = canvasTex(4, 128, c => { const q = c.createLinearGradient(0, 128, 0, 0); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(.42, 'rgba(255,255,255,1)'); q.addColorStop(.62, 'rgba(255,255,255,.62)'); q.addColorStop(.8, 'rgba(255,255,255,.2)'); q.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = q; c.fillRect(0, 0, 4, 128); });
   const haze = new THREE.Mesh(new THREE.CylinderGeometry(66500, 66500, 3700, 64, 1, true).translate(cx, KERB + 1650, cy), new THREE.MeshBasicMaterial({ map: hz, transparent: true, depthWrite: false, fog: false, side: THREE.BackSide })); haze.frustumCulled = false; haze.renderOrder = -1; root.add(haze);
-  scene.add(root); return { root, lamps, n, haze };
+  scene.add(root); return { root, lamps, n, haze, cx, cy };
 }
 function drop() { far.root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); }); scene.remove(far.root); far = null; }
 // show it from a place (cx, cy); reach: how far the real city is built around that place
 export function farShow(cx, cy, reach = LOAD_R - 130) {
+  if (far && (far.cx !== cx || far.cy !== cy)) drop();   // another place, another hole in the middle: all of it is made again
   if (!far) far = build(cx, cy, (i, j) => Math.hypot(Math.max(0, i * TILE - cx, cx - (i + 1) * TILE), Math.max(0, j * TILE - cy, cy - (j + 1) * TILE)) < reach); far.root.visible = true; return far.n;
 }
 export function farHide() { if (!far) return; if (PHONE) drop(); else far.root.visible = false; }   // (a phone needs the space for other things)

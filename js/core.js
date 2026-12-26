@@ -214,6 +214,8 @@ for (const p of POIS) {
 /* ---------- shared game state ---------- */
 // what you own on the first day
 export const freshKit = () => ({ cash: 150, hp: 100, armor: 0, wpn: 0, inv: { pistol: { ammo: 48, clip: 12 }, smg: { ammo: 120, clip: 30 } }, items: { snack: 1, kit: 0, spare: 0 }, own: { mask: false }, looks: [{ o: 0 }, { o: 0 }] });
+// A step that went wrong gets a bit easier with every new try, three times at most: ez(.1) is 1, then .9, .8, .7, and ez(-.2) is 1, 1.2, 1.4, 1.6
+export const ez = k => 1 - k * (G.mission && G.mission.ez || 0);
 export const G = {
   state: 'title', T: 0, hour: 17.4, rain: 0, rainTarget: 0, weatherT: 90, ts: 1, tsTarget: 1, slowT: 0,
   cash: 0, story: 0, wanted: 0, evade: 0, bust: 0, ci: 0, night: 0, wet: 0, lightning: 0,

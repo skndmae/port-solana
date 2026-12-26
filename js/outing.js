@@ -32,7 +32,7 @@ export function outAction() {
 }
 /* ---------- what the two of you say ---------- */
 const talk = L => { sayL = L.slice(); sayT = 1.6; };
-const UP = () => pick([[['P', 'I can see the club. HI, MAE!'], ['M', 'She can not hear you.'], ['P', 'She heard me.']], [['P', 'If I drop a coin from up here...'], ['M', 'No.'], ['P', 'A small one.']], [['P', 'It looks so tidy from up here.'], ['M', 'That is because nobody can see the parking.']],
+const UP = () => pick([[['P', 'I can see the club. HI, MAE!'], ['M', 'She cannot hear you.'], ['P', 'She heard me.']], [['P', 'If I drop a coin from up here...'], ['M', 'No.'], ['P', 'A small one.']], [['P', 'It looks so tidy from up here.'], ['M', 'That is because nobody can see the parking.']],
   [['P', 'Which one is our flat?'], ['M', 'The one with the light on.'], ['P', '...We left the light on?']], [['P', 'I took the lift. I want that written down somewhere.']], G.night > .5 ? [['P', 'All those lights. And behind every one, somebody is looking for a phone charger.']] : [['P', 'Somebody down there is looking up right now and thinks: two tiny idiots.']]]);
 const RIDES = [[[.1, 'P', 'Front row seats.'], [.34, 'M', 'To what?'], [.48, 'P', 'To everything.']], [[.1, 'P', 'If we fall, I fall on you.'], [.32, 'M', 'Thank you.'], [.44, 'P', 'That was a compliment. You look soft.']],
   [[.1, 'P', 'Do you think Juan has ever been up here?'], [.36, 'M', 'You would have heard it.'], [.52, 'P', 'The whole CITY would have heard it.']], [[.12, 'P', 'No steering wheel. No sirens. Nobody shoots.'], [.4, 'M', 'You are bored.'], [.52, 'P', 'I am RELAXING. It feels the same.']]];

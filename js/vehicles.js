@@ -481,14 +481,15 @@ export function fillSpots(force, f) {
   for (const s of spotLive) if (!seen.has(s) && !(s.car && !s.car.gone)) s.dec = undefined;
   spotLive.clear(); for (const s of seen) spotLive.add(s);
 }
+// G.calm (0 to 1): how full the roads are while a job needs them empty
 export function carSpawnTick(f) {
   if (INN.z && INN.z.indoor) return;
   let n = 0; for (const c of G.cars) if (c.driver === 'npc' && dist(c.x, c.y, f.x, f.y) < 1600) n++;
-  const want = Math.round(20 * (G.hour > 1 && G.hour < 5.5 ? .45 : 1)); for (let k = 0; k < 8 && n < want; k++) if (spawnTraffic(f)) n++;
+  const want = Math.round(20 * (G.hour > 1 && G.hour < 5.5 ? .45 : 1) * (G.calm || 1)); for (let k = 0; k < 8 && n < want; k++) if (spawnTraffic(f)) n++;
   for (const c of G.cars) { if (c.gone || c === player.car || c.keep) continue; const d = dist(c.x, c.y, f.x, f.y); let rm = false;
     if (c.driver === 'npc' && d > 2200 && !seenByCam(c.x, c.y)) rm = true; if (c.driver === 'cop' && G.wanted === 0 && d > 1300 && !seenByCam(c.x, c.y)) rm = true; if (c.driver === 'cop' && d > 2300) rm = true;
     if (c.driver === null && !c.spot && d > 2300) rm = true; if (c.driver === null && c.spot && d > 1700 && !seenByCam(c.x, c.y) && c.spot.type === 'any') { c.spot.dec = undefined; rm = true; }
-    if (c.dead && c.burnT <= 0 && !seenByCam(c.x, c.y)) rm = true; if (rm) removeCar(c); }
+    if (c.dead && c.burnT <= 0 && !seenByCam(c.x, c.y)) rm = true; if (G.calm && n > want && c.driver === 'npc' && !rm && !seenByCam(c.x, c.y)) { rm = true; n--; } if (rm) removeCar(c); }
   G.cars = G.cars.filter(c => !c.gone); fillSpots(false, f);
 }
 

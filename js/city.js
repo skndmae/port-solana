@@ -113,6 +113,8 @@ for (const b of CD.bldsOld || []) {
   if (/Dortmunder U/.test(o.name)) { o.eave = 46 * HK; o.top = Math.max(o.top, o.eave); }
   addBuilding(o);
 }
+// a house that is a bridge between two others: the street runs on underneath (building, x of its middle, metres of room below)
+for (const [i, x, m] of [[24127, 41636, 4.9]]) { const b = BLD[i]; if (b && Math.round(b.cx) === x) b.base = m * HK; }
 BG = makeGrid(128, add => { for (const o of BLD) if (solid(o)) add(o.x0 - 34, o.y0 - 34, o.x1 + 34, o.y1 + 34, o.id); }); CD.blds = CD.bldsOld = null;
 // the roof as triangles [x, y, height] * 3, worked out when a square of the city is built
 export function roofTris(b) { if (b.tris || !b.rv) return b.tris; const V = b.rv, o = new Array(b.ri.length * 3); let k = 0; for (const i of b.ri) { o[k++] = (b.ox + V[i * 3]) / 10; o[k++] = (b.oy + V[i * 3 + 1]) / 10; o[k++] = V[i * 3 + 2] / 10; } return o; }

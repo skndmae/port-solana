@@ -9,6 +9,7 @@ Scripts that open the game in a browser and check it still works. Run them after
 - `story.py`: the story. The rules for the five endings, then chapter 2 played from start to finish by a test player (it follows the car, runs the races and wins the fight, so it takes several minutes). Add `other` to play it with the opposite choices.
 - `story3.py`: chapter 3, once for each owner of the black book: `mae`, `ilka` or `me`. Add mission names to play only those, for example `story3.py mae c3m9,c3m10`.
 - `story4.py`: chapter 4, once for each answer to the big decision about Lio: `protect`, `hand` or `use`. Mission names work here too.
+- `story5.py`: chapter 5, with the same three roads. Each one also ends on another side: Mae's, your own, or Sabine Voss's.
 - `park.py`: free play in the Westfalenpark: up the Florianturm, a telescope, down again, the chairlift. Add `phone` for a touch screen.
 - `camera.py`: zoom, tilt, every view, through your own eyes on foot and at the wheel. Add `phone` for two fingers on a touch screen.
 - `fixes.py`: things that went wrong once (starting over, switching heroes in a car, trams, photos, landmarks on the GPS, ending a mission half way, shadows that hang behind and more), so they do not come back.
@@ -40,6 +41,9 @@ Scripts that open the game in a browser and check it still works. Run them after
    python3 tests/story4.py protect
    python3 tests/story4.py hand
    python3 tests/story4.py use
+   python3 tests/story5.py protect
+   python3 tests/story5.py hand
+   python3 tests/story5.py use
    python3 tests/park.py
    python3 tests/park.py phone
    python3 tests/camera.py

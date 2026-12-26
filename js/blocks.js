@@ -1,7 +1,7 @@
 // Port Solana: the building blocks of story missions. The cast (story people with fixed faces), cars the story drives,
 // and the kinds of steps a mission can be made of: photo, tail, catch, defend, race, sneak, and enemies who hunt your car.
 import * as THREE from 'three';
-import { G, player, ppos, dist, clamp, lerp, angDiff, rnd, pick, clear, onFoot, pushOut, groundH, TAU, INN } from './core.js';
+import { G, player, ez, ppos, dist, clamp, lerp, angDiff, rnd, pick, clear, onFoot, pushOut, groundH, TAU, INN } from './core.js';
 import { lanePt, linePt, nearestRoad, nearestWalk, WN, buildingAt } from './city.js';
 import { scene, camera, renderer, renderFrame, glow, MK } from './gfx.js';
 import { AV } from './avatars.js';
@@ -53,6 +53,11 @@ export const WHO = {
   w: { n: 'Officer Lange', full: 'Officer Lange', m: 'Police_Female_02', shirt: '#22305a', hair: '#141826' },
   c: { n: 'Man with the red tie', full: 'Herr Klein from Halcyon', m: 'Business_Male_01', shirt: '#1d1f24', hair: '#17110e' },
   d: { n: 'Man with the blue tie', full: 'Herr Gross from Halcyon', m: 'Business_Male_02', shirt: '#2a2f3c', hair: '#121212' },
+  // chapter 5
+  b: { n: 'Herr Dombrowski', full: 'Herr Dombrowski, archive and night shift', m: 'Male_Adult_05', shirt: '#d9c9a4', hair: '#4a4440' },
+  r: { n: 'Father Anselm', full: 'Father Anselm', m: 'Business_Male_05', shirt: '#17181c', hair: '#1a1512' },
+  f: { n: 'Groundskeeper', full: 'The man who cuts the grass', m: 'Construction_Male_05', shirt: '#24508a', hair: '#e8e8e8' },
+  h: { n: 'Bus driver', full: 'A driver of the 440', m: 'Male_Adult_07', shirt: '#3a4248', hair: '#2a1c16' },
   n: { n: 'Somebody on the phone', m: 'Male_Adult_03' },
   p: { get n() { return hooks.pal() + ' on the phone'; }, m: '' },
   G: { n: 'Guard', m: 'Security_Male_01', shirt: '#3a3d42', hair: '#3b3b3b' },
@@ -140,7 +145,7 @@ export function track(way, laps = 1) { const k = JSON.stringify([way, laps]); le
 let foes = [];
 // the fight is over: whoever still stands runs, whoever lies there stays out of it
 function calmFoes() { for (const f of foes) if (!f.gone && f.foe) { f.foe = false; f.pers = 'nervous'; if (f.mode !== 'ko' && f.mode !== 'down') fleeFrom(f, player.x, player.y, 6); } foes = []; }
-export function endBlocks(keepCast) { goOut(); calmFoes(); hideCones(); G.hush = false; clearVeh(); if (!keepCast) clearCast(false); camOff(); }
+export function endBlocks(keepCast) { goOut(); thingsClear(); calmFoes(); hideCones(); G.hush = false; clearVeh(); if (!keepCast) clearCast(false); camOff(); }
 
 /* ---------- photo: a picture taken by the game's own camera ---------- */
 let camUI = null;
@@ -185,7 +190,7 @@ export const BL = {
       else if (st.front && Math.abs(angDiff(Math.atan2(player.y - A.y, player.x - A.x), A.a)) > 1.1) why = 'You need the face';
       // being noticed: standing on top of them, running past, waving a gun
       const near = foot && d < lo ? 1.1 : 0, run = foot && player.moving && player.run && d < hi * .8 ? .35 : 0, gun = G.gunOut && d < 260 ? .9 : 0, car = inCar() && d < 90 ? .8 : 0;
-      M.sus = clamp(M.sus + (near + run + gun + car ? near + run + gun + car : -.25) * dt * .55, 0, 1); if (M.sus >= 1) return st.seen || 'They noticed you';
+      M.sus = clamp(M.sus + (near + run + gun + car ? (near + run + gun + car) * ez(.2) : -.25) * dt * .55, 0, 1); if (M.sus >= 1) return st.seen || 'They noticed you';
       const show = foot && d < hi * 1.5; document.querySelector('#finder').classList.toggle('hide', !show); camUI = show; G.photo = show; M.hint = why; document.querySelector('#finder').classList.toggle('ok', !why);
       btn = why || !foot ? null : { l: 'Take the photo', f: () => { if (M.shot) return; M.shot = 1; btn = null; M.url = takePhoto(A, B, st.cap); G.photos = G.photos || {}; if (M.url) G.photos[M.def.id] = M.url; camOff(); } };
     },
@@ -200,8 +205,8 @@ export const BL = {
       const c = VEH[st.car]; if (!c || c.gone || c.dead || c.hp <= 0) return 'The car is gone'; const q = ppos(), d = dist(q.x, q.y, c.x, c.y), g = st.to;
       if (M.rammed) return 'You hit the car. Subtle.';
       const ahead = (q.x - c.x) * Math.cos(c.a) + (q.y - c.y) * Math.sin(c.a) > 20, near = st.near || 120, cs = Math.hypot(c.vx, c.vy);
-      const hot = d < near * .5 ? 1.2 : d < near ? .45 : ahead && d < near * 2 ? .5 : 0; M.sus = clamp(M.sus + (hot && carSp() + 1 > 0 ? hot * (cs < 20 && !ahead ? .35 : 1) : -.22) * dt * .5, 0, 1);
-      if (M.sus >= 1) return 'He noticed you'; M.lost = d > (st.far || 950) ? M.lost + dt : Math.max(0, M.lost - dt * 2); if (M.lost > 9) return 'You lost him';
+      const hot = d < near * .5 ? 1.2 : d < near ? .45 : ahead && d < near * 2 ? .5 : 0; M.sus = clamp(M.sus + (hot && carSp() + 1 > 0 ? hot * ez(.2) * (cs < 20 && !ahead ? .35 : 1) : -.22) * dt * .5, 0, 1);
+      if (M.sus >= 1) return 'He noticed you'; M.lost = d > (st.far || 950) ? M.lost + dt : Math.max(0, M.lost - dt * 2); if (M.lost > 9 * ez(-.3)) return 'You lost him';
       M.d = d; if (c.there || dist(c.x, c.y, g.x, g.y) < (st.r || 420)) { c.stay = true; if (d < 700) return true; }
     },
     leave(st) { const c = VEH[st.car]; if (c) c.onHit = null; },
@@ -212,14 +217,14 @@ export const BL = {
   catch: {
     enter(st, M) {
       const p = cast(st.who); if (!p) return; M.away = 0; M.runT = 0; p.pm = 'run'; const w = nearestWalk(p.x, p.y, 400, e => e.kind !== 3); if (w) { p.we = w.e; p.wt = w.s; const c = linePt(w.e, w.s, 0, []), h = c[2]; p.wd = Math.cos(h) * (p.x - player.x) + Math.sin(h) * (p.y - player.y) > 0 ? 1 : -1; }
-      p.brain = (p, dt) => { if (!p.we) return; const v = lerp(st.v0 || 141, st.v1 || 112, clamp(M.runT / (st.tire || 26), 0, 1)) * (dist(p.x, p.y, player.x, player.y) > 260 ? .72 : 1); p.wt += p.wd * v * dt;
+      p.brain = (p, dt) => { if (!p.we) return; const v = ez(.05) * lerp(st.v0 || 141, st.v1 || 112, clamp(M.runT / (st.tire || 26), 0, 1)) * (dist(p.x, p.y, player.x, player.y) > 260 ? .72 : 1); p.wt += p.wd * v * dt;
         for (let g = 0; g < 4 && (p.wt > p.we.len || p.wt < 0); g++) { const node = WN[p.wd > 0 ? p.we.b : p.we.a], over = p.wd > 0 ? p.wt - p.we.len : -p.wt; let best = null, bs = -1e9; for (const o of node.adj) { if (o.e === p.we || o.e.len < 1 || o.e.kind === 3) continue; const f = WN[o.dir > 0 ? o.e.b : o.e.a], s = dist(f.x, f.y, player.x, player.y) - dist(node.x, node.y, player.x, player.y) + Math.min(160, o.e.len) * .3 + rnd(0, 60); if (s > bs) { bs = s; best = o; } } if (!best) { p.wd *= -1; p.wt = clamp(p.wt, 0, p.we.len); break; } p.we = best.e; p.wd = best.dir; p.wt = best.dir > 0 ? over : best.e.len - over; }
         const q = linePt(p.we, clamp(p.wt, 0, p.we.len), 0, []), dx = q[0] - p.x, dy = q[1] - p.y, d = Math.hypot(dx, dy); if (d > .3) { const s = Math.min(d, v * 1.25 * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); } p.ph += dt * v * .14; const r = pushOut(p.x, p.y, 4); if (r) { p.x += r[0]; p.y += r[1]; } };
     },
     tick(st, M, dt) { const p = cast(st.who); if (!p) return 'He got away'; M.runT += dt; const q = ppos(), d = dist(p.x, p.y, q.x, q.y); M.d = d;
       if ((M.sayT = (M.sayT || 2) - dt) <= 0 && st.shout) { M.sayT = rnd(4, 7); if (d < 260) say(p, pick(st.shout), true); }
       if (d < (player.mode === 'foot' ? 13 : 0) || p.hitAt > G.T - .3 || p.bumped > G.T - .3) { p.brain = null; p.pm = 'handsup'; p.a = Math.atan2(q.y - p.y, q.x - p.x); return true; }
-      M.away = d > (st.far || 620) ? M.away + dt : 0; if (M.away > 7) return 'He got away'; },
+      M.away = d > (st.far || 620) ? M.away + dt : 0; if (M.away > 7 * ez(-.3)) return 'He got away'; },
     targets(st) { const p = cast(st.who); return p ? [{ x: p.x, y: p.y, col: '#ff9f1c', lab: '!', r: 16 }] : []; },
     hud(st, M) { return { txt: player.mode === 'car' ? `${st.l}. On foot, he is cutting through the paths` : M.away > .5 ? `${st.l}. He is getting away` : st.l }; }
   },
@@ -244,7 +249,7 @@ export const BL = {
     enter(st, M) {
       M.cp = 0; M.ppi = 0; M.ps = 0; M.lateT = 0; M.said = 0; M.pos = 1; const T = track(st.way, st.laps); M.path = T.path; M.pts = T.pts; M.count = 3.2; M.go = false; const q = player.car || player;
       M.riv = st.rivals.map((r, i) => { const h = q.a, c = veh('riv' + i, r.type || 'sports', q.x - Math.sin(h) * (i % 2 ? -26 : 26) + Math.cos(h) * 6, q.y + Math.cos(h) * (i % 2 ? -26 : 26) + Math.sin(h) * 6, h, r.col, r.name); c.driver = 'story'; c.maxhp = c.hp = 400; c.who = r; c.pi = 0;
-        c.brain = (c, dt) => { if (!M.go || c.fin) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; return; } const gap = (c.ps || 0) - (M.ps || 0); let v = (r.v || 285) * (gap > 500 ? .62 : gap > 200 ? .8 : gap < -700 ? 1.32 : gap < -250 ? 1.14 : 1);
+        c.brain = (c, dt) => { if (!M.go || c.fin) { c.inp.t = 0; c.inp.b = 1; c.inp.s = 0; return; } const gap = (c.ps || 0) - (M.ps || 0); let v = (r.v || 285) * ez(.04) * (gap > 500 ? .62 : gap > 200 ? .8 : gap < -700 ? 1.32 : gap < -250 ? 1.14 : 1);
           if (r.dirty && Math.abs(gap) < 90 && player.car && dist(c.x, c.y, player.car.x, player.car.y) < 60 && (c.ramT = (c.ramT || 0) - dt) <= 0) { const o = player.car, la = -(o.x - c.x) * Math.sin(c.a) + (o.y - c.y) * Math.cos(c.a); c.inp.t = 1; c.inp.b = 0; c.inp.s = clamp(Math.sign(la), -1, 1) * .8; if (c.ramT < -.5) c.ramT = rnd(4, 8); return; }
           c.hp = c.maxhp; c.fire = 0; if (driveAlong(c, dt, M.path, v, { roll: 1, grip: 230 })) c.fin = true; }; return c; });
     },
@@ -263,27 +268,31 @@ export const BL = {
   },
   /* get somewhere without the guards seeing you */
   // lure: how many of Pia's cookies you may throw. A guard who hears one land goes and has a look
+  // hide(q): somewhere you are only one of many while you stand still (it returns that place, join(place) is called once you are part of it)
+  // cams: cameras that swing from side to side, { x, y, a, sweep, T, R, F, m: the box on the wall }
   sneak: {
-    enter(st, M) { M.det = 0; M.loud = false; M.cook = st.lure || 0; M.bait = null; btn = null; M.gs = st.guards.map((g, i) => { const k = 'guard' + i, a = g.path[0], b = g.path[1] || a, p = put(k, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), 'idle', { as: st.as ? st.as[i % st.as.length] : i % 2 ? 'g' : 'G' }); p.gi = 0; p.gw = rnd(.5, 1.5); p.seen = 0; p.path = g.path;
+    enter(st, M) { M.det = 0; M.hid = null; M.hidT = 0; M.cams = (typeof st.cams === 'function' ? st.cams() : st.cams || []).map((c, i) => ({ seen: 0, ph: i * 1.9, T: 7, F: .34, R: 130, sweep: .9, ...c })); for (const c of M.cams) c.R *= ez(.1); M.loud = false; M.cook = st.lure || 0; M.bait = null; btn = null; M.gs = st.guards.map((g, i) => { const k = 'guard' + i, a = g.path[0], b = g.path[1] || a, p = put(k, a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x), 'idle', { as: st.as ? st.as[i % st.as.length] : i % 2 ? 'g' : 'G' }); p.gi = 0; p.gw = rnd(.5, 1.5); p.seen = 0; p.path = g.path;
       p.lure = null; p.brain = (p, dt) => { if (M.loud || p.foe) return; if (p.lure && p.seen < .5) { const b = p.lure, dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy); if (d > 11) { p.pm = 'walk'; const s = Math.min(d, 36 * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); p.ph += dt * 36 * .21; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; } if ((b.w += dt) > 7) p.lure = null; return; } p.a = Math.atan2(dy, dx); p.pm = 'crouch'; if (!b.ate) { b.ate = 1; b.t = Math.max(b.t, 5.5); say(p, pick(st.yum || ['A cookie? On the floor?', 'Is that... cinnamon?', 'Five second rule.', 'Who throws away a COOKIE?']), true); } return; } if (p.seen > .25) { p.pm = 'idle'; p.a += clamp(angDiff(Math.atan2(player.y - p.y, player.x - p.x), p.a), -2 * dt, 2 * dt); return; }
         if (p.path.length < 2) { p.pm = 'idle'; p.a = p.home + Math.sin(G.T * .55 + i) * 1.1; return; } if (p.gw > 0) { p.gw -= dt; p.pm = 'idle'; p.a = p.ga !== undefined ? p.ga + Math.sin((1.8 - p.gw) * 2.2) * .8 : p.a; return; }
         const t = p.path[p.gi], dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy); if (d < 3) { p.gi = (p.gi + 1) % p.path.length; p.gw = rnd(1.2, 2.4); p.ga = p.a; return; } p.pm = 'walk'; const s = Math.min(d, 24 * dt); p.x += dx / d * s; p.y += dy / d * s; p.a = Math.atan2(dy, dx); p.ph += dt * 24 * .21; const r = pushOut(p.x, p.y, 5); if (r) { p.x += r[0]; p.y += r[1]; if (Math.hypot(r[0], r[1]) > .5) { p.gt = (p.gt || 0) + dt; if (p.gt > 1.2) { p.gt = 0; p.gi = (p.gi + 1) % p.path.length; } } } }; return p; }); },
     tick(st, M, dt) {
-      const q = ppos(), foot = player.mode === 'foot', R = st.R || 190, F = .52; let hot = 0; if (st.lure) thingsClear();
+      const q = ppos(), foot = player.mode === 'foot', R = (st.R || 190) * ez(.1), F = .52, fresh = M.t < (st.zone ? 2.6 : 1.2); let hot = 0;   // (fresh: a moment to look round before anybody can see you) if (st.lure) thingsClear();
       if (M.bait) { const b = M.bait; b.t -= dt; if (b.f < 1) { b.f = Math.min(1, b.f + dt * 2.4); if (b.f === 1) { sfx('step'); for (const p of M.gs) if (!p.gone && !p.foe && dist(p.x, p.y, b.x, b.y) < (st.hear || 190)) { p.lure = b; b.w = 0; } } } if (!b.ate) thing('cookie', b.x0 + (b.x - b.x0) * b.f, groundH(b.x, b.y) + 1 + Math.sin(b.f * Math.PI) * 16, b.y0 + (b.y - b.y0) * b.f, G.T * 9 * (1 - b.f)); if (b.t <= 0) { for (const p of M.gs) p.lure = null; M.bait = null; } }
       btn = !M.loud && M.cook > 0 && foot && !M.bait ? { l: `Throw a cookie (${M.cook})`, f: () => { if (M.bait || M.cook <= 0) return; const a = player.a; let r = 20; while (r < 105 && !pushOut(q.x + Math.cos(a) * (r + 7), q.y + Math.sin(a) * (r + 7), 4)) r += 7; M.cook--; M.bait = { x0: player.x, y0: player.y, x: player.x + Math.cos(a) * r, y: player.y + Math.sin(a) * r, f: 0, t: 8, w: 0 }; sfx('swing'); btn = null; } } : null;
-      if (!M.loud) M.gs.forEach((p, i) => { if (p.gone) return; const d = dist(p.x, p.y, q.x, q.y), off = Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), p.ha ?? p.a)), see = d < (foot ? R : R * 1.25) && off < F && sight(p.x, p.y, q.x, q.y), hear = (foot && player.moving && player.run && d < 95) || (!foot && carSp() > 40 && d < 170) || G.gunOut && d < R;
+      { const h = st.hide && !M.loud && foot && !player.moving ? st.hide(q) : null; M.hidT = h ? M.hidT + dt : 0; const g = M.hidT > .3 ? h : null; if (g && g !== M.hid && st.join) st.join(g, M); if (!g && M.hid && st.part) st.part(M.hid, M); M.hid = g; if (st.each) st.each(M, dt); }
+      if (!M.loud) M.cams.forEach((c, i) => { const a = c.a + Math.sin(G.T * TAU / c.T + c.ph) * c.sweep, d = dist(c.x, c.y, q.x, q.y), see = !fresh && !M.hid && d < c.R && Math.abs(angDiff(Math.atan2(q.y - c.y, q.x - c.x), a)) < c.F && sight(c.x, c.y, q.x, q.y); c.seen = clamp(c.seen + (see ? 1.5 - d / c.R * .7 : -.5) * dt, 0, 1); hot = Math.max(hot, c.seen); if (c.m) c.m.rotation.y = -a; drawCone(M.gs.length + i, { x: c.x, y: c.y, a }, c.F, c.R, c.seen); });
+      if (!M.loud) M.gs.forEach((p, i) => { if (p.gone) return; const d = dist(p.x, p.y, q.x, q.y), off = Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), p.ha ?? p.a)), see = !fresh && !M.hid && d < (foot ? R : R * 1.25) && off < F && sight(p.x, p.y, q.x, q.y), hear = !fresh && !M.hid && (foot && player.moving && player.run && d < 95) || (!foot && carSp() > 40 && d < 170) || G.gunOut && d < R;
         p.seen = clamp((p.seen || 0) + (see ? (1.9 - d / R * 1.1) * (foot && !player.run ? .85 : 1.35) : hear ? .7 : -.45) * dt, 0, 1); if (p.hitAt > G.T - .3) p.seen = 1; hot = Math.max(hot, p.seen); drawCone(i, p, F, R, p.seen); if (G.night > .3) glow(p.x + Math.cos(p.a) * 5, groundH(p.x, p.y) + 14, p.y + Math.sin(p.a) * 5, .9, .8, .5, true); });
       if (hot > .3 && M.det <= .3) sfx('text'); M.det = hot;
       if (hot >= 1 && !M.loud) { M.loud = true; hideCones(); for (const p of M.gs) { if (p.gone) continue; p.mode = 'fight'; p.foe = true; p.side = 1; p.foeV = 88; p.hp = 60; p.foeSay = st.shout || ['Stop right there!', 'Alarm! At the back!', 'You, on the ground!']; foes.push(p); } if (st.loud) st.loud(M); if (st.fail) return st.fail; }
       if (foot && dist(q.x, q.y, st.x, st.y) < (st.r || 24)) return true;
     },
-    leave(st) { hideCones(); btn = null; if (st.lure) thingsClear(); },
+    leave(st, M) { hideCones(); btn = null; if (M.hid && st.part) st.part(M.hid, M); M.hid = null; if (st.lure) thingsClear(); },
     targets(st) { return [{ x: st.x, y: st.y, col: '#ffd23f', lab: '!', r: st.r || 24 }]; },
-    hud(st, M) { return { txt: M.loud ? st.l2 || 'They saw you. Get it done anyway' : player.mode === 'car' ? `${st.l}. Leave the car, walk` : st.l, bar: !M.loud && M.det > .02 ? { l: M.det > .6 ? 'He sees you!' : 'Did you hear something?', f: M.det, c: M.det > .6 ? '#ff5f57' : '#ff9f1c' } : null }; }
+    hud(st, M) { return { txt: M.hid ? st.lh || 'Nobody looks twice at you here' : M.loud ? st.l2 || 'They saw you. Get it done anyway' : player.mode === 'car' ? `${st.l}. Leave the car, walk` : st.l, bar: !M.loud && M.det > .02 ? { l: M.det > .6 ? 'He sees you!' : 'Did you hear something?', f: M.det, c: M.det > .6 ? '#ff5f57' : '#ff9f1c' } : null }; }
   },
 };
 function wave(st, M) { const n = st.waves[M.wave]; M.wave++; if (M.wave > 1) big(`WAVE ${M.wave}`, st.cry ? pick(st.cry) : '', '#ff9f1c', 1.6);
   for (let i = 0; i < n; i++) { let s = st.from ? st.from(i, M.wave) : null; if (!s) for (let k = 0; k < 20; k++) { const a = Math.random() * TAU, R = rnd(150, 260), q = onFoot(st.x + Math.cos(a) * R, st.y + Math.sin(a) * R); if (dist(q.x, q.y, player.x, player.y) > 110 && (!seenByCam(q.x, q.y) || k > 12)) { s = q; break; } } s = s || onFoot(st.x + 200, st.y);
-    const p = makePed(s.x, s.y, { mode: 'fight', foe: true, pin: (st.m || TOUGH)[i % (st.m || TOUGH).length], role: st.foeName || 'Crane\'s man', pers: 'tough', shirt: pick(['#2a2a28', '#4a3430', '#20242c']), pants: '#1d1d22', side: Math.random() < .5 ? 1 : -1, foeV: rnd(84, 104), foeD: st.dmg, foeSay: st.cry, umb: false }); p.gun = false; p.hp = st.hp || 60; pinModel(p.pin); G.peds.push(p); foes.push(p); } }
+    const p = makePed(s.x, s.y, { mode: 'fight', foe: true, pin: (st.m || TOUGH)[i % (st.m || TOUGH).length], role: st.foeName || 'Crane\'s man', pers: 'tough', shirt: pick(['#2a2a28', '#4a3430', '#20242c']), pants: '#1d1d22', side: Math.random() < .5 ? 1 : -1, foeV: rnd(84, 104), foeD: st.dmg || ez(.2) < 1 ? (st.dmg || 5.5) * ez(.2) : undefined, foeSay: st.cry, umb: false }); p.gun = false; p.hp = (st.hp || 60) * ez(.15); pinModel(p.pin); G.peds.push(p); foes.push(p); } }
 export const hunted = () => Object.keys(VEH).filter(k => k.startsWith('hunt')).map(k => VEH[k]).filter(c => c && !c.gone && !c.out && c.driver === 'story');

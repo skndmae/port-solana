@@ -238,6 +238,6 @@ export function combatHud(dt) {
   const foot = player.mode === 'foot', w = curW(), inv = ammoOf(w);
   const hp = $('#hpI'), ar = $('#arI'); if (hp) { hp.style.width = Math.round(G.hp) + '%'; hp.style.background = G.hp < 30 ? '#ff6b5b' : '#7ee08a'; } if (ar) ar.style.width = Math.round(G.armor) + '%';
   $('#wpn').classList.toggle('hide', !foot); set('#wpnN', w.name); set('#wpnA', w.gun ? (A.reloadT > 0 ? 'reloading' : `${inv.clip} / ${inv.ammo}`) : '');
-  const tc = $('#tc'); if (tc) tc.classList.toggle('foot', foot); set('#bWpn', w.short); set('#bAtk', w.gun ? 'SHOOT' : 'HIT');
+  const tc = $('#tc'); if (tc) { tc.classList.toggle('foot', foot); document.body.classList.toggle('solo', !!G.ctl && G.state === 'play' && !tc.classList.contains('hide')); } set('#bWpn', w.short); set('#bAtk', w.gun ? 'SHOOT' : 'HIT');
 }
 export const combatDebug = { A, W: WEAPONS, fire: () => fire(curW()), melee: () => startMelee(curW()) };

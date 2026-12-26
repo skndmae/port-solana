@@ -117,6 +117,8 @@ export function sfx(n, v) {
   else if (n === 'zip') noise(t, .35, .14, 'bandpass', 2200, SG);
   else if (n === 'clap') noise(t, .045, .22 * v, 'bandpass', 1500, SG);
   else if (n === 'shutter') { noise(t, .03, .3, 'highpass', 3000, SG); noise(t + .09, .05, .22, 'bandpass', 1800, SG); }
+  // a church organ, one short piece of a chord at a time (v: how loud), changing every two seconds
+  else if (n === 'organ') { const c = [[131, 196, 262, 330], [147, 220, 294, 349], [98, 196, 247, 294], [110, 220, 262, 330]][Math.floor(G.T / 2.1) % 4]; for (const f of c) { tone(f, t, .3, 'triangle', .012 + .05 * v, 0, SG); if (v > .5) tone(f * 2, t, .26, 'sine', .022 * v, 0, SG); } }
   else if (n === 'hurt') { noise(t, .1, .35, 'lowpass', 300, SG); tone(70, t, .12, 'sine', .3, 0, SG); }
 }
 let stepPh = 0;
