@@ -12,7 +12,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import {
   TAU, clamp, lerp, rnd, sr, srr, shade, col3, smooth, dist, angDiff, ramps, signs, benches, carts, awnings, neon, SPRAYS, SHELLS, SHELTERS, G, camS, ppos, player, groundH
 } from './core.js';
-import { CD, roofTris, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, KIND, streetLevel, nearestRoad, nearestWalk, linePt, offStreet, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen, INN } from './city.js';
+import { CD, roofTris, stepWalls, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, KIND, streetLevel, nearestRoad, nearestWalk, linePt, offStreet, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen, INN } from './city.js';
 import { lookOf } from './looks.js';
 
 export const scene = new THREE.Scene();
@@ -22,6 +22,20 @@ let composer, renderPass, bloomPass, gtaoPass = null, smaaPass = null, outPass, 
 export const GQ = { level: 'medium', pr: 1, baseFov: 62 };
 const dummy = new THREE.Object3D();
 const _col = new THREE.Color();
+
+/* ---------- a steady picture ---------- */
+// A tiny spot can be brighter than the picture format can hold: the low sun in the paint of a car, your headlights in a shop window. The
+// glow round bright things then blows it up to a big square that flashes for a moment, white on one device and black on another. So no
+// surface gets brighter than this (a street lamp has about 4)
+THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace('vec4( outgoingLight, diffuseColor.a )', 'vec4( min( max( vec3( 0.0 ), outgoingLight ), vec3( 12.0 ) ), diffuseColor.a )');
+// The shadows of the sun and the moon only exist round you. They fade in at the edge of that area: with a hard edge the street in front
+// of you goes black all at once. SHC: the middle of the area on the shadow map (it moves with you in every picture, the map does not),
+// and 1 to fade, 0 for a room, where the map covers everything
+const SHC = { x: .5, y: .5, z: 0 };
+THREE.ShaderChunk.shadowmap_pars_fragment = 'uniform vec3 uShC;\n' + THREE.ShaderChunk.shadowmap_pars_fragment.replace('return mix( 1.0, shadow, shadowIntensity );', 'vec2 shE = smoothstep( vec2( .46 ), vec2( .3 ), abs( shadowCoord.xy - uShC.xy ) ); return mix( 1.0, shadow, shadowIntensity * mix( 1.0, shE.x * shE.y, uShC.z ) );');
+for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon', 'shadow']) THREE.ShaderLib[k].uniforms.uShC = { value: SHC };
+// points of light keep their size when the picture gets coarser (see resizeGfx)
+const PTS = []; export function pointMat(o) { const m = new THREE.PointsMaterial(o); m.userData.size = o.size; m.size = o.size * (GQ.k || 1); PTS.push(m); return m; }
 
 /* ---------- memory ---------- */
 // An iPhone gives a web page about as much memory as three or four big apps; when the page wants more, Safari closes it and loads
@@ -428,7 +442,7 @@ const nightDome = new THREE.Mesh(nightGeo, new THREE.MeshBasicMaterial({ vertexC
 const envScene = new THREE.Scene(); const sky2 = new Sky(); sky2.material = sky.material; sky2.scale.setScalar(900); envScene.add(sky2);
 const nightDome2 = new THREE.Mesh(new THREE.SphereGeometry(800, 16, 8), nightDome.material); envScene.add(nightDome2);
 const envGlow = new THREE.Mesh(new THREE.CylinderGeometry(700, 700, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a50, side: THREE.BackSide, transparent: true, opacity: 0, fog: false })); envGlow.position.y = -10; envScene.add(envGlow);
-const stars = (() => { const n = 700, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = Math.random() * TAU, e = Math.random() * 1.3 + .1; p[i * 3] = Math.cos(a) * Math.cos(e) * 4600; p[i * 3 + 1] = Math.sin(e) * 4600; p[i * 3 + 2] = Math.sin(a) * Math.cos(e) * 4600; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); const s = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, color: 0xffffff, transparent: true, opacity: 0, fog: false, depthWrite: false })); s.frustumCulled = false; s.renderOrder = -4; scene.add(s); return s; })();
+const stars = (() => { const n = 700, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = Math.random() * TAU, e = Math.random() * 1.3 + .1; p[i * 3] = Math.cos(a) * Math.cos(e) * 4600; p[i * 3 + 1] = Math.sin(e) * 4600; p[i * 3 + 2] = Math.sin(a) * Math.cos(e) * 4600; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); const s = new THREE.Points(g, pointMat({ size: 2.2, sizeAttenuation: false, color: 0xffffff, transparent: true, opacity: 0, fog: false, depthWrite: false })); s.frustumCulled = false; s.renderOrder = -4; scene.add(s); return s; })();
 const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xdfe8ff, fog: false, transparent: true, depthWrite: false, opacity: 0 })); moon.scale.set(260, 260, 1); scene.add(moon);
 const clouds = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false, opacity: .5, side: THREE.DoubleSide })); clouds.position.y = 1600; clouds.renderOrder = -3; scene.add(clouds);
 // the cloud layer thins out well before the camera's far limit (7200), so its rim never shows as a line in the sky
@@ -473,11 +487,16 @@ export function initGfx(canvas) {
   buildStatic(); landmarks(); spires();
 }
 // the sun's shadow map covers a square round the player; a smaller square means fewer things to draw into it and sharper shadows
-function setShadowSpan(r) { const sc = sun.shadow.camera; if (sc.right === r) return; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.updateProjectionMatrix(); shForce = true; }
-let shF = 0, shForce = true;
-export function applyQuality(level) {
-  GQ.level = level; GQ.dyn = 1; shForce = true; setShadowSpan(level === 'low' ? 150 : 190); const dpr = window.devicePixelRatio || 1;
-  GQ.pr = level === 'low' ? Math.min(dpr, 1) : level === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+let shSpan = 190; const AHEAD = 70, SHP = new THREE.Vector3(), _shx = new THREE.Vector3(), _shy = new THREE.Vector3(), _shc = new THREE.Vector3();
+// is something here (x, height, y; r: its size) so close that its shadow falls into the area with shadows?
+export const shadowNear = (x, h, y, r) => { const a = x - SHP.x, b = h - SHP.y, c = y - SHP.z, s = shSpan + r; return Math.abs(a * _shx.x + b * _shx.y + c * _shx.z) < s && Math.abs(a * _shy.x + b * _shy.y + c * _shy.z) < s; };
+// many things in one go: those come first, and only they (m.near of them) are drawn for the shadows
+export function nearShadows(m) { let all = 0; m.near = 0; m.onBeforeShadow = () => { all = m.count; m.count = Math.min(all, m.near); }; m.onAfterShadow = () => { m.count = all; }; return m; }
+function setShadowSpan(r) { const sc = sun.shadow.camera; shSpan = r; if (sc.right === r) return; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.updateProjectionMatrix(); }
+// keep: the game does this by itself in the middle of play, so the canvas keeps its size
+export function applyQuality(level, keep) {
+  GQ.level = level; GQ.dyn = 1; setShadowSpan(level === 'low' ? 150 : 190); const dpr = window.devicePixelRatio || 1;
+  GQ.pr = level === 'low' ? Math.min(dpr, 1) : level === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2); if (!keep) GQ.out = GQ.pr;
   const ms = level === 'low' ? 1024 : PHONE ? 1536 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   renderer.shadowMap.enabled = true;
   if (level === 'high' && !gtaoPass) { gtaoPass = new GTAOPass(scene, camera, 256, 256); gtaoPass.blendIntensity = .9; gtaoPass.updateGtaoMaterial({ radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1 }); composer.insertPass(gtaoPass, 1);
@@ -490,9 +509,13 @@ export function applyQuality(level) {
   bloomPass.strength = level === 'low' ? .35 : .5;
   resizeGfx();
 }
+// The canvas itself (GQ.out pixels per point) only changes with the window or the graphics setting: a canvas that changes its size is
+// black for a moment. When the picture has to get coarser during play, only the layers behind it do, and the last step stretches them
+let outW = 0, outH = 0;
 export function resizeGfx() {
-  if (!renderer) return; const w = innerWidth, h = innerHeight;
-  const pr = GQ.pr * (GQ.dyn || 1); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); composer.setPixelRatio(pr); composer.setSize(w, h);
+  if (!renderer) return; const w = innerWidth, h = innerHeight, pr = GQ.pr * (GQ.dyn || 1);
+  if (outW !== w || outH !== h || renderer.getPixelRatio() !== GQ.out) { outW = w; outH = h; renderer.setPixelRatio(GQ.out); renderer.setSize(w, h, false); }
+  composer.setPixelRatio(pr); composer.setSize(w, h); GQ.k = pr / GQ.out; for (const m of PTS) m.size = m.userData.size * GQ.k;
   camera.aspect = w / h; GQ.baseFov = w / h < .8 ? 74 : w / h < 1.25 ? 66 : 58; camera.updateProjectionMatrix();
 }
 export function setFlash(v) { gradePass.uniforms.uFlash.value = v; }
@@ -500,10 +523,11 @@ export function setLetterbox(v) { gradePass.uniforms.uLetter.value = v; }
 // Dynamic resolution: the picture is drawn at a fraction of the device's pixels, stepped down when frames run long and back up when
 // there is room. Never below one pixel per CSS pixel (or 80% of the device ratio on small screens).
 export function setDynRes(eff) { const lo = GQ.pr >= 1 ? 1 : GQ.pr * .8; eff = Math.max(lo, Math.min(GQ.pr, eff)); const d = eff / GQ.pr; if (Math.abs(d - (GQ.dyn || 1)) < .01) return false; GQ.dyn = d; resizeGfx(); return true; }
-// sun shadows are redrawn every second, third or fourth frame rather than every frame; the map keeps its own matrix in between, so the shadows stay put
+// The shadows are drawn new for every picture. One that is two pictures old hangs behind a car that drives: the old shadow of the roof ran
+// over the wheel and the boot as a black flicker, and the one under the car shook
 export function renderFrame() {
-  renderer.info.reset(); const every = GQ.level === 'high' ? 2 : GQ.level === 'medium' ? 3 : 4;
-  renderer.shadowMap.needsUpdate = shForce || ++shF >= every; if (renderer.shadowMap.needsUpdate) { shF = 0; shForce = false; }
+  renderer.info.reset(); renderer.shadowMap.needsUpdate = true; sun.updateMatrixWorld(); sun.shadow.updateMatrices(sun);
+  SHC.z = G.indoor || (INN.z && INN.z.indoor) ? 0 : 1; if (SHC.z) { _shc.copy(SHP).applyMatrix4(sun.shadow.matrix); SHC.x = _shc.x; SHC.y = _shc.y; }
   composer.render();
 }
 window.__rd = () => renderer; window.__scene = () => scene; window.__ri = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures });
@@ -774,7 +798,7 @@ function furnInit() {
     pedPole: sh(mergeGeometries([tint(new THREE.CylinderGeometry(.4, .5, 2.6 * HK, 6).translate(0, 1.3 * HK, 0), col3('#2f3338')), tint(new THREE.BoxGeometry(2.2, 6.4, 2.2).translate(0, 2.6 * HK + 3.2, 0), col3('#1e2125'))])),
     pedHead: sh(new THREE.BoxGeometry(1.5, 2.2, .3)), pedMat: new THREE.MeshBasicMaterial(),
     trunk: sh(new THREE.CylinderGeometry(1.4, 2.4, 40, 7, 1).translate(0, 20, 0)), bark: new THREE.MeshStandardMaterial({ map: barkTex, roughness: .95, color: 0x8a7a68 }), leaf: new THREE.MeshStandardMaterial({ map: leafTex3, roughness: .82, alphaTest: .5, vertexColors: true }),
-    glow: new THREE.PointsMaterial({ size: 30, map: glowTex, color: 0xffcf8a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+    glow: pointMat({ size: 30, map: glowTex, color: 0xffcf8a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
     furn: { bin: sh(mergeGeometries([cyl(2.2, 2, 7, 10, 0, '#5d6266'), cyl(2.35, 2.35, .8, 10, 7, '#ff7a1a')])), bollard: sh(cyl(.6, .7, 8, 8, 0, '#3a3f45')),
       meter: sh(mergeGeometries([bx(3.4, 14, 2.4, 0, 0, 0, '#c9ccd0'), bx(3.6, 1, 2.6, 0, 14, 0, '#2a5ea8')])), bike: sh(mergeGeometries([bx(.5, 7, 9, -4, 0, 0, '#9aa0a6'), bx(.5, 7, 9, 4, 0, 0, '#9aa0a6'), bx(8.5, .5, .5, 0, 7, -4.2, '#9aa0a6'), bx(8.5, .5, .5, 0, 7, 4.2, '#9aa0a6')])),
       pillar: sh(mergeGeometries([cyl(6, 6, 26, 24, 0, '#ffffff'), solidUV(cyl(6.25, 6.4, 2.2, 24, 0, '#4c5257')), solidUV(cyl(6.6, 6.6, 1.4, 24, 26, '#2f5d4a')), solidUV(cyl(3, 6.6, 3, 24, 27.4, '#2f5d4a')), solidUV(cyl(.5, 3, 1.2, 12, 30.4, '#2f5d4a'))])) },
@@ -1082,8 +1106,8 @@ function buildTileGeo(key) {
     if (CH) for (const h of b.holes) churchWalls(gW, h, base, () => eave, wc, -1, KB);
     else for (const h of b.holes) ringWalls(gW, h, base, () => eave, wc, -1, noWin ? 0 : uw, fit ? uh : UH, .62, KB, fit);
     // walls that stand on a lower roof of the same building
-    if (b.steps) for (let q = b.steps, i = 0; i < q.length; i += 8) { const ax = (b.ox + q[i]) / 10, az = (b.oy + q[i + 1]) / 10, bx = (b.ox + q[i + 2]) / 10, bz = (b.oy + q[i + 3]) / 10, dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, y = k => KB + q[i + k] / 10;
-      const B = noWin || CH || Math.min(q[i + 5] - q[i + 4], q[i + 7] - q[i + 6]) < 26 * HK ? null : bays(l, uw, i), V = k => B ? (y(k) - KB) / uh : .005; wallQ(gW, ax, az, bx, bz, y(4), y(5), y(6), y(7), -dz / l, dx / l, LK && LK.top ? rgbOf(parseInt(LK.top[1].slice(1), 16)) : wc, B ? B[0] : .005, B ? B[1] : .005, V(4), V(5), V(6), V(7)); }
+    for (const q of stepWalls(b)) { const [ax, az, bx, bz] = q, i = q[8], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, y = k => KB + q[k];
+      const B = noWin || CH || Math.min(q[5] - q[4], q[7] - q[6]) < 2.6 * HK ? null : bays(l, uw, i), V = k => B ? (y(k) - KB) / uh : .005; wallQ(gW, ax, az, bx, bz, y(4), y(5), y(6), y(7), -dz / l, dx / l, LK && LK.top ? rgbOf(parseInt(LK.top[1].slice(1), 16)) : wc, B ? B[0] : .005, B ? B[1] : .005, V(4), V(5), V(6), V(7)); }
     if (b.kind) extras(bP, b, st, uw, wc, KB);
     if (noWin && !b.rt && !CH && !LK && !b.prop && b.kind !== 1 && b.kind !== 2 && b.base <= 2 && b.eave > 1.7 * HK && b.eave < 7 * HK && !b.steps && !b.holes.length && b.ring.length <= 24) hut(bP, b, wc, KB);
     const T = roofTris(b);
@@ -1188,7 +1212,7 @@ function skyPaint(lights) {
 
 /* ---------- dynamic fx ---------- */
 const MAXPT = 800;
-function mkPoints(size, blend, opacity) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXPT * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXPT * 3), 3)); g.setDrawRange(0, 0); const p = new THREE.Points(g, new THREE.PointsMaterial({ size, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: blend, opacity })); p.frustumCulled = false; scene.add(p); return p; }
+function mkPoints(size, blend, opacity) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXPT * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXPT * 3), 3)); g.setDrawRange(0, 0); const p = new THREE.Points(g, pointMat({ size, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: blend, opacity })); p.frustumCulled = false; scene.add(p); return p; }
 const PT_SMOKE = mkPoints(26, THREE.NormalBlending, .5), PT_FIRE = mkPoints(14, THREE.AdditiveBlending, 1), GL_BIG = mkPoints(22, THREE.AdditiveBlending, .9), GL_SMALL = mkPoints(6, THREE.AdditiveBlending, .9);
 export function part(x, y, h, vx, vy, vh, life, col, fire) { if (G.parts.length >= MAXPT) G.parts.shift(); G.parts.push({ x, y, h, vx, vy, vh, life, max: life, col, fire }); }
 const SHM = instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }), 320);
@@ -1291,8 +1315,8 @@ export function endFx(dt, targets) {
   const sk = G.skids; SKID.count = Math.min(sk.length, 900);
   for (let i = 0; i < SKID.count; i++) { const s = sk[sk.length - SKID.count + i], dx = s[2] - s[0], dy = s[3] - s[1], l = Math.hypot(dx, dy) + .5; dummy.position.set((s[0] + s[2]) / 2, s[4] + .17, (s[1] + s[3]) / 2); dummy.rotation.set(0, -Math.atan2(dy, dx), 0); dummy.scale.set(l, 1, 1); dummy.updateMatrix(); SKID.setMatrixAt(i, dummy.matrix); }
   SKID.instanceMatrix.needsUpdate = true;
-  let ns = 0, nf = 0; const ps = PT_SMOKE.geometry.attributes.position.array, cs = PT_SMOKE.geometry.attributes.color.array, pf = PT_FIRE.geometry.attributes.position.array, cf = PT_FIRE.geometry.attributes.color.array, fc = scene.fog.color;
-  for (const p of G.parts) { const k = p.life / p.max; if (p.fire) { pf[nf * 3] = p.x; pf[nf * 3 + 1] = p.h; pf[nf * 3 + 2] = p.y; cf[nf * 3] = p.col[0] * k * 2; cf[nf * 3 + 1] = p.col[1] * k * 2; cf[nf * 3 + 2] = p.col[2] * k * 2; nf++; } else { ps[ns * 3] = p.x; ps[ns * 3 + 1] = p.h; ps[ns * 3 + 2] = p.y; cs[ns * 3] = lerp(fc.r, p.col[0], k); cs[ns * 3 + 1] = lerp(fc.g, p.col[1], k); cs[ns * 3 + 2] = lerp(fc.b, p.col[2], k); ns++; } }
+  let ns = 0, nf = 0; const ps = PT_SMOKE.geometry.attributes.position.array, cs = PT_SMOKE.geometry.attributes.color.array, pf = PT_FIRE.geometry.attributes.position.array, cf = PT_FIRE.geometry.attributes.color.array, fc = scene.fog.color, dk = lerp(1, .3, G.night);   // (smoke is dark in the dark)
+  for (const p of G.parts) { const k = p.life / p.max; if (p.fire) { pf[nf * 3] = p.x; pf[nf * 3 + 1] = p.h; pf[nf * 3 + 2] = p.y; cf[nf * 3] = p.col[0] * k * 2; cf[nf * 3 + 1] = p.col[1] * k * 2; cf[nf * 3 + 2] = p.col[2] * k * 2; nf++; } else { ps[ns * 3] = p.x; ps[ns * 3 + 1] = p.h; ps[ns * 3 + 2] = p.y; cs[ns * 3] = lerp(fc.r, p.col[0] * dk, k); cs[ns * 3 + 1] = lerp(fc.g, p.col[1] * dk, k); cs[ns * 3 + 2] = lerp(fc.b, p.col[2] * dk, k); ns++; } }
   PT_SMOKE.geometry.setDrawRange(0, ns); PT_FIRE.geometry.setDrawRange(0, nf); PT_SMOKE.geometry.attributes.position.needsUpdate = PT_SMOKE.geometry.attributes.color.needsUpdate = true; PT_FIRE.geometry.attributes.position.needsUpdate = PT_FIRE.geometry.attributes.color.needsUpdate = true;
   if (flashT > 0) { flashT -= dt; const k = 1 - flashT / .5; flashM.scale.setScalar(10 + k * 70); flashM.material.opacity = Math.max(0, .9 * (1 - k)); } else flashM.material.opacity = 0;
   // where to go: a ring on the ground, a column of light you see from afar, a sign above it (all of it smaller in a room)
@@ -1332,7 +1356,10 @@ export function updateEnv(dt, raw) {
   sun.intensity = sunUp ? 2.5 * smooth(-.05, .25, e) * (1 - .65 * rainK - .24 * rk) : .9 * night * (1 - .45 * rainK);
   if (sunUp) sun.color.setRGB(1, lerp(.6, .97, smooth(.02, .45, e)), lerp(.36, .92, smooth(.02, .45, e))); else sun.color.setRGB(.62, .72, 1);
   if (rk > 0 && sunUp) sun.color.lerp(cB.setRGB(.9, .95, 1), rk * .85); if (wk > 0) sun.color.lerp(cB.setRGB(.86, .92, 1), wk * .35);
-  const fx = Math.round(focus.x / 4) * 4, fz = Math.round(focus.y / 4) * 4, hi = INN.z && INN.z.high || 0; sun.position.set(fx + ld.x * 900, hi + ld.y * 900, fz + ld.z * 900); sun.target.position.set(fx, hi, fz); sun.target.updateMatrixWorld();
+  // the shadows are drawn round a point a little ahead of you (nobody sees them behind the camera), and that point moves in steps of one
+  // pixel of the shadow map: so the edges of the shadows stand still while you drive
+  { const hi = INN.z && INN.z.high || 0, d = camera.getWorldDirection(_v3), l = Math.hypot(d.x, d.z), k = INN.z || G.indoor || l < .25 ? 0 : AHEAD / l, px = 2 * shSpan / sun.shadow.mapSize.x; SHP.set(focus.x + d.x * k, hi, focus.y + d.z * k);
+    _shx.set(ld.z, 0, -ld.x).normalize(); _shy.crossVectors(ld, _shx); const u = SHP.dot(_shx), v = SHP.dot(_shy); sun.target.position.copy(SHP).addScaledVector(_shx, Math.round(u / px) * px - u).addScaledVector(_shy, Math.round(v / px) * px - v); sun.position.copy(sun.target.position).addScaledVector(ld, 900); sun.target.updateMatrixWorld(); }
   hemi.color.set(night > .5 ? '#40508e' : '#bcd6ff'); hemi.groundColor.set(night > .5 ? '#3d3340' : '#6b5a45'); if (wk > 0) hemi.groundColor.lerp(cB.set(night > .5 ? '#4a5266' : '#bfc9d4'), wk * .75);   // snow throws light back up
   hemi.intensity = lerp(.5, 1.05, night) * (1 - .25 * rainK) + (inside ? 0 : G.lightning * 4);
   SKYDIM.value = lerp(lerp(HAZE.dim, .85, golden), 1, Math.max(night, rainK)); scene.environmentIntensity = lerp(lerp(.6, .8, golden), .58, night) * (1 - .3 * rainK) / SKYDIM.value;
@@ -1365,7 +1392,7 @@ export function updateEnv(dt, raw) {
   rain.material.opacity = rk * .45; rain.visible = rk > .02;
   snowFall.visible = sf > .02;
   if (snowFall.visible) { const U = snowFall.material.uniforms; U.uT.value = G.T % 900; U.uCam.value.copy(camera.position); U.uN.value = clamp(sf * 1.15, 0, 1);
-    U.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); U.uLight.value.setRGB(1, 1, 1).lerp(cB.setRGB(.34, .38, .48), night); }
+    U.uScale.value = innerHeight * GQ.pr * (GQ.dyn || 1) / (2 * Math.tan(camera.fov * Math.PI / 360)); U.uLight.value.setRGB(1, 1, 1).lerp(cB.setRGB(.34, .38, .48), night); }
   if (rain.visible) { const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z; for (let k = 0; k < rainN; k++) { const o = k * 6; let x = rainPos[o], y = rainPos[o + 1] - raw * 700, z = rainPos[o + 2]; if (y < -40) { y += 240; x = rnd(-240, 240); z = rnd(-240, 240); } rainPos[o] = x; rainPos[o + 1] = y; rainPos[o + 2] = z; rainPos[o + 3] = x + 1.5; rainPos[o + 4] = y + 10; rainPos[o + 5] = z + 1; }
     rain.position.set(cx, cy - 60, cz); rainGeo.attributes.position.needsUpdate = true; }
   // traffic and pedestrian lights near the camera

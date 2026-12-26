@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { camera, GQ } from './gfx.js';
 import { G, player, camS, groundH, solidAt3, clamp, lerp, rnd, angDiff, save, INN } from './core.js';
-import { AV, CUT } from './avatars.js';
+import { AV, CUT, cutNear } from './avatars.js';
 import { B as MOVE } from './body.js';
 import { riding } from './ride.js';
 import { touch, drag, releaseSticks, toast } from './game.js';
@@ -71,6 +71,7 @@ addEventListener('pointerdown', e => {
 addEventListener('pointermove', e => { const p = pts.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; if (!pinch || (e.pointerId !== pinch.a && e.pointerId !== pinch.b)) return; e.stopImmediatePropagation(); const n = meet(pinch.a, pinch.b); zoom(clamp(pinch.d / n.d, .7, 1.4)); look((n.mx - pinch.mx) * .8, (n.my - pinch.my) * .8); pinch = n; }, true);
 const up = e => { if (!pts.delete(e.pointerId) || !pinch || (e.pointerId !== pinch.a && e.pointerId !== pinch.b)) return; const o = e.pointerId === pinch.a ? pinch.b : pinch.a, p = pts.get(o); pinch = null; if (p) { drag.id = o; drag.lx = p.x; drag.ly = p.y; } };
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, up, true);
+export function dropFinger(id) { if (pts.has(id)) up({ pointerId: id }); }   // (it has left without saying so: game.js keeps watch)
 const held = { in: null, out: null };
 // letters go by what is printed on the key (Y and Z change places on a German keyboard)
 export const isKey = (e, L) => { const k = e.key && e.key.length === 1 ? e.key.toUpperCase() : ''; return k >= 'A' && k <= 'Z' ? k === L : e.code === 'Key' + L; };
@@ -101,6 +102,9 @@ const turnTo = (o, q) => q.setFromEuler(eu.set(-o.pitch, -o.yaw - Math.PI / 2, o
 let lift = 0, liftTo = 0, liftT = 0, lastA = null, lastC = null;
 function outside(dt, c) {
   const v = G.view, t = c || player, gy = groundH(t.x, t.y) + (c ? c.h : 0), sp = c ? Math.hypot(c.vx, c.vy) : 0, up = tall(), z = c ? v.zc : v.zf; let want = (c ? (66 + sp * (up ? .12 : .07)) * (up ? 1.55 : 1) : up ? 56 : 50) * z; const auto = v.follow && camS.lookT <= 0, going = !c && player.moving && player.fwd > .3;
+  // on a phone, the camera behind a car turns with the car, as it does through your eyes. If it only followed, you would see every turn of the wheel a
+  // moment too late, steer against it a moment too late, and so on: the car would swing from side to side
+  if (TOUCH && auto && c && lastC === c && lastA !== null) { const d = clamp(angDiff(c.a, lastA) * .88, -2.6 * dt, 2.6 * dt), k = Math.cos(d), s = Math.sin(d), x = camS.x - t.x, y = camS.z - t.y; camS.yaw += d; camS.x = t.x + x * k - y * s; camS.z = t.y + x * s + y * k; }
   if (auto) { if (c) camS.yaw += angDiff(c.a, camS.yaw) * Math.min(1, (2.2 + sp / 160) * dt); else if (going) camS.yaw += angDiff(player.a, camS.yaw) * Math.min(1, 1.3 * dt); }
   if (INN.z) want = Math.min(want, INN.z.far); camS.dist = lerp(camS.dist, want, Math.min(1, dt * (Math.abs(want - camS.dist) > 14 ? 7 : 3))); if (!lookBusy()) camS.pitch = lerp(camS.pitch, tiltOf(c), Math.min(1, dt * 5));
   const D = camS.dist, far = D > 100 * (c && up ? 1.5 : 1), ty = gy + (c ? 13 : 17);
@@ -138,10 +142,12 @@ export function playCamera(dt) {
   if (b <= 0) { camera.position.copy(A.p); turnTo(A, camera.quaternion); } else if (b >= 1) { camera.position.copy(E.p); turnTo(E, camera.quaternion); } else { camera.position.lerpVectors(A.p, E.p, b); turnTo(A, qa); turnTo(E, qe); camera.quaternion.slerpQuaternions(qa, qe, b); }
   if (s > 0) { camera.position.x += rnd(-s, s); camera.position.y += rnd(-s, s); camera.position.z += rnd(-s, s); }
   const fv = b >= 1 ? E.fov : b <= 0 ? A.fov : lerp(A.fov, E.fov, b), f = Math.abs(camera.fov - fv) > .05 ? lerp(camera.fov, fv, b > 0 && b < 1 ? .5 : .08) : camera.fov, nr = INN.z && INN.z.near ? INN.z.near : b > .5 ? .6 : 1; if (f !== camera.fov || camera.near !== nr) { camera.fov = f; camera.near = nr; camera.updateProjectionMatrix(); }
-  G.eyesOn = b > .5; CUT.value = b > .25 ? (c ? 2.5 : 3.4) : 0; const dot = b > .9 && !c; if (dot !== playCamera.dot) { playCamera.dot = dot; $('#aimdot').classList.toggle('hide', !dot); }
+  G.eyesOn = b > .5; const out = b > 0 && b < 1 ? camera.position.distanceTo(E.p) : 0;
+  cutNear(b <= 0 ? 0 : b >= 1 ? (c ? 2.5 : 3.4) : out < 11 ? out + 4.5 : 0);   // (on the way out of your head all of the head is left out, or eyes and teeth fly in the air)
+  const dot = b > .9 && !c; if (dot !== playCamera.dot) { playCamera.dot = dot; $('#aimdot').classList.toggle('hide', !dot); }
 }
 // scenes and the title have their own cameras: what only belongs to your own eyes goes back
-export function outOfEyes() { if (G.eyesOn || CUT.value) { G.eyesOn = false; CUT.value = 0; camS.eb = 0; } if (camera.near !== 1) { camera.near = 1; camera.updateProjectionMatrix(); } if (playCamera.dot) { playCamera.dot = false; $('#aimdot').classList.add('hide'); } if (locked() && !wantLock() && G.state !== 'dead') { again = true; document.exitPointerLock(); } }
+export function outOfEyes() { if (G.eyesOn || CUT.value) { G.eyesOn = false; cutNear(0); camS.eb = 0; } if (camera.near !== 1) { camera.near = 1; camera.updateProjectionMatrix(); } if (playCamera.dot) { playCamera.dot = false; $('#aimdot').classList.add('hide'); } if (locked() && !wantLock() && G.state !== 'dead') { again = true; document.exitPointerLock(); } }
 // where the eyes of the hero are, in their own directions (forward, up, to the right): measured after posing, calmed down a little
 export function measureEye(dt) {
   const a = AV[G.ci]; if (!a || !a.rig.bones.LeftEye) return; const m = a.root.position, l = a.rig.bones.LeftEye.getWorldPosition(qv), r = a.rig.bones.RightEye.getWorldPosition(rv), x = (l.x + r.x) / 2 - m.x, y = (l.y + r.y) / 2 - m.y, z = (l.z + r.z) / 2 - m.z, w = Math.PI / 2 - a.root.rotation.y, c = Math.cos(w), s = Math.sin(w), n = { f: x * c + z * s + .35, u: y, s: -x * s + z * c };

@@ -24,8 +24,8 @@ import { fansTick, handFlat } from './blocks2.js';
 import { chapter3, MAE_DORM } from './missions3.js';
 import { chapter4 } from './missions4.js';
 import { KITCHEN, OFFICE } from './sets.js';
-import { thumbSteer, letWheel, travel, FEEL } from './drive.js';
-import { playCamera, outOfEyes, look, measureEye, mouseHeld } from './view.js';
+import { thumbSteer, letWheel, FEEL } from './drive.js';
+import { playCamera, outOfEyes, look, measureEye, mouseHeld, dropFinger } from './view.js';
 import { roomStep, roomPlan, closeRoom } from './rooms.js';
 import { outLabel, outAction, outTick, outStop } from './outing.js';
 
@@ -104,9 +104,9 @@ Meanings: hurt = knocked over by a car; angry = getting up afterwards; call = ph
 
 /* ---------- input ---------- */
 export const keys = {}; export let hornOn = false;
-export const touch = { jx: 0, jy: 0, jid: null, ox: 0, oy: 0, x: 0, y: 0, car: false, two: false, gasT: -1e9, gas: false, brake: false, drift: false, horn: false }, drag = { id: null, lx: 0, ly: 0 };
+export const touch = { jx: 0, jy: 0, jid: null, ox: 0, oy: 0, brake: false, drift: false, horn: false }, drag = { id: null, lx: 0, ly: 0 };
 // two fingers take over from the look drag (and from the stick, if they came down together)
-export function releaseSticks(joyToo) { drag.id = null; if (joyToo) lift(); }
+export function releaseSticks(joyToo) { drag.id = null; if (joyToo) letStick(); }
 const cv = $('#c'), joy = $('#joy'), knob = $('#knob');
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter') && G.state !== 'play' && G.state !== 'cut') return;
@@ -121,40 +121,44 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT' && stepButton()) stepButton().f(); else if (e.code === 'KeyT' && nearPartner()) talkToPartner(); else if (e.code === 'KeyJ') openStory(); else if (e.code === 'KeyE' || e.code === 'KeyF') action(); else if (e.code === 'KeyM') openMap(); else if (e.code === 'Escape' || e.code === 'KeyP') pauseGame(); else if (e.code === 'KeyR') cycleRadio();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
-export function stopInputs() { for (const k in keys) keys[k] = false; lift(); feet.clear(); touch.gas = touch.brake = touch.drift = touch.horn = false; touch.gasT = -1e9; drag.id = null; document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
-// the stick. On foot it is round and stays where it is; in a car it is a wide slider, and its middle is wherever the thumb comes down
-const knobTo = (x, y) => { knob.style.transform = `translate(${x}px,${y}px)`; }, floatTo = (x, y) => { joy.style.transform = x || y ? `translate(${x}px,${y}px)` : ''; }, wheel = () => player.mode === 'car' && !!player.car && !G.ctl;
-function lift() { touch.jid = null; touch.jx = touch.jy = 0; knobTo(0, 0); floatTo(0, 0); }
-function plant(x, y) {
-  floatTo(0, 0); const r = joy.getBoundingClientRect(), cx = touch.cx = r.left + r.width / 2, cy = touch.cy = r.top + r.height / 2; touch.car = wheel(); touch.ox = cx; touch.oy = cy;
-  if (touch.car) { touch.ox = x; if (Math.abs(y - cy) > r.height / 2) touch.oy = y; } else if (Math.hypot(x - cx, y - cy) > 90) { touch.ox = x; touch.oy = y; }
-}
+export function stopInputs() { for (const k in keys) keys[k] = false; letStick(); for (const id of [...pressed.keys()]) letGoOf(id); touch.brake = touch.drift = touch.horn = false; drag.id = null; document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
+function knobAt(x, y) { knob.style.transform = `translate(${x * 46}px,${y * 46}px)`; }
+function letStick() { touch.jid = null; touch.jx = touch.jy = 0; knobAt(0, 0); }
 // the browser keeps its hands off: dragging down on the picture never means "load the page again", and a thumb that starts at the
 // very edge of a phone does not swipe back to the page before
 cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 cv.addEventListener('touchstart', e => { const x = e.changedTouches[0].clientX; if (x < 28 || x > innerWidth - 28) e.preventDefault(); }, { passive: false });
+function takeStick(id, x, y) { touch.jid = id; const r = joy.getBoundingClientRect(); touch.ox = r.left + r.width / 2; touch.oy = r.top + r.height / 2; if (Math.hypot(x - touch.ox, y - touch.oy) > 90) { touch.ox = x; touch.oy = y; } moveJoy(x, y); }
+const LEFT = .45;   // this much of the screen belongs to the stick
 cv.addEventListener('pointerdown', e => {
   if (G.state === 'cut') { nextLine(); return; } if (G.state !== 'play') return;
-  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && touch.jid === null) { touch.jid = e.pointerId; plant(e.clientX, e.clientY); moveJoy(e); }
+  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * LEFT && touch.jid === null) takeStick(e.pointerId, e.clientX, e.clientY);
   else if (drag.id === null) { drag.id = e.pointerId; drag.lx = e.clientX; drag.ly = e.clientY; }
   try { cv.setPointerCapture(e.pointerId); } catch (_) { }
 });
-function moveJoy(e) {
-  touch.x = e.clientX; touch.y = e.clientY; if (touch.car !== wheel()) plant(touch.x, touch.y); let dx = touch.x - touch.ox, dy = touch.y - touch.oy;   // (got in or out with the thumb still down)
-  if (!touch.car) { const l = Math.hypot(dx, dy), m = 52, s = l > m ? m / l : 1; touch.jx = dx * s / m; touch.jy = dy * s / m; knobTo(touch.jx * 46, touch.jy * 46); return; }
-  // past the end the middle comes along, so that turning back works at once
-  const T = travel(); if (Math.abs(dx) > T) { touch.ox += dx - Math.sign(dx) * T; dx = Math.sign(dx) * T; } dy = clamp(dy, -52, 52); touch.jx = dx / T; touch.jy = dy / 52; floatTo(touch.ox - touch.cx, touch.oy - touch.cy); knobTo(dx, touch.two ? 0 : dy * .8);
+function moveJoy(x, y) { const dx = x - touch.ox, dy = y - touch.oy, l = Math.hypot(dx, dy), m = 52, s = l > m ? m / l : 1; touch.jx = dx * s / m; touch.jy = dy * s / m; knobAt(touch.jx, touch.jy); }
+cv.addEventListener('pointermove', e => { if (e.pointerId === touch.jid) moveJoy(e.clientX, e.clientY); else if (e.pointerId === drag.id) { const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; drag.lx = e.clientX; drag.ly = e.clientY; if (dx || dy) look(dx, dy); } });
+// buttons you hold down, and which finger holds them
+const pressed = new Map(), letGoOf = id => { const h = pressed.get(id); if (!h) return; pressed.delete(id); touch[h[0]] = false; h[1].classList.remove('on'); };
+function hold(id, k) { const el = $(id); el.addEventListener('pointerdown', e => { e.preventDefault(); pressed.set(e.pointerId, [k, el]); touch[k] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) { } }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, e => letGoOf(e.pointerId)); }
+hold('#bBrake', 'brake'); hold('#bDrift', 'drift'); hold('#bHorn', 'horn');
+/* Which fingers are really on the glass? A phone does not always say when one leaves (a message slides in, the edge of the hand touches the
+   screen, the app was away for a moment). The stick then stayed where it was, and the car went round in circles all by itself. So every
+   finger is written down here, wherever it is, and with every touch the browser sends the list of those that are really there: whatever
+   belongs to a finger that is not on it lets go */
+const live = new Map(), goneFinger = id => { live.delete(id); if (id === touch.jid) letStick(); if (id === drag.id) drag.id = null; letGoOf(id); dropFinger(id); };
+addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') live.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), t: performance.now() }); }, true);
+addEventListener('pointermove', e => { const p = live.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; p.t = performance.now(); } }, true);
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => goneFinger(e.pointerId), true);
+function fingers(e) {
+  const L = e.touches, now = performance.now(); if (L.length > live.size || !live.size) return; const P = [...live].sort((a, b) => b[1].t - a[1].t), stay = new Set();
+  for (const f of L) { let best = null, bd = 1e9; for (const [id, p] of P) { const d = Math.hypot(p.x - f.clientX, p.y - f.clientY); if (!stay.has(id) && d < bd) { bd = d; best = id; } } if (bd < (L.length < live.size ? 160 : 260)) stay.add(best); }
+  for (const [id] of P) if (!stay.has(id)) goneFinger(id);
+  if (!L.length) { for (const b of document.querySelectorAll('.tb.on')) b.dispatchEvent(new PointerEvent('pointercancel')); return; }
+  const n = live.get(drag.id); if (touch.jid === null && n && G.state === 'play' && now - n.t0 < 90 && n.x0 < innerWidth * LEFT) { const id = drag.id; drag.id = null; takeStick(id, n.x, n.y); }   // the new finger was meant for the stick
 }
-cv.addEventListener('pointermove', e => { if (e.pointerId === touch.jid) moveJoy(e); else if (e.pointerId === drag.id) { const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; drag.lx = e.clientX; drag.ly = e.clientY; if (dx || dy) look(dx, dy); } });
-const endPtr = e => { if (e.pointerId === touch.jid) lift(); if (e.pointerId === drag.id) drag.id = null; };
-cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
-function hold(id, k) { const el = $(id); el.addEventListener('pointerdown', e => { e.preventDefault(); touch[k] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) { } }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => { touch[k] = false; el.classList.remove('on'); }); }
-// the pedals: one thumb works both, sliding from one to the other. After the GAS pedal the left thumb only steers, for a while
-const feet = new Map(), PED = ['gas', 'brake'].map(k => [k, $(k === 'gas' ? '#bGas' : '#bBrake')]), press = () => { for (const [k, el] of PED) { touch[k] = [...feet.values()].includes(k); el.classList.toggle('on', touch[k]); } };
-const under = (x, y, was) => { for (const [k, el] of PED) { const r = el.getBoundingClientRect(); if (x > r.left - 12 && x < r.right + 12 && y > r.top - 16 && y < r.bottom + 26 && (k !== was)) return k; } return was; };
-for (const [k, el] of PED) { el.addEventListener('pointerdown', e => { e.preventDefault(); feet.set(e.pointerId, k); press(); try { el.setPointerCapture(e.pointerId); } catch (_) { } }); el.addEventListener('pointermove', e => { const w = feet.get(e.pointerId); if (!w) return; const own = PED.find(p => p[0] === w)[1].getBoundingClientRect(); if (e.clientX > own.left && e.clientX < own.right) return; const n = under(e.clientX, e.clientY, w); if (n !== w) { feet.set(e.pointerId, n); press(); } });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, e => { if (feet.delete(e.pointerId)) press(); }); }
-hold('#bDrift', 'drift'); hold('#bHorn', 'horn');
+for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(ev, fingers, { capture: true, passive: true });
+for (const ev of ['blur', 'pagehide', 'orientationchange']) addEventListener(ev, () => { live.clear(); stopInputs(); });
 E.enter.addEventListener('pointerdown', e => { e.preventDefault(); if (G.state === 'play') action(); });
 E.talk.addEventListener('click', e => { e.currentTarget.blur(); if (stepButton()) stepButton().f(); else talkToPartner(); });
 E.skip.addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); skipCut(); });
@@ -176,7 +180,7 @@ function enterCar(c, given) {
   if (c.driver === 'npc' || c.driver === 'cop') { const wasCop = c.driver === 'cop' || c.type === 'police'; const p = ejectDriver(c); say(p, pick(['Hey! My car!', 'Seriously?!', 'Not again!', 'Somebody stop them!'])); witness(c.x, c.y, 'carjack'); logEvent(`${me().name} stole a ${c.name}`);
     if (wasCop) raiseWanted(Math.max(2, G.wanted), 'Grand theft cruiser!'); }
   else if (c.type === 'police' && G.wanted < 2 && !given) raiseWanted(2, 'You stole a police car!');
-  c.driver = 'player'; c.ai = null; c.roll2 = 0; c.siren = false; if (c.spot) { c.spot.car = null; c.spot = null; } player.mode = 'car'; player.car = c; sfx('door'); if (isTouch && !G.drive.seen) { G.drive.seen = 1; setTimeout(() => { if (player.mode === 'car') toast('Left thumb: steer. Right thumb: GAS and BRAKE. Or do it all with the left: push up for gas, pull down to brake', 7); }, 2600); } toast(G.station < 2 ? `${c.name}  ·  ${STATIONS[G.station]}` : c.name); djT = 25;
+  c.driver = 'player'; c.ai = null; c.roll2 = 0; c.siren = false; if (c.spot) { c.spot.car = null; c.spot = null; } player.mode = 'car'; player.car = c; sfx('door'); toast(G.station < 2 ? `${c.name}  ·  ${STATIONS[G.station]}` : c.name); djT = 25;
 }
 export function exitCar() {
   const c = player.car, sp = Math.hypot(c.vx, c.vy), fx = Math.cos(c.a), fy = Math.sin(c.a); let ex = c.x + fy * (c.w / 2 + 10), ey = c.y - fx * (c.w / 2 + 10); if (pushOut(ex, ey, 7)) { ex = c.x - fy * (c.w / 2 + 10); ey = c.y + fx * (c.w / 2 + 10); }
@@ -184,9 +188,8 @@ export function exitCar() {
 }
 function updatePlayer(dt, I) {
   if (player.mode === 'car') { const c = player.car; let t = 0, s = 0, b = 0; if (I.up) t = 1; if (I.dn) b = 1; s = (I.rt ? 1 : 0) - (I.lf ? 1 : 0);
-    // with a thumb: push up for gas and pull down to brake, or use the pedals on the right and only steer with the left (then up and down do nothing)
-    if (!s && (touch.jid !== null || touch.two)) { const y = touch.jid === null || touch.two || !touch.car ? 0 : I.jy * 52; s = thumbSteer(c, touch.jid !== null && touch.car ? I.jx * travel() : 0, y, dt, touch.two); if (y < -9) t = Math.max(t, clamp((-y - 9) / 30, 0, 1)); else if (y > 20) b = Math.max(b, clamp((y - 20) / 26, .15, 1)); } else letWheel();
-    if (touch.gas) { t = 1; touch.gasT = performance.now(); } touch.two = performance.now() - touch.gasT < 8000; if (I.brake) b = 1; if (b > 0) t = 0; c.inp.t = t; c.inp.s = s; c.inp.b = b; c.inp.h = I.hand ? 1 : 0; hornOn = !!I.horn;
+    if (Math.hypot(I.jx, I.jy) > .14) { s = thumbSteer(I.jx, dt); if (I.jy < -.15) t = Math.max(t, clamp(-I.jy * 1.25, 0, 1)); else if (I.jy > .3) b = 1; } else letWheel();
+    if (I.brake) b = 1; if (b > 0) t = 0; c.inp.t = t; c.inp.s = s; c.inp.b = b; c.inp.h = I.hand ? 1 : 0; hornOn = !!I.horn;
     if (hornOn && !updatePlayer.h) witness(c.x, c.y, 'horn', c);
     updatePlayer.h = hornOn; return; }
   hornOn = false;
@@ -381,7 +384,7 @@ function partnerSpot() { const c = compPos(); if (c) return c; if (COMP.on || CO
 function nearPartner() { if (G.mission || G.scene || retry || INN.z || G.story >= STORY.length || G.state !== 'play') return false; const q = ppos(), d = nextDef();
   if (d.place) return dist(q.x, q.y, d.s.x, d.s.y) < 75 && (!COMP.on || dist(COMP.x, COMP.y, q.x, q.y) < 160 || COMP.inCar);
   const p = partnerSpot(); return !!p && (!COMP.on || !player.moving) && dist(q.x, q.y, p.x, p.y) < (player.mode === 'car' ? 50 : 34); }
-function talkToPartner() { if (!nearPartner()) return; const def = nextDef(), ps = partnerSpot() || { x: ppos().x + 14, y: ppos().y - 10 }; if (player.mode === 'car') exitCar();
+function talkToPartner() { if (!nearPartner()) return; remember(nextDef()); const def = nextDef(), ps = partnerSpot() || { x: ppos().x + 14, y: ppos().y - 10 }; if (player.mode === 'car') exitCar();
   // a job with its own time of day: it is that time when the scene starts
   if (def.hour !== undefined && Math.abs(G.hour - def.hour) > .7) { G.hour = def.hour; toast(def.hour < 5 || def.hour > 21.5 ? 'Later that night...' : def.hour > 17.5 ? 'That evening...' : def.hour < 10 ? 'Early next morning...' : 'Later that day...'); }
   const go = () => { if (def.night) { G.hour = 22.3; toast('Later that night...'); } startMission(def); refreshChatter(); }, intro = typeof def.intro === 'function' ? def.intro() : def.intro;
@@ -398,8 +401,8 @@ function startsCheck() {
   for (const j of JOBS) { if (declined && declined.x === j.x && declined.y === j.y) continue; if (dist(q.x, q.y, j.x, j.y) < (player.mode === 'car' ? 44 : 26) && sp < 140 && !retry) { openDialog(genJob(), j); return; } }
 }
 function openDialog(def, s) { pending = def; pendingStart = s; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = def.t; $('#dlgText').textContent = fillT(def.b); $('#dlgReward').textContent = `Pays $${def.r.toLocaleString()}`; $('#dlgYes').textContent = 'Let\'s go'; $('#dlgNo').textContent = 'Later'; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
-function closeDialog(ok) { $('#dlg').classList.add('hide'); G.state = 'play'; if (pending && pending.ck) { const R = pending; retry = null; pending = null; if (ok) startAgain(R); return; } if (ok) { startMission(pending); if (!chatterOK) refreshChatter(true); } else declined = pendingStart; pending = null; }
-function startMission(def, at) { G.mission = { def, si: at ? at.si : 0, timer: null, t: 0, ck: null, talk: [], talkT: 0, did: {}, ...(at && at.hub ? { ...at.hub, did: { ...at.hub.did } } : {}) }; if (def.juan) juanReset(); castFor = null; retry = null; CALL = null; G.call = false;
+function closeDialog(ok) { $('#dlg').classList.add('hide'); G.state = 'play'; if (pending && pending.ck) { const R = pending; pending = null; if (ok) { retry = null; startAgain(R); } else dropMission(); return; } if (ok) { startMission(pending); if (!chatterOK) refreshChatter(true); } else declined = pendingStart; pending = null; }
+function startMission(def, at) { remember(def); G.mission = { def, si: at ? at.si : 0, timer: null, t: 0, ck: null, talk: [], talkT: 0, did: {}, ...(at && at.hub ? { ...at.hub, did: { ...at.hub.did } } : {}) }; if (def.juan) juanReset(); castFor = null; retry = null; CALL = null; G.call = false;
   if (def.along && !COMP.on) { const p = G.lastPP && dist(G.lastPP.x, G.lastPP.y, ppos().x, ppos().y) < 200 ? G.lastPP : null; joinPal(p ? p.x : undefined, p ? p.y : undefined); }
   if (def.setup) def.setup(G.mission, !!at); enterStep(); }
 const step = () => G.mission && G.mission.def.st[G.mission.si];
@@ -431,7 +434,7 @@ let jobNr = 0;   // which job was passed last: what is still to come after it (s
 function passMission() {
   const nr = ++jobNr, M = G.mission, d = M.def; G.cash += d.r; big('MISSION PASSED', `+$${d.r.toLocaleString()}`, '#ffd23f'); sfx('pass'); logEvent(`${me().name} completed ${d.t}`);
   const last = d.st[d.st.length - 1]; G.mission = null; G.hush = G.alone = false; letGo();
-  if (!d.side) { if (d.fx) applyFx(typeof d.fx === 'function' ? d.fx() : d.fx); G.story++; nextDef(); G.sid = STORY[G.story] ? STORY[G.story].id : null; if (!COMP.on) COMP.pend = G.T + 2.4; const talks = !!d.outro; loveEvent('mission', talks ? 1 : 0); PIA.pend = d.noPia ? -1 : G.story; PIA.at = G.T + (d.outroMeet || d.outro ? 4 : 12);
+  if (!d.side) { if (d.fx) applyFx(typeof d.fx === 'function' ? d.fx() : d.fx); G.mem = null; G.story++; nextDef(); G.sid = STORY[G.story] ? STORY[G.story].id : null; if (!COMP.on) COMP.pend = G.T + 2.4; const talks = !!d.outro; loveEvent('mission', talks ? 1 : 0); PIA.pend = d.noPia ? -1 : G.story; PIA.at = G.T + (d.outroMeet || d.outro ? 4 : 12);
     const outro = typeof d.outro === 'function' ? d.outro() : d.outro, tidy = () => { endBlocks(true); clearCast(true); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); if (d.clean) d.clean(); if (d.after) d.after(); if (d.report) setTimeout(() => openStory(d.report), 1200); };
     // the closing scene comes first: no cookies and no next job before it
     G.scene = !!(outro && (d.lead2 || d.outroMeet)); if (outro && d.lead2) setTimeout(() => whenPlay(() => { if (nr !== jobNr) return; G.scene = false; if (player.mode === 'car') exitCar(); if (d.lead2 === 'B') startCut(outro, BOSS_P.x, BOSS_P.y, tidy, undefined, false, { cast: { ...CAST } }); else startScene(outro, d.lead2, tidy); }), 2300);
@@ -448,9 +451,15 @@ export function failMission(why, quiet) { const M = G.mission; if (!M) return; c
   if (!d.side) { if (!COMP.on) COMP.pend = G.T + .5; retry = { def: d, ck: M.ck || { si: 0 }, why: why || '', t: G.T + (quiet ? 1 : 2.6) }; } if (d.juan) JUAN.on = false; G.mission = null; G.hush = G.alone = false; letGo();
   if (d.clean) d.clean(); if (d.v2) { endBlocks(false); maeHome(); juanOff(); PIA.ph === 'story' && piaGone(); for (const c of G.cars) if (c.driver === 'cop' && c.keep) c.keep = false; }
   if (!quiet) { big('MISSION FAILED', why, '#ff7a6b'); sfx('fail'); } }
-// after a failed job your partner asks: again from the last stage, or later
+// What the story remembered when you began a job. Ending the job puts that back: what you chose in an unfinished job does not count,
+// and when you start it again, it is like the first time
+function remember(d) { if (!d.side && (!G.mem || G.mem.id !== d.id)) G.mem = { id: d.id, st: JSON.parse(JSON.stringify(G.st)), cash: 0, bond: 0 }; }
+function undo(id) { const m = G.mem; G.mem = null; if (!m || m.id !== id) return; loadStory(m.st); G.cash = Math.max(0, G.cash - (m.cash || 0)); if (m.bond) G.love.bond = clamp(G.love.bond - m.bond, 0, 100); }
+// you end a job before it is done (pause menu, or "Later" when somebody asks). It waits at its start
+export function dropMission() { const M = G.mission, d = M ? M.def : retry && retry.def; if (!d) return; if (M) failMission('', true); retry = pending = pendingStart = castFor = null; undo(d.id); clearWanted(); save(); toast(d.side ? 'Side job ended' : `"${d.t}" is over for now. You can start it again whenever you like`, 5); }
+// after a failed job your partner asks: again from the last stage, or later. Coming back to the game in the middle of one, the same question
 function retryTick() { if (retry && player.mode === 'car') player.downT = 0; if (!retry || G.state !== 'play' || G.T < retry.t || player.downT > 0) return; pending = retry; pendingStart = null; G.state = 'dialog'; $('#dlgImg').src = pal().sym; $('#dlgFrom').textContent = pal().full; $('#dlgTitle').textContent = retry.def.t;
-  $('#dlgText').textContent = `${retry.why ? retry.why + '. ' : ''}${pick(['Again? I know you have it in you.', 'Shake it off. We pick up where it went wrong.', 'Nobody saw that. Well, some people. Again?'])}`; $('#dlgReward').textContent = retry.ck.si > 0 ? 'Starts from the last stage' : ''; $('#dlgYes').textContent = 'Try again'; $('#dlgNo').textContent = 'Later'; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
+  $('#dlgText').textContent = retry.back ? 'There you are. We were in the middle of this one. Do we go on, or leave it for now?' : `${retry.why ? retry.why + '. ' : ''}${pick(['Again? I know you have it in you.', 'Shake it off. We pick up where it went wrong.', 'Nobody saw that. Well, some people. Again?'])}`; $('#dlgReward').textContent = retry.ck.si > 0 ? `${retry.back ? 'Goes on' : 'Starts'} from the last stage` : ''; $('#dlgYes').textContent = retry.back ? 'Go on' : 'Try again'; $('#dlgNo').textContent = retry.back ? 'End it for now' : 'Later'; $('#dlg').classList.remove('hide'); sfx('text'); stopInputs(); }
 function startAgain(R) { const k = R.ck, d = R.def; clearWanted(); G.hp = 100; if (player.car) { player.car.driver = null; player.car = null; } if (k.x !== undefined) { respawn(k.x, k.y, k.a); streamCity(k.x, k.y, true); }
   if (k.hour !== undefined) G.hour = k.hour; if (COMP.on) { COMP.inCar = false; COMP.x = player.x + 12; COMP.y = player.y + 8; }
   startMission(d, k); const c = k.veh ? VEH[k.veh] : k.car ? makeCar(k.car[0], k.x, k.y, k.a, k.car[1]) : null; if (c) { if (!k.veh) { c.name = k.car[2]; for (const o of G.cars) if (dist(o.x, o.y, c.x, c.y) < 44) removeCar(o); G.cars.push(c); } else { c.x = k.x; c.y = k.y; c.a = k.a; } enterCar(c, true); } }
@@ -822,8 +831,9 @@ const QL = ['auto', 'low', 'medium', 'high'], QN = { auto: 'Auto', low: 'Low', m
 let seasonT = 0;
 const seasonLabel = () => 'Season: ' + (G.season === 'auto' ? `Auto (${G.winter ? 'winter' : 'summer'})` : G.season === 'winter' ? 'Winter' : 'Summer');
 function pauseGame() { if (G.state !== 'play') return; G.state = 'pause'; stopInputs(); refreshPause(); $('#pause').classList.remove('hide'); }
-function refreshPause() { for (const [id, t] of [['#pSteer', 'Steering: ' + FEEL[G.drive.feel]], ['#pLane', 'Help me stay in my lane: ' + (G.drive.help ? 'on' : 'off')]]) { $(id).textContent = t; $(id).classList.toggle('hide', !isTouch); }  $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : audioState() === 'running' ? 'on' : 'tap here, then anywhere, to switch on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
+function refreshPause() { $('#pSteer').textContent = 'Steering: ' + FEEL[G.drive.feel]; $('#pSteer').classList.toggle('hide', !isTouch); $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : audioState() === 'running' ? 'on' : 'tap here, then anywhere, to switch on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
   $('#pChatter').textContent = 'Claude writes NPC lines: ' + (G.chatterOn ? (chatterOff ? 'not allowed' : sample ? 'on' : 'unavailable here') : 'off'); $('#pSubs').textContent = 'Subtitles: ' + (G.subsOn ? 'on' : 'off'); $('#pReset').textContent = 'Start over';
+  { const b = $('#pEnd'), M = G.mission; b.classList.toggle('hide', !M); b.dataset.arm = ''; b.textContent = M && M.def.side ? 'End this side job' : 'End this mission'; }
   $('#pStats').textContent = `Story ${storyDone()} of ${storyLen()}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`;
   $('#pChatter').classList.toggle('hide', !(window.claude && window.claude.use));   // only works inside Claude, never on GitHub Pages
 }
@@ -833,13 +843,14 @@ export let onQuality = null; export function setOnQuality(f) { onQuality = f; }
 $('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pauseGame(); }); $('#bRadio').addEventListener('click', e => { e.currentTarget.blur(); if (G.state === 'play') cycleRadio(); });
 $('#pResume').addEventListener('click', resume); $('#pStory').addEventListener('click', () => openStory()); $('#stClose').addEventListener('click', e => { e.currentTarget.blur(); closeStory(); }); $('#pRadio').addEventListener('click', cycleRadio);
 $('#pQuality').addEventListener('click', () => { G.quality = QL[(QL.indexOf(G.quality) + 1) % 4]; if (onQuality) onQuality(G.quality); save(); refreshPause(); });
-$('#pSteer').addEventListener('click', () => { G.drive.feel = (G.drive.feel + 1) % 3; save(); refreshPause(); }); $('#pLane').addEventListener('click', () => { G.drive.help = G.drive.help ? 0 : 1; save(); refreshPause(); });
+$('#pSteer').addEventListener('click', () => { G.drive.feel = (G.drive.feel + 1) % 3; save(); refreshPause(); });
 $('#pSeason').addEventListener('click', () => { G.season = SEASONS[(SEASONS.indexOf(G.season) + 1) % SEASONS.length]; G.winter = winterNow(); save(); refreshPause(); });
 $('#pChatter').addEventListener('click', () => { G.chatterOn = !G.chatterOn; if (G.chatterOn) { chatterOff = false; refreshChatter(true); } save(); refreshPause(); });
 $('#pSubs').addEventListener('click', () => { G.subsOn = !G.subsOn; refreshPause(); });
 $('#pSound').addEventListener('click', () => { setMuted(!G.muted); refreshPause(); });
 $('#pSwitch').addEventListener('click', () => { if (swapHeroes()) { resume(); return; } G.ci = 1 - G.ci; G.mask = false; save(); resume(); toast(`Now playing as ${me().full}`); });
 $('#pReset').addEventListener('click', e => { const b = e.currentTarget; if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = 'Tap again to erase progress'; setTimeout(() => { b.dataset.arm = ''; b.textContent = 'Start over'; }, 3000); return; } b.dataset.arm = ''; startOver(); });
+$('#pEnd').addEventListener('click', e => { const b = e.currentTarget; b.blur(); if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = 'Tap again to end it for now'; setTimeout(() => { if (b.dataset.arm === '1') refreshPause(); }, 4000); return; } resume(); dropMission(); });
 $('#dlgYes').addEventListener('click', e => { e.currentTarget.blur(); closeDialog(true); }); $('#dlgNo').addEventListener('click', e => { e.currentTarget.blur(); closeDialog(false); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') pauseGame(); });
 
@@ -888,7 +899,7 @@ function startOver() {
   jobNr++;
   if (G.mission) failMission('', true); wear(false); endBlocks(false); maeHome(); juanOff(); if (PIA.ph === 'story') piaGone();
   retry = pending = pendingStart = declined = castFor = CALL = null; G.call = G.scene = false; clearWanted(); clearEvidence(); G.hot.length = 0; gpsClear(); loveReset();
-  Object.assign(G, freshKit(), { story: 0, mask: false, load: false, photos: {}, selfies: 0, stam: 100 }); G.shellsGot.clear(); player.surr = false; if (player.car) player.car.driver = null;
+  G.mem = null; Object.assign(G, freshKit(), { story: 0, mask: false, load: false, photos: {}, selfies: 0, stam: 100 }); G.shellsGot.clear(); player.surr = false; if (player.car) player.car.driver = null;
   loadStory(null); G.sid = STORY[0].id; ownCar(); $('#pause').classList.add('hide'); save(); arrive(); toast('Fresh start in Port Solana', 3);
 }
 // where you are, in a few words (here.js writes it down): the spot, the time of day, what you drive, who is with you, and how far the job is
@@ -899,12 +910,14 @@ export function here() {
 // and back there, after the phone has closed the game in between
 function comeBack(r) {
   emptyStreet(); G.hour = r.h; respawn(r.x, r.y, r.a); clear(player, 6); streamCity(player.x, player.y, true); G.state = 'play'; PIA.ph = 'off'; PIA.pend = r.auto || r.m || window.__noPia ? -1 : 99; PIA.at = G.T + 2.2; if (r.pal) joinPal(player.x + 12, player.y + 8);
-  const d = STORY[G.story]; if (r.m && r.ck && d && d.id === r.m) { startAgain({ def: d, ck: r.ck }); return; }
+  // in the middle of a job: after a crash it simply goes on. If you had left by yourself, you are asked first
+  const d = STORY[G.story]; if (r.m && r.ck && d && d.id === r.m) { if (r.auto) { startAgain({ def: d, ck: r.ck }); return; } retry = { def: d, ck: r.ck, why: '', t: G.T + .9, back: 1 }; }
   if (r.car && CT[r.car[0]]) { const c = makeCar(r.car[0], r.x, r.y, r.a, r.car[1]); c.name = r.car[2]; G.cars.push(c); enterCar(c, true); }
 }
 export function startGame(ci, back) {
   initBody();
   G.ci = ci; G.scene = false; const s = load(); if (s) { G.cash = s.cash || 0; G.story = (s.story || 0) + (s.sv ? 0 : s.story ? 1 : 0); if (G.story > STORY.length) G.story = STORY.length; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; if (s.view) Object.assign(G.view, s.view); if (s.drive) Object.assign(G.drive, s.drive); loadStory(s.st); if (s.sid) { const i = STORY.findIndex(d => d.id === s.sid); if (i >= 0) G.story = i; } } else { G.cash = freshKit().cash; loadStory(null); }
+  G.mem = s && s.mem || null; if (G.mem && !(back && back.m === G.mem.id)) undo(STORY[G.story] ? STORY[G.story].id : null);   // (closed in the middle of a job that does not go on now)
   G.sid = STORY[G.story] ? STORY[G.story].id : null; ownCar();
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');

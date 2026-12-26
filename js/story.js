@@ -21,11 +21,11 @@ const word = (n, up, down, big) => (n > 0 ? up : down) + (Math.abs(n) >= big ? '
 export function applyFx(fx, why) {
   if (!fx) return []; const S = G.st, notes = [];
   if (fx.mae) { S.mae = clampN(S.mae + fx.mae, 0, 100); notes.push([fx.mae > 0 ? 'up' : 'dn', word(fx.mae, 'Mae trusts you more', 'Mae trusts you less', 99)]); }
-  if (fx.bond && hooks.bond) { hooks.bond(fx.bond, why || 'Your choice'); notes.push([fx.bond > 0 ? 'up' : 'dn', fx.bond > 0 ? `${hooks.pal()} liked that` : `${hooks.pal()} did not like that`]); }
+  if (fx.bond && hooks.bond) { const b0 = G.love ? G.love.bond : 0; hooks.bond(fx.bond, why || 'Your choice'); if (G.mem && G.love) G.mem.bond += G.love.bond - b0; notes.push([fx.bond > 0 ? 'up' : 'dn', fx.bond > 0 ? `${hooks.pal()} liked that` : `${hooks.pal()} did not like that`]); }
   if (fx.soul) { S.soul = clampN(S.soul + fx.soul, -100, 100); notes.push([fx.soul > 0 ? 'up' : 'edge', fx.soul > 0 ? 'More Heart' : 'More Edge']); }
   if (fx.file) { const f0 = S.file; S.file = clampN(S.file + fx.file, 0, 10); if (S.file !== f0) notes.push([fx.file > 0 ? 'dn' : 'up', fx.file > 0 ? 'Brandt adds a page to your file' : 'A page of your file is gone']); }
   if (fx.juan) { S.juan = clampN(S.juan + fx.juan, -3, 3); notes.push([fx.juan > 0 ? 'up' : 'dn', fx.juan > 0 ? 'Juan will remember that' : 'Juan will remember that. Loudly']); }
-  if (fx.cash) { G.cash = Math.max(0, G.cash + fx.cash); notes.push([fx.cash > 0 ? 'up' : 'dn', `${fx.cash > 0 ? '+' : '-'}$${Math.abs(fx.cash).toLocaleString()}`]); }
+  if (fx.cash) { const c0 = G.cash; G.cash = Math.max(0, G.cash + fx.cash); if (G.mem) G.mem.cash += G.cash - c0; notes.push([fx.cash > 0 ? 'up' : 'dn', `${fx.cash > 0 ? '+' : '-'}$${Math.abs(fx.cash).toLocaleString()}`]); }
   if (fx.ally && !S.allies.includes(fx.ally)) { S.allies.push(fx.ally); S.foes = S.foes.filter(n => n !== fx.ally); notes.push(['up', `${fx.ally} is on your side`]); }
   if (fx.lose) { S.allies = S.allies.filter(n => n !== fx.lose); notes.push(['dn', `${fx.lose} walks away`]); }
   if (fx.foe && !S.foes.includes(fx.foe)) { S.foes.push(fx.foe); S.allies = S.allies.filter(n => n !== fx.foe); notes.push(['dn', `${fx.foe} is your enemy now`]); }

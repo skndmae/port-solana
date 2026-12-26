@@ -7,8 +7,10 @@ import { G, groundH } from './core.js';
 import { makeArm, makePhone, MUZZLE, SECOND } from './arms.js';
 import { restOf, Body, poseAt, Chat, beat } from './hands.js';
 
-// in your own eyes: everything of a body closer to the camera than this is left out (your own head and the hair around it). view.js sets it
+// in your own eyes: everything of your body closer to the camera than this is left out (your own head and the hair around it; of others only
+// what is really in the way). view.js sets it
 export const CUT = { value: 0 };
+export function cutNear(v) { CUT.value = v; for (let i = 0; i < AV.length; i++) if (AV[i]) AV[i].cut.value = i === G.ci ? v : Math.min(v, 3.4); }
 const SCALE = 13.6;              // world units per metre, matches the crowd and the old heroes
 // 0 Nova, 1 Dex (the heroes), 2 Mae (the boss at the Coral Club), 3 Pia (the cookie angel), 4 Juan Faraz (a villain). Same rig, so they borrow Nova's moves
 const FILES = [['assets/nova.gltf.json', 'assets/anim_nova.json'], ['assets/dex.gltf.json', 'assets/anim_dex.json'], ['assets/mae.gltf.json', 'assets/anim_nova.json'], ['assets/pia.gltf.json', 'assets/anim_nova.json'], ['assets/juan.gltf.json', 'assets/anim_nova.json']];
@@ -124,8 +126,8 @@ async function loadOne(i) {
   const faces = [], hue = { h: { value: 0 }, s: { value: 1 } }, outMats = [];
   const softHair = [];
   model.traverse(o => {
-    if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
-    let m = o.material; const n = m.name || '';
+    if (!o.isMesh) return; o.receiveShadow = false; o.frustumCulled = false;
+    let m = o.material; const n = m.name || ''; o.castShadow = !/Teeth|Tongue|Eye|necklace|wisps/i.test(n);   // (nobody sees the shadow of a tooth)
     if (/AvatarHead|AvatarBody/.test(n)) { o.material = m = skinMat(m); }
     else if (/hair/i.test(n) && m.transparent) softHair.push(o);
     else if (/Eyeball/.test(n)) { m.roughness = .08; }
@@ -137,7 +139,7 @@ async function loadOne(i) {
   for (const o of softHair) { const soft = o.material, solid = soft.clone(); solid.transparent = false; solid.alphaTest = .5; solid.depthWrite = true; o.material = solid;
     soft.alphaTest = 0; soft.depthWrite = false; const tips = new THREE.SkinnedMesh(o.geometry, soft); tips.bind(o.skeleton, o.bindMatrix); tips.position.copy(o.position); tips.quaternion.copy(o.quaternion); tips.scale.copy(o.scale);
     tips.renderOrder = 2; tips.frustumCulled = false; tips.castShadow = false; o.parent.add(tips); }
-  model.traverse(o => { if (o.isMesh) nearCut(o.material); });
+  const cut = { value: 0 }; model.traverse(o => { if (o.isMesh) nearCut(o.material, cut); });
   scene.add(root);
   const mixer = new THREE.AnimationMixer(model), clips = {}; for (const c of decodeClips(clipsRaw)) clips[c.name] = c;
   const act = {}; for (const k of ['idle', 'walk', 'run', 'dance']) { act[k] = mixer.clipAction(clips[k]); act[k].enabled = true; }
@@ -147,7 +149,7 @@ async function loadOne(i) {
   const rig = buildRig(model), hb = rest ? new Body(rest, rig.bones, model) : null;
   const mask = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.5, 1.0, 20, 1, true, -1.85, 3.7), new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: .92, side: THREE.DoubleSide })); mask.visible = false; mask.castShadow = false; scene.add(mask);
   const phone = makePhone(); scene.add(phone);
-  const av = { root, body, model, mixer, act, add, rig, hb, chat: new Chat(), restT: 3, rest: null, arms: {}, cur: 'idle', faces, hue, outMats, mask, phone, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
+  const av = { root, body, model, cut, mixer, act, add, rig, hb, chat: new Chat(), restT: 3, rest: null, arms: {}, cur: 'idle', faces, hue, outMats, mask, phone, base: null, blinkT: 1 + Math.random() * 3, blink: 0, talkT: 0, gestT: 2, lastT: performance.now(), mode: 'idle', jaw: 0 };
   baseColour(av, i); freePictures(model); return av;   // (the colour of the clothes is measured on their picture, so that comes first)
 }
 
@@ -175,9 +177,9 @@ function skinMat(m) {
   p.customProgramCacheKey = () => 'skin-sss-1';
   return p;
 }
-function nearCut(m) {
+function nearCut(m, cut) {
   if (!m || m.userData.cut) return; m.userData.cut = 1; const prev = m.onBeforeCompile, key = m.customProgramCacheKey;
-  m.onBeforeCompile = (s, r) => { if (prev) prev.call(m, s, r); s.uniforms.uCut = CUT; s.fragmentShader = 'uniform float uCut;\n' + s.fragmentShader.replace('void main() {', 'void main() {\n  if (uCut > 0.0 && length(vViewPosition) < uCut) discard;'); };
+  m.onBeforeCompile = (s, r) => { if (prev) prev.call(m, s, r); s.uniforms.uCut = cut; s.fragmentShader = 'uniform float uCut;\n' + s.fragmentShader.replace('void main() {', 'void main() {\n  if (uCut > 0.0 && length(vViewPosition) < uCut) discard;'); };
   m.customProgramCacheKey = () => (key ? key.call(m) : '') + '|cut';
 }
 function setMorph(a, name, v) { for (const f of a.faces) { const k = f.morphTargetDictionary[name]; if (k !== undefined) f.morphTargetInfluences[k] = v; } }

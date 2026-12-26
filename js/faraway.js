@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { G } from './core.js';
 import { CD, BLD, LAMPS, WX, WY, KERB } from './city.js';
-import { scene, snowFx, GQ, TILESIZE as TILE, canvasTex, LOAD_R, PHONE } from './gfx.js';
+import { scene, snowFx, GQ, TILESIZE as TILE, canvasTex, LOAD_R, PHONE, pointMat } from './gfx.js';
 
 let far = null; const NT = { value: 0 };
 // seen this flat, even dull ground would throw the low sun back like a lake
@@ -41,7 +41,7 @@ if (vUp < .5) { vec2 c = vec2(vQ.x / 27.0, vQ.y / 33.0), f = fract(c), i = floor
   mat.customProgramCacheKey = () => 'far-city'; snowFx(mat, 'plain'); noShine(mat); im.frustumCulled = false; root.add(im);
   // street lamps
   const P = []; for (const [x, y] of LAMPS) if (!near(Math.floor(x / TILE), Math.floor(y / TILE))) P.push(x, KERB + 70, y); const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  const lamps = new THREE.Points(pg, new THREE.PointsMaterial({ size: 1.7, sizeAttenuation: false, color: 0xffb765, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); lamps.frustumCulled = false; root.add(lamps);
+  const lamps = new THREE.Points(pg, pointMat({ size: 1.7, sizeAttenuation: false, color: 0xffb765, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); lamps.frustumCulled = false; root.add(lamps);
   // haze all round where the land ends, so that it melts into the sky
   const hz = canvasTex(4, 128, c => { const q = c.createLinearGradient(0, 128, 0, 0); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(.42, 'rgba(255,255,255,1)'); q.addColorStop(.62, 'rgba(255,255,255,.62)'); q.addColorStop(.8, 'rgba(255,255,255,.2)'); q.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = q; c.fillRect(0, 0, 4, 128); });
   const haze = new THREE.Mesh(new THREE.CylinderGeometry(66500, 66500, 3700, 64, 1, true).translate(cx, KERB + 1650, cy), new THREE.MeshBasicMaterial({ map: hz, transparent: true, depthWrite: false, fog: false, side: THREE.BackSide })); haze.frustumCulled = false; haze.renderOrder = -1; root.add(haze);

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { TAU, clamp, lerp, angDiff, dist, rnd, pick, ramps, spots, G, player, ppos, lastSeen, pushOut, groundH, solidAt3, PLAY, INN } from './core.js';
 import { RN, RE, lanePt, linePt, lineProj, nearestRoad, lightState, laneOff, K, STOPS } from './city.js';
-import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL, canvasTex, mergeGeometries } from './gfx.js';
+import { scene, camera, part, blob, beam, glow, instanced, explosionFlash, REFL, canvasTex, mergeGeometries, shadowNear, nearShadows } from './gfx.js';
 import { buildCar, buildWheel, carInfo as shapeInfo } from './carmodel.js';
 import { makePed, fleeFrom, say, knock, witness, spawnArguer } from './people.js';
 import { sfx } from './audio.js';
@@ -43,7 +43,7 @@ export const carGeo = (type, q) => (GEO[type] || (GEO[type] = []))[q] || (GEO[ty
 export const carInfo = type => INFO[type] || (INFO[type] = shapeInfo(type, CT[type]));
 const lodOf = d => d > 900 ? 2 : d > 340 ? 1 : 0;
 const RUBBER = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: .85 }), RIM = new THREE.MeshStandardMaterial({ color: 0xcfd4da, metalness: .9, roughness: .25 });
-const WCAP = 640, WCAP_FAR = 2000, WHEELS = instanced(buildWheel(false), [RUBBER, RIM], WCAP, true), WHEELS_FAR = instanced(buildWheel(true), [RUBBER, RIM], WCAP_FAR, true);
+const WCAP = 640, WCAP_FAR = 2000, WHEELS = nearShadows(instanced(buildWheel(false), [RUBBER, RIM], WCAP, true)), WHEELS_FAR = nearShadows(instanced(buildWheel(true), [RUBBER, RIM], WCAP_FAR, true));
 const LBAR = instanced(new THREE.BoxGeometry(3, 1.8, 4.4), new THREE.MeshBasicMaterial(), 100);
 { const c = new THREE.Color(1, 0, 0); for (let i = 0; i < 100; i++) LBAR.setColorAt(i, c); }
 
@@ -523,12 +523,12 @@ PPAINT.customProgramCacheKey = () => 'parked-paint';
 function parkMesh(type, lod, need) {
   const k = type + lod, o = PARK[k]; if (o && o.cap >= need) return o; const cap = Math.max(24, need, o ? o.cap * 2 : 0), src = carGeo(type, lod), g = new THREE.BufferGeometry(), n = o ? o.n : 0;
   g.setIndex(src.index); for (const a in src.attributes) g.setAttribute(a, src.attributes[a]); for (const r of src.groups) g.addGroup(r.start, r.count, r.materialIndex);
-  const paint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3), m = new THREE.InstancedMesh(g, [PPAINT, PGLASS, PLAMP], cap); g.setAttribute('aPaint', paint); m.frustumCulled = false; m.castShadow = lod === 0; m.receiveShadow = true; m.count = n;
+  const paint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3), m = nearShadows(new THREE.InstancedMesh(g, [PPAINT, PGLASS, PLAMP], cap)); g.setAttribute('aPaint', paint); m.frustumCulled = false; m.castShadow = lod === 0; m.receiveShadow = true; m.count = n;
   if (o) { m.instanceMatrix.array.set(o.m.instanceMatrix.array); paint.array.set(o.paint.array); scene.remove(o.m); o.m.dispose(); } scene.add(m); return PARK[k] = { m, paint, cap, n };
 }
 // may this car be drawn with the others?
 const idle = c => c.driver === null && c !== player.car && !c.dead && !(c.fire > 0) && !c.keep && !c.air && c.vx === 0 && c.vy === 0 && c.type !== 'police' && !c.swat && !c.mesh.children.length && Math.abs(c.pitch) + Math.abs(c.roll) < .004;
-const VIEW = new THREE.Frustum(), vpM = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 62), WXZ = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+export const VIEW = new THREE.Frustum(); const vpM = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 62), WXZ = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 // where it stands, worked out once: the body and its four wheels
 function parkPose(c) {
   c.pkx = c.x; c.pky = c.y; c.pka = c.a; c.pkc = c.col; c.pkrgb = _lc.set(c.col).toArray(); const M = c.pkM || (c.pkM = new Float32Array(80)); _o.position.set(c.x, c.gh + c.h, c.y); _o.rotation.set(0, -c.a, 0); _o.updateMatrix(); M.set(_o.matrix.elements, 0);
@@ -540,9 +540,11 @@ export function syncCars(dt) {
   const cp = camera.position; let wi = 0, wf = 0, li = 0; const night = G.night;
   LIGHTMAT.color.setScalar(lerp(.55, 1.4, night)); LAMPOFF.color.setScalar(lerp(.5, .09, night)); PLAMP.color.copy(LAMPOFF.color);
   camera.updateMatrixWorld(); VIEW.setFromProjectionMatrix(vpM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); for (const k in PARK) PARK[k].n = 0;
-  const ph = (G.T * 6 | 0) % 2;
-  for (const c of G.cars) {
-    if (c.gone) continue; const d = dist(c.x, c.y, cp.x, cp.z), vis = d < 1700 && !c.cutHid;
+  const ph = (G.T * 6 | 0) % 2, near = {};
+  // those whose shadows can be seen come first
+  for (const c of G.cars) c._sh = shadowNear(c.x, c.gh || 0, c.y, 36);
+  for (const first of [true, false]) { if (!first) { for (const k in PARK) near[k] = PARK[k].n; WHEELS.near = wi; WHEELS_FAR.near = wf; } for (const c of G.cars) {
+    if (c.gone || c._sh !== first) continue; const d = dist(c.x, c.y, cp.x, cp.z), vis = d < 1700 && !c.cutHid;
     if (idle(c)) {
       if (c.mesh.parent) scene.remove(c.mesh); if (!vis) continue; ball.center.set(c.x, c.gh + 8, c.y); if (d > 230 && !VIEW.intersectsSphere(ball)) continue;   // (right behind the camera they stay: their shadows can reach into the picture)
       if (c.pkx !== c.x || c.pky !== c.y || c.pka !== c.a || c.pkc !== c.col) parkPose(c);
@@ -562,13 +564,14 @@ export function syncCars(dt) {
     const fx = Math.cos(c.a), fy = Math.sin(c.a), rx = -fy, ry = fx, top = c.gh + c.h, inf = carInfo(c.type), hl = inf.hl, tl = inf.tl;
     if (!c.dead && (c.driver || c === player.car)) {
       if (night > .15) { beam(c.x + fx * c.l * .5, top + .3, c.y + fy * c.l * .5, c.a); for (const s of [-1, 1]) glow(c.x + fx * hl[0] + rx * s * hl[2], top + hl[1], c.y + fy * hl[0] + ry * s * hl[2], 1, .9, .7, false); }
-      const brake = c.inp.b > 0 && c.vf > 5; if (night > .15 || brake) for (const s of [-1, 1]) glow(c.x + fx * tl[0] + rx * s * tl[2], top + tl[1], c.y + fy * tl[0] + ry * s * tl[2], brake ? 1.2 : .45, .05, .03, brake);
+      // (drivers dab at the brake all the time: a light that comes on stays on for a moment, or it flickers)
+      c.bl = c.inp.b > (c === player.car ? 0 : .1) ? .3 : (c.bl || 0) - dt; const brake = c.bl > 0 && c.vf > 5; if (night > .15 || brake) for (const s of [-1, 1]) glow(c.x + fx * tl[0] + rx * s * tl[2], top + tl[1], c.y + fy * tl[0] + ry * s * tl[2], brake ? 1.2 : .45, .05, .03, brake);
     }
     if ((c.type === 'police' || c.swat) && li < 98) { const on = c.siren && !c.dead, t = inf.roofY + .9;
       for (const s of [-1, 1]) { const lz = s * 2.4; vL.set(inf.roofX, t, lz); vL.applyMatrix4(c.mesh.matrix); dummyPos(LBAR, li, vL, c.a); LBAR.setColorAt(li, _lc.setRGB(...(c.dead ? [.012, .012, .014] : (s < 0) === !!ph && on ? [.4, 1.1, 7.5] : [.04, .09, .4]))); li++;
         if (on && ((s < 0) === !!ph)) glow(vL.x, vL.y + 1, vL.z, .15, .35, 1.7, true); } }
-  }
-  for (const k in PARK) { const P = PARK[k]; P.m.count = P.n; P.m.visible = P.n > 0; if (P.n) { upTo(P.m.instanceMatrix, P.n * 16); upTo(P.paint, P.n * 3); } }
+  } }
+  for (const k in PARK) { const P = PARK[k]; P.m.count = P.n; P.m.near = near[k] || 0; P.m.visible = P.n > 0; if (P.n) { upTo(P.m.instanceMatrix, P.n * 16); upTo(P.paint, P.n * 3); } }
   WHEELS.count = wi; upTo(WHEELS.instanceMatrix, wi * 16); WHEELS_FAR.count = wf; upTo(WHEELS_FAR.instanceMatrix, wf * 16); LBAR.count = li; LBAR.instanceMatrix.needsUpdate = true; if (LBAR.instanceColor) LBAR.instanceColor.needsUpdate = true;
 }
 const _lc = new THREE.Color(), _o = new THREE.Object3D();

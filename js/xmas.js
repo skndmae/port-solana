@@ -2,7 +2,7 @@
 // garlands of lights, the trumpet angel on top and market huts around it. Up from 23 November to 30 December (or whenever
 // the season is set to winter). After dark the lights change colour every half hour, and every full hour there is a light show.
 import * as THREE from 'three';
-import { scene, canvasTex, glowTex, mergeGeometries } from './gfx.js';
+import { scene, canvasTex, glowTex, mergeGeometries, pointMat, GQ } from './gfx.js';
 import { G, M as MET, groundH, player, ppos, pushOut, dist } from './core.js';
 import { HK, K, nearestRoad, nearestWalk } from './city.js';
 
@@ -31,7 +31,7 @@ for (let i = 0; i < NL; i++) {
 }
 const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(.35, 'rgba(255,255,255,.85)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
 const lgeo = new THREE.BufferGeometry(); lgeo.setAttribute('position', new THREE.BufferAttribute(lp, 3)); lgeo.setAttribute('color', new THREE.BufferAttribute(lc, 3));
-const lights = new THREE.Points(lgeo, new THREE.PointsMaterial({ size: 1.1 * K, sizeAttenuation: true, vertexColors: true, map: dotTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); lights.frustumCulled = false; root.add(lights);
+const lights = new THREE.Points(lgeo, pointMat({ size: 1.1 * K, sizeAttenuation: true, vertexColors: true, map: dotTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); lights.frustumCulled = false; root.add(lights);
 
 // the trumpet angel on top, 4 m tall, in gold
 { const gold = new THREE.MeshStandardMaterial({ color: 0xffd36a, metalness: .85, roughness: .25, emissive: 0x6a4a10, emissiveIntensity: .6 }), g = new THREE.Group(), u = HK;
@@ -92,7 +92,7 @@ export function xmasTick(dt, toast) {
   if (d > 1400 * K) return;   // too far to see the lights change
   const hr = G.hour, dark = G.night || 0, mins = (hr % 1) * 60, show = (hr >= 16.5 || hr < 1) && mins < 6, base = COLS[Math.floor(hr * 2) % COLS.length], T = performance.now() / 1000;
   const lv = hr >= 16.5 || hr < 7.5 ? .7 + .3 * Math.min(1, dark * 1.5) : .34;   // lit from 16:30, by day just little bulbs
-  lights.material.size = (lv > .5 ? .7 + .4 * Math.min(1, dark * 1.5) : .34) * K;
+  lights.material.size = (lights.material.userData.size = (lv > .5 ? .7 + .4 * Math.min(1, dark * 1.5) : .34) * K) * (GQ.k || 1);
   if (show && showSaid !== Math.floor(hr) && d < 120 * K && G.state === 'play') { showSaid = Math.floor(hr); toast('Light show!', 2.5); }
   for (let i = 0; i < NL; i++) {
     let r = base[0], g = base[1], b = base[2], k = lv * (.75 + .25 * Math.sin(T * 3 + i * 1.7));

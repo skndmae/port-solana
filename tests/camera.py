@@ -66,6 +66,10 @@ async def main():
             await (pg.tap if PHONE else pg.click)('#vMe'); await settle(30); s = await ev('() => st()'); R.check('back to normal', abs(s['z'] - 1) < .01 and good(s), str(s))
             await (pg.tap if PHONE else pg.click)('#vEyes'); await settle(24); s = await ev('() => st()'); hid = await pg.is_hidden('#viewp'); R.check('my eyes, and the panel closes', s['on'] and hid and 18 < s['up'] < 25 and s['near'] < 1, str(s)); await shot('eyes')
 
+            # on the way out of your eyes the whole head is left out for a moment (or eyes and teeth fly in the air), of everybody else nothing
+            r = await ev("""async () => { const A = await import('./js/avatars.js'), P = __ps, c = M.gfx.camera.position, bad = []; let n = 0; for (const m of ['me', 'eyes']) { M.view.setView(m); for (let i = 0; i < 60; i++) { await frames(1); const a = A.AV[P.G.ci], e = a.rig.bones.LeftEye.getWorldPosition(c.clone()), d = e.distanceTo(c), b = P.camS.eb; if (b <= 0 || b >= 1) { if (i > 2) break; continue; } n++; if (d < 9 ? a.cut.value < d + 3 : d > 13 && a.cut.value > 0) bad.push([m, +b.toFixed(2), +d.toFixed(1), +a.cut.value.toFixed(1)]); if (A.AV.some((q, j) => q && j !== P.G.ci && q.cut.value > 3.5)) bad.push('others'); } } return { bad, n }; }""")
+            R.check('no flying eyes on the way out of your head', not r['bad'] and r['n'] > 0, str(r)); await settle(24)
+
             # walking through your own eyes: you face where you look
             r = await ev("() => { const P = __ps, x = P.player.x, y = P.player.y; P.camS.yaw += .6; P.sim(.1); return Math.abs(Math.atan2(Math.sin(P.player.a - P.camS.yaw), Math.cos(P.player.a - P.camS.yaw))); }"); R.check('you face where you look', r < .02, str(r))
             r = await ev("async () => { __ps.debug.hour(13); const b = await import('./js/body.js'); b.doMove('wave'); await frames(24); const a = __ps.G.eyesOn; b.resetBody(); b.closeMoves(); b.doMove('wave'); await frames(24); const c = __ps.G.eyesOn; return [a, c]; }"); R.check('a move from the menu shows you from outside', r[0] is False or r[1] is False, str(r))

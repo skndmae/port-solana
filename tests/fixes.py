@@ -100,7 +100,21 @@ async def main():
               return { room, laden: core.awnings.filter(a => /LADEN$/.test(a.name) && a.name === 'LADEN').length, club: core.awnings.filter(a => Math.hypot(a.x - core.CLUBF.x, a.y - core.CLUBF.y) < 8 * city.K).length }; }""")
             R.check('free view at the U Tower, proper shop signs, none on the club', r == {'room': 1, 'laden': 0, 'club': 0}, str(r)[:300])
 
+            # a job ended from the pause menu: everything as it was before, and it can be started again
+            r = await ev("""async () => { const S = await import('./js/story.js'), { core, city } = X, G = core.G, D = __ps.debug, P = __ps.player, $ = q => document.querySelector(q), F = n => new Promise(r => { let i = 0; const t = () => ++i >= n ? r() : requestAnimationFrame(t); requestAnimationFrame(t); });
+              if (P.mode === 'car') D.exit(); G.cash = 9000; G.love.bond = 50; G.st.flag = { book: 'mae', hiding: 1, voss: 1, photo: 1 }; const s = D.STORY.find(d => d.id === 'c4m2'); __ps.tp(s.s.x + 20, s.s.y + 10); X.gfx.streamCity(s.s.x, s.s.y, true); const out = async () => { for (let i = 0; i < 20 && G.state === 'cut'; i++) { D.skip(); if (G.cut && G.cut.choice) D.pick(0); __ps.sim(.2); await F(2); } }; await out(); if (G.mission) D.quit(); D.at('c4m2', 0); __ps.sim(.5); await F(4); await out();
+              const mae = G.st.mae, before = [G.story, G.sid]; S.applyFx({ mae: 9, bond: 6, cash: -400, soul: 5, ally: 'Test', flag: { x_end: 1 } }); core.save(); const mid = [G.cash, G.st.mae, JSON.parse(localStorage.getItem('port-solana-v2')).mem.id];
+              const st = G.state; $('#bPause').click(); const shown = !$('#pEnd').classList.contains('hide'), txt = $('#pEnd').textContent; $('#pEnd').click(); const armed = !!G.mission; $('#pEnd').click(); __ps.sim(1.5); await F(4);
+              const end = { m: G.mission, retry: D.retry, state: G.state, cash: G.cash, mae: G.st.mae === mae, bond: G.love.bond, flag: G.st.flag.x_end ?? null, ally: G.st.allies.includes('Test'), same: G.story === before[0] && G.sid === before[1], room: city.INN.z, wanted: G.wanted, mem: G.mem };
+              $('#bPause').click(); const gone = $('#pEnd').classList.contains('hide'); $('#pResume').click(); D.at('c4m2', 0); __ps.sim(.5); const again = G.mission && G.mission.def.id; D.quit(); G.mem = null; return { shown, txt, armed, mid, end, gone, again, st }; }""")
+            R.check('ending a job puts everything back, and it can start again', not isinstance(r, str) and r['shown'] and r['armed'] and r['mid'][0] == 8600 and r['mid'][2] == 'c4m2' and r['end'] == {'m': None, 'retry': None, 'state': 'play', 'cash': 9000, 'mae': True, 'bond': 50, 'flag': None, 'ally': False, 'same': True, 'room': None, 'wanted': 0, 'mem': None} and r['gone'] and r['again'] == 'c4m2', str(r)[:700])
+
             await pg.screenshot(path=os.path.join(OUT, 'fixes.png'))
+            # a shadow that is a few pictures old hangs behind the car you drive and flickers on it
+            r = await ev("""async () => { const X = await import('./js/gfx.js'), G = __ps.G, P = __ps.player, F = n => new Promise(r => { let i = 0; const t = () => ++i >= n ? r() : requestAnimationFrame(t); requestAnimationFrame(t); });
+              if (P.mode !== 'car') __ps.debug.enter(__ps.debug.spawn('sedan', P.x + 24, P.y, 0, '#c9ccd0'), true); await F(4); const S = X.renderer.shadowMap, o = S.render; let n = 0, k = 0; S.render = function (l, sc, c) { if (c === X.camera) { k++; if (S.needsUpdate) n++; } return o.call(S, l, sc, c); }; await F(10); S.render = o;
+              const L = []; X.scene.traverse(q => { if (q.isInstancedMesh && q.near !== undefined && q.visible && q.count) L.push([q.near, q.count]); }); return { n, k, few: L.reduce((a, q) => a + q[0], 0), all: L.reduce((a, q) => a + q[1], 0), ok: L.every(q => q[0] <= q[1]) }; }""")
+            R.check('every picture has its own shadows, and only of what is close by', r['n'] >= 9 and r['ok'] and r['few'] < r['all'], str(r))
             R.check('no page errors', not errs, '; '.join(errs[:3])); await b.close()
     finally:
         srv.terminate()

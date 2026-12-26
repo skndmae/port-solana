@@ -46,8 +46,8 @@ let last = performance.now(), spawnT = 0, ema = .016, perfT = 0, letter = 0, fir
 let winSum = 0, winN = 0, playT = 0, fastWins = 0, lastDown = -1e9; const downs = {}, LV = ['low', 'medium', 'high'];
 function autoTune(avg, now) {
   const i = LV.indexOf(GQ.level), cap = LV.indexOf(autoLevel());
-  if ((i === 2 && avg > .036) || (i === 1 && avg > .042)) { downs[LV[i]] = (downs[LV[i]] || 0) + 1; lastDown = now; fastWins = 0; applyQuality(LV[i - 1]); return; }
-  if (i >= 0 && i < cap && avg < .02 && (downs[LV[i + 1]] || 0) < 2 && now - lastDown > 30000) { if (++fastWins >= 3) { fastWins = 0; applyQuality(LV[i + 1]); } }
+  if ((i === 2 && avg > .036) || (i === 1 && avg > .042)) { downs[LV[i]] = (downs[LV[i]] || 0) + 1; lastDown = now; fastWins = 0; applyQuality(LV[i - 1], true); return; }
+  if (i >= 0 && i < cap && avg < .02 && (downs[LV[i + 1]] || 0) < 2 && now - lastDown > 30000) { if (++fastWins >= 3) { fastWins = 0; applyQuality(LV[i + 1], true); } }
   else fastWins = 0;
 }
 // dynamic resolution (automatic quality only): every 1.5 s of play, frames averaging over ~20 ms cost a quarter of a pixel of
@@ -75,6 +75,7 @@ function frame(now) {
     try { tickTransit(dt); } catch (err) { simErr(err); }
     spawnT -= raw; if (spawnT <= 0) { spawnT = .4; const f = focus(); carSpawnTick(f); pedSpawnTick(f, false); }
   }
+  perfT += raw; if (perfT > 4) { perfT = 0; const avg = winN > 30 ? winSum / winN : 0; winSum = 0; winN = 0; if (G.quality === 'auto' && avg && playT > 8) autoTune(avg, now); }
   part(() => updateCamera(raw)); part(() => updateEnv(raw * G.ts, raw)); part(() => landmarksTick(raw)); part(() => roomsTick(raw));
   part(beginFx); part(setsTick); part(() => parkTick(raw)); part(() => syncCars(raw)); part(() => updateCrowd(raw)); part(syncPeds); part(syncHeroes); part(() => cockpitTick(raw)); part(() => endFx(raw, G.state === 'title' ? [] : targets()));
   letter = lerp(letter, G.state === 'cut' ? .11 : 0, .08); setLetterbox(letter);
@@ -82,7 +83,6 @@ function frame(now) {
   if (G.state !== 'title') { part(() => hud(raw)); part(drawMini); }
   try { audioUpdate(raw, hornOn); } catch (err) { if (!window.__audioErr) { window.__audioErr = String(err); console.warn('audio', err); } }
   if (first) { first = false; const l = $('#loading'); if (l && !straightOn) l.classList.add('hide'); }
-  perfT += raw; if (perfT > 4) { perfT = 0; const avg = winN > 30 ? winSum / winN : 0; winSum = 0; winN = 0; if (G.quality === 'auto' && avg && playT > 8) autoTune(avg, now); }
 }
 requestAnimationFrame(frame);
 // sim(seconds): steps the game logic without drawing (used by automated tests on slow machines)

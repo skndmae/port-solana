@@ -2,7 +2,7 @@
 // officers who shoot back at three stars; Tidewater Arms for ammo and armour; pickups around the island.
 import * as THREE from 'three';
 import { G, player, ppos, dist, clamp, rnd, pick, angDiff, groundH, solidAt3, camS, SHOP, PICKUPS, save } from './core.js';
-import { scene, part } from './gfx.js';
+import { scene, part, pointMat } from './gfx.js';
 import { hurtPed, witness, aimedAt } from './people.js';
 import { dmg as carDmg } from './vehicles.js';
 import { sfx } from './audio.js';
@@ -56,7 +56,7 @@ const tracers = new THREE.LineSegments(trGeo, new THREE.LineBasicMaterial({ vert
 const FL = 12, flPos = new Float32Array(FL * 3), flCol = new Float32Array(FL * 3), flLife = new Float32Array(FL); let flI = 0;
 const flTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,250,220,1)'); r.addColorStop(.3, 'rgba(255,190,90,.9)'); r.addColorStop(1, 'rgba(255,120,30,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 const flGeo = new THREE.BufferGeometry(); flGeo.setAttribute('position', new THREE.BufferAttribute(flPos, 3)); flGeo.setAttribute('color', new THREE.BufferAttribute(flCol, 3));
-const flashes = new THREE.Points(flGeo, new THREE.PointsMaterial({ size: 9, map: flTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); flashes.frustumCulled = false; scene.add(flashes);
+const flashes = new THREE.Points(flGeo, pointMat({ size: 9, map: flTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); flashes.frustumCulled = false; scene.add(flashes);
 const mLight = new THREE.PointLight(0xffc27a, 0, 90, 1.4); scene.add(mLight);
 export function tracer(x0, y0, h0, x1, y1, h1) { const i = trI++ % TR, o = i * 6; trPos.set([x0, h0, y0, x1, h1, y1], o); trLife[i] = .07; }
 function flash(x, y, h) { const i = flI++ % FL; flPos.set([x, h, y], i * 3); flLife[i] = .06; mLight.position.set(x, h + 2, y); mLight.intensity = 55; }

@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { TAU, clamp, lerp, dist, rnd, pick, angDiff, M as MET, awnings, benches, carts, photoSpots, clubQueue, SHELTERS, pushOut, groundH, G, player, ppos, camS, PLAY, lastSeen, BOSS, INN } from './core.js';
 import { K, WE, WN, linePt, lineProj, nearestWalk, walkGreen, buildingAt, onEmbankment } from './city.js';
-import { scene, camera, instanced, blob, bubbles, mergeGeometries, tint } from './gfx.js';
-import { seenByCam, carCircles } from './vehicles.js';
+import { scene, camera, instanced, blob, bubbles, mergeGeometries, tint, shadowNear, nearShadows } from './gfx.js';
+import { seenByCam, carCircles, VIEW } from './vehicles.js';
 import { raiseWanted, pedHit, getLine, subtitle, toast, report } from './game.js';
 import { sfx } from './audio.js';
 import { hitPlayer, npcFire } from './combat.js';
@@ -889,7 +889,7 @@ export const pedPoseMode = p => modePose(p);
 /* ---------- instanced crowd rendering ---------- */
 export const MAXP = 100;
 const PM = new THREE.MeshStandardMaterial({ roughness: .78 });
-const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
+const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 2, 8);   // (only seen from far away: everybody close to you has a real body)
 const PG = {
   torso: cap(2.15, 3.8), hips: new THREE.SphereGeometry(2.05, 12, 8).scale(.78, .62, 1.12), head: new THREE.SphereGeometry(2.1, 14, 10).scale(1, 1.1, .96),
   hairS: new THREE.SphereGeometry(2.3, 14, 8, 0, TAU, 0, Math.PI * .56), hairL: cap(1.1, 6).scale(1, 1, 1.75).translate(0, -3.4, 0),
@@ -897,7 +897,7 @@ const PG = {
   uarm: cap(.78, 2.7).translate(0, -1.9, 0), farm: mergeGeometries([cap(.68, 2.4).translate(0, -1.8, 0), new THREE.SphereGeometry(.85, 8, 6).translate(0, -3.6, 0)]),
   phone: new THREE.BoxGeometry(.5, 2.2, 1.2), umb: new THREE.ConeGeometry(8, 3, 10).translate(0, 0, 0), stick: new THREE.CylinderGeometry(.2, .2, 9, 4).translate(0, -4.5, 0),
 };
-const IM = {}; for (const k in PG) { const n = ['thigh', 'shin', 'shoe', 'uarm', 'farm'].includes(k) ? MAXP * 2 : MAXP; IM[k] = instanced(PG[k], PM, n, k !== 'phone'); const c = new THREE.Color(1, 1, 1); for (let i = 0; i < n; i++) IM[k].setColorAt(i, c); IM[k].count = 0; }
+const IM = {}; for (const k in PG) { const n = ['thigh', 'shin', 'shoe', 'uarm', 'farm'].includes(k) ? MAXP * 2 : MAXP; IM[k] = nearShadows(instanced(PG[k], PM, n, k !== 'phone')); const c = new THREE.Color(1, 1, 1); for (let i = 0; i < n; i++) IM[k].setColorAt(i, c); IM[k].count = 0; }
 IM.phone.material = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: .6, roughness: .3 });
 // dogs
 // a real dog shape: deep chest, tucked belly, neck, muzzle, ears, bent hind legs. The dark parts (nose, eyes) stay dark on any coat
@@ -918,17 +918,20 @@ const DG = (() => {
 const PMV = new THREE.MeshStandardMaterial({ roughness: .86, vertexColors: true }), LEAD = instanced(new THREE.CylinderGeometry(.07, .07, 1, 5).translate(0, .5, 0), new THREE.MeshStandardMaterial({ color: 0x5a1712, roughness: .7 }), 30, false); LEAD.count = 0; const _la = new THREE.Vector3(), _lb = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 const DIM = {}; for (const k in DG) { const n = k === 'leg' ? 120 : 30; DIM[k] = instanced(DG[k], PMV, n, true); const c = new THREE.Color(1, 1, 1); for (let i = 0; i < n; i++) DIM[k].setColorAt(i, c); DIM[k].count = 0; }
 const _m = {}; for (const k of ['B', 'H', 'T', 'X', 'Y', 'Z', 'O', 'S']) _m[k] = new THREE.Matrix4();
-const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), _s = new THREE.Vector3(), _c = new THREE.Color();
+const BALL = new THREE.Sphere(), _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), _s = new THREE.Vector3(), _c = new THREE.Color();
 function seg(parent, ox, oy, oz, ex, ey, ez, out) { _e.set(ex, ey, ez, 'XYZ'); _q.setFromEuler(_e); _p.set(ox, oy, oz); _m.O.compose(_p, _q, ONE); return out.multiplyMatrices(parent, _m.O); }
 function put(im, i, m, sx, sy, sz) { if (sx !== undefined) { _m.S.copy(m).scale(_s.set(sx, sy, sz)); im.setMatrixAt(i, _m.S); } else im.setMatrixAt(i, m); }
 let colDirty = true;
 function setCol(im, i, hex) { im.setColorAt(i, _c.set(hex)); colDirty = true; }
 export function syncPeds() {
-  const cp = camera.position; let n = 0; const talk = [];
+  const cp = camera.position; let n = 0; const talk = [], L = [], rest = [];
   for (const p of G.peds) {
-    if (n >= MAXP) break; if (p.gone || Math.abs(p.x - cp.x) > 950 || Math.abs(p.y - cp.z) > 950) continue;
-    if (p.vh || (p.cutHid && G.state === 'cut')) continue; if (p.actor) { if (p.sayT > 0) talk.push(p); continue; } if (p.extra) continue;   // party guests and fans are only there with their real body
-    const gy = groundH(p.x, p.y), o = pose(modePose(p), p.ph, G.T, PO), sc = p.sc;
+    if (p.gone || Math.abs(p.x - cp.x) > 950 || Math.abs(p.y - cp.z) > 950) continue;
+    if (p.vh || (p.cutHid && G.state === 'cut')) continue; if (p.sayT > 0 && (p.actor || !p.extra)) talk.push(p); if (p.actor || p.extra) continue;   // party guests and fans are only there with their real body
+    p._gy = groundH(p.x, p.y); if (shadowNear(p.x, p._gy, p.y, 26)) L.push(p); else if (VIEW.intersectsSphere(BALL.set(_p.set(p.x, p._gy + 14, p.y), 22))) rest.push(p); }
+  const nn = Math.min(L.length, MAXP);   // (those whose shadows can be seen come first)
+  for (const p of L.concat(rest)) {
+    if (n >= MAXP) break; const gy = p._gy, o = pose(modePose(p), p.ph, G.T, PO), sc = p.sc;
     o.head -= p.lyaw * p.lw; _e.set(0, -p.ha, 0); _q.setFromEuler(_e); _p.set(p.x, gy, p.y); _m.B.compose(_p, _q, _s.set(sc, sc, sc));
     if (o.lie) { _m.B.multiply(_m.X.makeTranslation(0, 2.2, 0)).multiply(_m.Y.makeRotationZ(-Math.PI / 2)).multiply(_m.Z.makeTranslation(0, -10, 0)); }
     seg(_m.B, 0, o.hipY + o.lift, 0, 0, 0, o.lean, _m.H);
@@ -946,17 +949,16 @@ export function syncPeds() {
       seg(_m.Z, 0, -4.7, 0, 0, 0, 0, _m.O); put(IM.shoe, k, _m.O); }
     if (!['phone', 'call', 'film', 'photo'].includes(modePose(p))) IM.phone.setMatrixAt(n, _m.S.makeScale(0, 0, 0));
     // umbrella in the rain
-    if (G.rain > .3 && p.umb && !STATIC.has(p.mode) && p.mode !== 'down' && p.mode !== 'run' && p.mode !== 'jog' && !p.cop) { _m.O.makeTranslation(p.x, gy + 31 * sc, p.y); IM.umb.setMatrixAt(n, _m.O); IM.stick.setMatrixAt(n, _m.O); if (p.ucol !== n) { p.ucol = n; setCol(IM.umb, n, pick(['#ff5f57', '#2f80ed', '#ffd23f', '#111111', '#ff7eb6'])); setCol(IM.stick, n, '#333333'); } }
+    if (G.rain > .3 && p.umb && !STATIC.has(p.mode) && p.mode !== 'down' && p.mode !== 'run' && p.mode !== 'jog' && !p.cop) { _m.O.makeTranslation(p.x, gy + 31 * sc, p.y); IM.umb.setMatrixAt(n, _m.O); IM.stick.setMatrixAt(n, _m.O); if (p.ucol !== n) { p.ucol = n; setCol(IM.umb, n, p.ucl || (p.ucl = pick(['#ff5f57', '#2f80ed', '#ffd23f', '#111111', '#ff7eb6']))); setCol(IM.stick, n, '#333333'); } }
     else { _m.O.makeScale(0, 0, 0); IM.umb.setMatrixAt(n, _m.O); IM.stick.setMatrixAt(n, _m.O); }
     const key = p.shirt + p.pants + p.skin + p.hair + p.sleeves + p.shorts + n;
     if (p.cc !== key) { p.cc = key; const sl = p.sleeves ? p.shirt : p.skin, lg = p.shorts ? p.skin : p.pants;
       setCol(IM.torso, n, p.shirt); setCol(IM.hips, n, p.pants); setCol(IM.head, n, p.skin); setCol(IM.hairS, n, p.cop ? '#1a2140' : p.hair); setCol(IM.hairL, n, p.hair);
-      for (const k of [n * 2, n * 2 + 1]) { setCol(IM.uarm, k, p.shirt); setCol(IM.farm, k, sl); setCol(IM.thigh, k, p.pants); setCol(IM.shin, k, lg); setCol(IM.shoe, k, p.cop ? '#111111' : pick(['#f2f2f2', '#1d1d22', '#7a4a24', '#ff5f57'])); } }
+      for (const k of [n * 2, n * 2 + 1]) { setCol(IM.uarm, k, p.shirt); setCol(IM.farm, k, sl); setCol(IM.thigh, k, p.pants); setCol(IM.shin, k, lg); setCol(IM.shoe, k, p.cop ? '#111111' : p.shoe || (p.shoe = pick(['#f2f2f2', '#1d1d22', '#7a4a24', '#ff5f57']))); } }
     if (!o.lie) blob(p.x, p.y, gy, 9, 9, 0);
-    if (p.sayT > 0) talk.push(p);
     n++;
   }
-  for (const k in IM) { const m = IM[k]; m.count = ['thigh', 'shin', 'shoe', 'uarm', 'farm'].includes(k) ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (colDirty && m.instanceColor) m.instanceColor.needsUpdate = true; }
+  for (const k in IM) { const m = IM[k], two = ['thigh', 'shin', 'shoe', 'uarm', 'farm'].includes(k) ? 2 : 1; m.count = n * two; m.near = nn * two; m.instanceMatrix.needsUpdate = true; if (colDirty && m.instanceColor) m.instanceColor.needsUpdate = true; }
   // dogs
   let dn = 0, ln = 0;
   for (const d of G.dogs) { if (dn >= 30 || Math.abs(d.x - cp.x) > 900 || Math.abs(d.y - cp.z) > 900) continue; const gy = groundH(d.x, d.y), s = Math.sin(d.ph);

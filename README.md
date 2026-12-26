@@ -18,8 +18,7 @@ Play it here: https://skndmae.github.io/port-solana/
 - Through your own eyes in a car you sit at the wheel: your hands turn it, the speedometer and the map screen work, the mirror shows what is behind you and your partner sits next to you. On a computer the mouse then looks around by itself; Esc lets go of it, a click in the picture takes it again.
 - Fast travel: walk up to a U-Bahn, S-Bahn or H-Bahn sign, press E or F (or tap the button that now says U-BAHN, S-BAHN or H-BAHN) and pick a station. It works on foot, outside missions and while your partner is not with you, and not while the police are after you.
 - On foot: hold H to surrender, G to eat or use first aid, V to put a mask on or off, O to change into a spare outfit.
-- Driving on a phone or tablet: the left thumb steers, and the middle is wherever it comes down, so small movements only nudge the car. The right thumb has GAS and BRAKE. You can also do it all with the left thumb: push up for gas, pull down to brake. While the thumb rests, the car keeps its lane. Pause has two settings for it: Steering (calm, normal, quick) and Help me stay in my lane.
-- Phone and tablet on foot: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
+- Phone and tablet: left thumb on the stick, buttons on the right. In a car, push up for gas, pull down to brake and to the side to steer; near the middle it only turns a little. Pause has a setting for it: Steering (calm, normal, quick). Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
 
 ## People you meet
 
@@ -27,6 +26,7 @@ Play it here: https://skndmae.github.io/port-solana/
 - The harbour has a container yard, a crane and a barge that are not on the map: `js/sets.js` builds them, along with the rooms some scenes play in. The rooms you can walk around in (the Coral Club and its cellar, the scrap hall, the ballet room, the stairs of the Florianturm) are in `js/sets2.js`; `js/rooms.js` gives a room its floor, walls and light, and `js/mirror.js` is the mirror on the wall of the ballet room (a real one: it shows whoever stands in front of it).
 - The Florianturm (visible from all over town), the stadium with its yellow pylons, the front of the Coral Club and the fountains are built by hand in `js/landmarks.js`. The tunnel in the stadium's south-west corner is wide enough for a car.
 - In some scenes you choose what to do (tap a button, or press 1, 2 or 3). A choice counts once and changes later scenes: how much Mae trusts you, your partner's heart meter, whether you act with Heart or Edge, how thick Kommissar Brandt's file on you gets, whether Juan is a friend or an enemy, and who joins your crew. Press J, or open Your story in the pause menu, to see where you stand.
+- You can end a mission before it is done: Pause, End this mission (tap twice). Everything goes back to how it was before, also what you chose in it, and the mission waits at its start for as long as you like. If you leave the game in the middle of a mission, it asks when you come back: go on from the last stage, or end it for now.
 - If a story job goes wrong, your partner asks if you want to try again. It starts from the last stage, not from the beginning.
 - Mae runs the Coral Club and the story is her job list. She waits by the club door, says hello when you walk up, and hands out some of the jobs in person.
 - Pia, the cookie angel, finds you at the station when you start and after every story mission. Her cookies fill up your health and give you two snacks.
