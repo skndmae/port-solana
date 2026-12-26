@@ -4,10 +4,10 @@
 // (the page shows that message, never in the middle of a mission).
 // VERSION and the two lists are filled in by tools/release.py: run it before every push. Behind every file stands a short
 // fingerprint of what is in it, so that an update only downloads what has really changed.
-const VERSION = '2026.12.26a';
+const VERSION = '2026.12.26b';
 // files:start
 const FILES = {
-  'index.html': '1ab3cf44d747',
+  'index.html': 'c65d9da7fdf9',
   'manifest.webmanifest': 'a669da4db60a',
   'js/arms.js': 'b04a8cb8098b',
   'js/audio.js': '142771b2195d',
@@ -17,15 +17,16 @@ const FILES = {
   'js/blocks3.js': '3315bfbe6e98',
   'js/body.js': '8c48f8f51cd3',
   'js/carmodel.js': '7d9eb098c45e',
-  'js/city.js': '01d79310e726',
+  'js/city.js': 'bfdb39281ea2',
   'js/cockpit.js': '9b53abaeedff',
   'js/combat.js': '4eebbe963929',
-  'js/core.js': '420bbdf4c3c5',
+  'js/core.js': '96f07105e8b8',
   'js/crime.js': 'd84a857cf3d4',
   'js/crowd.js': '7ed66dc4b222',
+  'js/drive.js': 'e926d66c6d31',
   'js/faraway.js': 'fcec67b4b979',
-  'js/game.js': 'f56f545df3fa',
-  'js/gfx.js': '09e44d80af51',
+  'js/game.js': '8475c5292c37',
+  'js/gfx.js': 'de3e1050fcb5',
   'js/gps.js': 'c8ffa054dd15',
   'js/hands.js': 'e9ee180dc93b',
   'js/here.js': '81579cd89c81',

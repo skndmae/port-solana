@@ -24,6 +24,7 @@ import { fansTick, handFlat } from './blocks2.js';
 import { chapter3, MAE_DORM } from './missions3.js';
 import { chapter4 } from './missions4.js';
 import { KITCHEN, OFFICE } from './sets.js';
+import { thumbSteer, letWheel, travel, FEEL } from './drive.js';
 import { playCamera, outOfEyes, look, measureEye, mouseHeld } from './view.js';
 import { roomStep, roomPlan, closeRoom } from './rooms.js';
 import { outLabel, outAction, outTick, outStop } from './outing.js';
@@ -103,9 +104,9 @@ Meanings: hurt = knocked over by a car; angry = getting up afterwards; call = ph
 
 /* ---------- input ---------- */
 export const keys = {}; export let hornOn = false;
-export const touch = { jx: 0, jy: 0, jid: null, ox: 0, oy: 0, brake: false, drift: false, horn: false }, drag = { id: null, lx: 0, ly: 0 };
+export const touch = { jx: 0, jy: 0, jid: null, ox: 0, oy: 0, x: 0, y: 0, car: false, two: false, gasT: -1e9, gas: false, brake: false, drift: false, horn: false }, drag = { id: null, lx: 0, ly: 0 };
 // two fingers take over from the look drag (and from the stick, if they came down together)
-export function releaseSticks(joyToo) { drag.id = null; if (joyToo) { touch.jid = null; touch.jx = touch.jy = 0; knobAt(0, 0); } }
+export function releaseSticks(joyToo) { drag.id = null; if (joyToo) lift(); }
 const cv = $('#c'), joy = $('#joy'), knob = $('#knob');
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter') && G.state !== 'play' && G.state !== 'cut') return;
@@ -120,24 +121,40 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT' && stepButton()) stepButton().f(); else if (e.code === 'KeyT' && nearPartner()) talkToPartner(); else if (e.code === 'KeyJ') openStory(); else if (e.code === 'KeyE' || e.code === 'KeyF') action(); else if (e.code === 'KeyM') openMap(); else if (e.code === 'Escape' || e.code === 'KeyP') pauseGame(); else if (e.code === 'KeyR') cycleRadio();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
-export function stopInputs() { for (const k in keys) keys[k] = false; touch.jx = touch.jy = 0; touch.jid = null; touch.brake = touch.drift = touch.horn = false; drag.id = null; knobAt(0, 0); document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
-function knobAt(x, y) { knob.style.transform = `translate(${x * 46}px,${y * 46}px)`; }
+export function stopInputs() { for (const k in keys) keys[k] = false; lift(); feet.clear(); touch.gas = touch.brake = touch.drift = touch.horn = false; touch.gasT = -1e9; drag.id = null; document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); }
+// the stick. On foot it is round and stays where it is; in a car it is a wide slider, and its middle is wherever the thumb comes down
+const knobTo = (x, y) => { knob.style.transform = `translate(${x}px,${y}px)`; }, floatTo = (x, y) => { joy.style.transform = x || y ? `translate(${x}px,${y}px)` : ''; }, wheel = () => player.mode === 'car' && !!player.car && !G.ctl;
+function lift() { touch.jid = null; touch.jx = touch.jy = 0; knobTo(0, 0); floatTo(0, 0); }
+function plant(x, y) {
+  floatTo(0, 0); const r = joy.getBoundingClientRect(), cx = touch.cx = r.left + r.width / 2, cy = touch.cy = r.top + r.height / 2; touch.car = wheel(); touch.ox = cx; touch.oy = cy;
+  if (touch.car) { touch.ox = x; if (Math.abs(y - cy) > r.height / 2) touch.oy = y; } else if (Math.hypot(x - cx, y - cy) > 90) { touch.ox = x; touch.oy = y; }
+}
 // the browser keeps its hands off: dragging down on the picture never means "load the page again", and a thumb that starts at the
 // very edge of a phone does not swipe back to the page before
 cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 cv.addEventListener('touchstart', e => { const x = e.changedTouches[0].clientX; if (x < 28 || x > innerWidth - 28) e.preventDefault(); }, { passive: false });
 cv.addEventListener('pointerdown', e => {
   if (G.state === 'cut') { nextLine(); return; } if (G.state !== 'play') return;
-  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && touch.jid === null) { touch.jid = e.pointerId; const r = joy.getBoundingClientRect(); touch.ox = r.left + r.width / 2; touch.oy = r.top + r.height / 2; if (Math.hypot(e.clientX - touch.ox, e.clientY - touch.oy) > 90) { touch.ox = e.clientX; touch.oy = e.clientY; } moveJoy(e); }
+  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && touch.jid === null) { touch.jid = e.pointerId; plant(e.clientX, e.clientY); moveJoy(e); }
   else if (drag.id === null) { drag.id = e.pointerId; drag.lx = e.clientX; drag.ly = e.clientY; }
   try { cv.setPointerCapture(e.pointerId); } catch (_) { }
 });
-function moveJoy(e) { const dx = e.clientX - touch.ox, dy = e.clientY - touch.oy, l = Math.hypot(dx, dy), m = 52, s = l > m ? m / l : 1; touch.jx = dx * s / m; touch.jy = dy * s / m; knobAt(touch.jx, touch.jy); }
+function moveJoy(e) {
+  touch.x = e.clientX; touch.y = e.clientY; if (touch.car !== wheel()) plant(touch.x, touch.y); let dx = touch.x - touch.ox, dy = touch.y - touch.oy;   // (got in or out with the thumb still down)
+  if (!touch.car) { const l = Math.hypot(dx, dy), m = 52, s = l > m ? m / l : 1; touch.jx = dx * s / m; touch.jy = dy * s / m; knobTo(touch.jx * 46, touch.jy * 46); return; }
+  // past the end the middle comes along, so that turning back works at once
+  const T = travel(); if (Math.abs(dx) > T) { touch.ox += dx - Math.sign(dx) * T; dx = Math.sign(dx) * T; } dy = clamp(dy, -52, 52); touch.jx = dx / T; touch.jy = dy / 52; floatTo(touch.ox - touch.cx, touch.oy - touch.cy); knobTo(dx, touch.two ? 0 : dy * .8);
+}
 cv.addEventListener('pointermove', e => { if (e.pointerId === touch.jid) moveJoy(e); else if (e.pointerId === drag.id) { const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly; drag.lx = e.clientX; drag.ly = e.clientY; if (dx || dy) look(dx, dy); } });
-const endPtr = e => { if (e.pointerId === touch.jid) { touch.jid = null; touch.jx = touch.jy = 0; knobAt(0, 0); } if (e.pointerId === drag.id) drag.id = null; };
+const endPtr = e => { if (e.pointerId === touch.jid) lift(); if (e.pointerId === drag.id) drag.id = null; };
 cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
 function hold(id, k) { const el = $(id); el.addEventListener('pointerdown', e => { e.preventDefault(); touch[k] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (_) { } }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => { touch[k] = false; el.classList.remove('on'); }); }
-hold('#bBrake', 'brake'); hold('#bDrift', 'drift'); hold('#bHorn', 'horn');
+// the pedals: one thumb works both, sliding from one to the other. After the GAS pedal the left thumb only steers, for a while
+const feet = new Map(), PED = ['gas', 'brake'].map(k => [k, $(k === 'gas' ? '#bGas' : '#bBrake')]), press = () => { for (const [k, el] of PED) { touch[k] = [...feet.values()].includes(k); el.classList.toggle('on', touch[k]); } };
+const under = (x, y, was) => { for (const [k, el] of PED) { const r = el.getBoundingClientRect(); if (x > r.left - 12 && x < r.right + 12 && y > r.top - 16 && y < r.bottom + 26 && (k !== was)) return k; } return was; };
+for (const [k, el] of PED) { el.addEventListener('pointerdown', e => { e.preventDefault(); feet.set(e.pointerId, k); press(); try { el.setPointerCapture(e.pointerId); } catch (_) { } }); el.addEventListener('pointermove', e => { const w = feet.get(e.pointerId); if (!w) return; const own = PED.find(p => p[0] === w)[1].getBoundingClientRect(); if (e.clientX > own.left && e.clientX < own.right) return; const n = under(e.clientX, e.clientY, w); if (n !== w) { feet.set(e.pointerId, n); press(); } });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, e => { if (feet.delete(e.pointerId)) press(); }); }
+hold('#bDrift', 'drift'); hold('#bHorn', 'horn');
 E.enter.addEventListener('pointerdown', e => { e.preventDefault(); if (G.state === 'play') action(); });
 E.talk.addEventListener('click', e => { e.currentTarget.blur(); if (stepButton()) stepButton().f(); else talkToPartner(); });
 E.skip.addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); skipCut(); });
@@ -159,7 +176,7 @@ function enterCar(c, given) {
   if (c.driver === 'npc' || c.driver === 'cop') { const wasCop = c.driver === 'cop' || c.type === 'police'; const p = ejectDriver(c); say(p, pick(['Hey! My car!', 'Seriously?!', 'Not again!', 'Somebody stop them!'])); witness(c.x, c.y, 'carjack'); logEvent(`${me().name} stole a ${c.name}`);
     if (wasCop) raiseWanted(Math.max(2, G.wanted), 'Grand theft cruiser!'); }
   else if (c.type === 'police' && G.wanted < 2 && !given) raiseWanted(2, 'You stole a police car!');
-  c.driver = 'player'; c.ai = null; c.roll2 = 0; c.siren = false; if (c.spot) { c.spot.car = null; c.spot = null; } player.mode = 'car'; player.car = c; sfx('door'); toast(G.station < 2 ? `${c.name}  ·  ${STATIONS[G.station]}` : c.name); djT = 25;
+  c.driver = 'player'; c.ai = null; c.roll2 = 0; c.siren = false; if (c.spot) { c.spot.car = null; c.spot = null; } player.mode = 'car'; player.car = c; sfx('door'); if (isTouch && !G.drive.seen) { G.drive.seen = 1; setTimeout(() => { if (player.mode === 'car') toast('Left thumb: steer. Right thumb: GAS and BRAKE. Or do it all with the left: push up for gas, pull down to brake', 7); }, 2600); } toast(G.station < 2 ? `${c.name}  ·  ${STATIONS[G.station]}` : c.name); djT = 25;
 }
 export function exitCar() {
   const c = player.car, sp = Math.hypot(c.vx, c.vy), fx = Math.cos(c.a), fy = Math.sin(c.a); let ex = c.x + fy * (c.w / 2 + 10), ey = c.y - fx * (c.w / 2 + 10); if (pushOut(ex, ey, 7)) { ex = c.x - fy * (c.w / 2 + 10); ey = c.y + fx * (c.w / 2 + 10); }
@@ -167,8 +184,9 @@ export function exitCar() {
 }
 function updatePlayer(dt, I) {
   if (player.mode === 'car') { const c = player.car; let t = 0, s = 0, b = 0; if (I.up) t = 1; if (I.dn) b = 1; s = (I.rt ? 1 : 0) - (I.lf ? 1 : 0);
-    if (Math.hypot(I.jx, I.jy) > .14) { s = Math.abs(I.jx) > .12 ? I.jx : 0; if (I.jy < -.15) t = Math.max(t, clamp(-I.jy * 1.25, 0, 1)); else if (I.jy > .3) b = 1; }
-    if (I.brake) b = 1; if (b > 0) t = 0; c.inp.t = t; c.inp.s = s; c.inp.b = b; c.inp.h = I.hand ? 1 : 0; hornOn = !!I.horn;
+    // with a thumb: push up for gas and pull down to brake, or use the pedals on the right and only steer with the left (then up and down do nothing)
+    if (!s && (touch.jid !== null || touch.two)) { const y = touch.jid === null || touch.two || !touch.car ? 0 : I.jy * 52; s = thumbSteer(c, touch.jid !== null && touch.car ? I.jx * travel() : 0, y, dt, touch.two); if (y < -9) t = Math.max(t, clamp((-y - 9) / 30, 0, 1)); else if (y > 20) b = Math.max(b, clamp((y - 20) / 26, .15, 1)); } else letWheel();
+    if (touch.gas) { t = 1; touch.gasT = performance.now(); } touch.two = performance.now() - touch.gasT < 8000; if (I.brake) b = 1; if (b > 0) t = 0; c.inp.t = t; c.inp.s = s; c.inp.b = b; c.inp.h = I.hand ? 1 : 0; hornOn = !!I.horn;
     if (hornOn && !updatePlayer.h) witness(c.x, c.y, 'horn', c);
     updatePlayer.h = hornOn; return; }
   hornOn = false;
@@ -804,7 +822,7 @@ const QL = ['auto', 'low', 'medium', 'high'], QN = { auto: 'Auto', low: 'Low', m
 let seasonT = 0;
 const seasonLabel = () => 'Season: ' + (G.season === 'auto' ? `Auto (${G.winter ? 'winter' : 'summer'})` : G.season === 'winter' ? 'Winter' : 'Summer');
 function pauseGame() { if (G.state !== 'play') return; G.state = 'pause'; stopInputs(); refreshPause(); $('#pause').classList.remove('hide'); }
-function refreshPause() { $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : audioState() === 'running' ? 'on' : 'tap here, then anywhere, to switch on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
+function refreshPause() { for (const [id, t] of [['#pSteer', 'Steering: ' + FEEL[G.drive.feel]], ['#pLane', 'Help me stay in my lane: ' + (G.drive.help ? 'on' : 'off')]]) { $(id).textContent = t; $(id).classList.toggle('hide', !isTouch); }  $('#pSwitch').textContent = 'Switch to ' + pal().name; $('#pRadio').textContent = 'Radio: ' + STATIONS[G.station]; $('#pSound').textContent = 'Sound: ' + (G.muted ? 'off' : audioState() === 'running' ? 'on' : 'tap here, then anywhere, to switch on'); $('#pQuality').textContent = 'Graphics: ' + QN[G.quality] + (G.quality === 'auto' ? ` (${GQ.level})` : ''); $('#pSeason').textContent = seasonLabel();
   $('#pChatter').textContent = 'Claude writes NPC lines: ' + (G.chatterOn ? (chatterOff ? 'not allowed' : sample ? 'on' : 'unavailable here') : 'off'); $('#pSubs').textContent = 'Subtitles: ' + (G.subsOn ? 'on' : 'off'); $('#pReset').textContent = 'Start over';
   $('#pStats').textContent = `Story ${storyDone()} of ${storyLen()}  ·  Golden caps ${G.shellsGot.size} of ${SHELLS.length}`;
   $('#pChatter').classList.toggle('hide', !(window.claude && window.claude.use));   // only works inside Claude, never on GitHub Pages
@@ -815,6 +833,7 @@ export let onQuality = null; export function setOnQuality(f) { onQuality = f; }
 $('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pauseGame(); }); $('#bRadio').addEventListener('click', e => { e.currentTarget.blur(); if (G.state === 'play') cycleRadio(); });
 $('#pResume').addEventListener('click', resume); $('#pStory').addEventListener('click', () => openStory()); $('#stClose').addEventListener('click', e => { e.currentTarget.blur(); closeStory(); }); $('#pRadio').addEventListener('click', cycleRadio);
 $('#pQuality').addEventListener('click', () => { G.quality = QL[(QL.indexOf(G.quality) + 1) % 4]; if (onQuality) onQuality(G.quality); save(); refreshPause(); });
+$('#pSteer').addEventListener('click', () => { G.drive.feel = (G.drive.feel + 1) % 3; save(); refreshPause(); }); $('#pLane').addEventListener('click', () => { G.drive.help = G.drive.help ? 0 : 1; save(); refreshPause(); });
 $('#pSeason').addEventListener('click', () => { G.season = SEASONS[(SEASONS.indexOf(G.season) + 1) % SEASONS.length]; G.winter = winterNow(); save(); refreshPause(); });
 $('#pChatter').addEventListener('click', () => { G.chatterOn = !G.chatterOn; if (G.chatterOn) { chatterOff = false; refreshChatter(true); } save(); refreshPause(); });
 $('#pSubs').addEventListener('click', () => { G.subsOn = !G.subsOn; refreshPause(); });
@@ -885,7 +904,7 @@ function comeBack(r) {
 }
 export function startGame(ci, back) {
   initBody();
-  G.ci = ci; G.scene = false; const s = load(); if (s) { G.cash = s.cash || 0; G.story = (s.story || 0) + (s.sv ? 0 : s.story ? 1 : 0); if (G.story > STORY.length) G.story = STORY.length; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; if (s.view) Object.assign(G.view, s.view); loadStory(s.st); if (s.sid) { const i = STORY.findIndex(d => d.id === s.sid); if (i >= 0) G.story = i; } } else { G.cash = freshKit().cash; loadStory(null); }
+  G.ci = ci; G.scene = false; const s = load(); if (s) { G.cash = s.cash || 0; G.story = (s.story || 0) + (s.sv ? 0 : s.story ? 1 : 0); if (G.story > STORY.length) G.story = STORY.length; (s.shells || []).forEach(i => G.shellsGot.add(i)); G.station = s.station != null ? s.station : 0; if (s.quality) G.quality = s.quality; if (SEASONS.includes(s.season)) G.season = s.season; if (s.chatter === false) G.chatterOn = false; if (s.inv && s.inv.pistol && s.inv.smg) G.inv = s.inv; if (s.armor) G.armor = s.armor; if (s.wpn != null) G.wpn = s.wpn; if (s.looks) G.looks = s.looks; if (s.love) G.love = Object.assign(G.love, s.love); if (s.own) G.own = s.own; if (s.items) G.items = s.items; if (s.view) Object.assign(G.view, s.view); if (s.drive) Object.assign(G.drive, s.drive); loadStory(s.st); if (s.sid) { const i = STORY.findIndex(d => d.id === s.sid); if (i >= 0) G.story = i; } } else { G.cash = freshKit().cash; loadStory(null); }
   G.sid = STORY[G.story] ? STORY[G.story].id : null; ownCar();
   G.hp = 100;
   G.ci = ci; save(); $('#start').classList.add('hide'); $('#hud').classList.remove('hide'); if (isTouch) $('#tc').classList.remove('hide');

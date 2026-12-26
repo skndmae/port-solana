@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {
   CD, K, HK, WX, WY, PLAY, KERB, STREET, BLD, RE, WE, STOPS, POIS, BENCHES, groundH, pushOut, landFix, solidAt3, buildingAt, INN,
-  nearestRoad, nearestWalk, linePt, streetLevel, addCircle, lightState, findBuilding
+  nearestRoad, nearestWalk, linePt, offStreet, streetLevel, addCircle, lightState, findBuilding
 } from './city.js';
 export { groundH, pushOut, landFix, solidAt3, PLAY, KERB, STREET, K, HK, WX, WY, lightState, INN };
 
@@ -176,7 +176,7 @@ const kept = spots.slice(); for (let i = 0; i < CD.pspots.length; i += 3) if (!k
 export const SHELTERS = [];
 for (const s of STOPS) { if (s.x < PLAY.x0 - 2500 || s.x > PLAY.x1 + 2500 || s.y < PLAY.y0 - 2500 || s.y > PLAY.y1 + 2500) continue;
   const r = nearestRoad(s.x, s.y, 25 * K); if (!r) continue; const w = nearestWalk(s.x, s.y, 14 * K, e => e.kind === 0 || e.kind === 1); if (!w) continue;
-  const p = linePt(w.e, w.s, 0, []), q = linePt(r.e, r.s, 0, []), toRoad = Math.atan2(q[1] - p[1], q[0] - p[0]); if (SHELTERS.some(o => Math.hypot(o[0] - p[0], o[1] - p[1]) < 12 * K)) continue;
+  const p = offStreet(...linePt(w.e, w.s, 0, []).slice(0, 2), 10), q = linePt(r.e, r.s, 0, []); if (!p) continue; const toRoad = Math.atan2(q[1] - p[1], q[0] - p[0]); if (SHELTERS.some(o => Math.hypot(o[0] - p[0], o[1] - p[1]) < 12 * K)) continue;
   SHELTERS.push([p[0], p[1], toRoad]); addCircle(p[0] - Math.cos(toRoad) * 2, p[1] - Math.sin(toRoad) * 2, 12); }
 
 /* ---------- street life: market stalls and shop fronts ---------- */
@@ -231,7 +231,7 @@ export const SEASONS = ['auto', 'summer', 'winter'];
 export function winterNow() { if (G.season === 'winter') return true; if (G.season === 'summer') return false; const m = new Date().getMonth(); return m === 11 || m <= 1; }
 
 const SKEY = 'port-solana-v2';
-export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love, st: G.st, sid: G.sid || null, view: G.view })); } catch (e) { } }
+export function save() { try { localStorage.setItem(SKEY, JSON.stringify({ sv: 2, cash: G.cash, story: G.story, shells: [...G.shellsGot], ci: G.ci, station: G.station, quality: G.quality, season: G.season, chatter: G.chatterOn, inv: G.inv, armor: G.armor, wpn: G.wpn, looks: G.looks, own: G.own, items: G.items, love: G.love, st: G.st, sid: G.sid || null, view: G.view, drive: G.drive })); } catch (e) { } }
 export function load() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }
 // the raw save, and replacing it (moving progress between Safari and the home-screen app)
 export function saveRaw() { try { return localStorage.getItem(SKEY); } catch (e) { return null; } }

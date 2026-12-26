@@ -156,7 +156,20 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .tb{width:70px;height:70px;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:rgba(10,20,26,.55);color:#fff;font:800 12px Outfit,sans-serif;display:grid;place-items:center;touch-action:none;padding:0}
 .tb.on{background:rgba(255,95,87,.8)}
 #bEnter{background:rgba(23,163,181,.72)}#bEnter.hot{background:rgba(255,210,63,.9);color:#10171c}
-#tc.foot #bHorn,#tc.foot #bDrift,#tc.foot #bBrake,#tc:not(.foot) #bWpn,#tc:not(.foot) #bAtk{display:none}
+#tc.foot #bHorn,#tc.foot #bDrift,#tc.foot #bBrake,#tc.foot #bGas,#tc:not(.foot) #bWpn,#tc:not(.foot) #bAtk{display:none}
+#tc:not(.foot) #lookhint{display:none}#joyhint i{font-style:normal}#tc.foot #joyhint i,#tc:not(.foot) #joyhint b{display:none}#joyhint b{font-weight:600}
+/* in a car: a wide slider to steer with, and two pedals */
+#tc:not(.foot) #joy{width:calc(var(--t,75px)*2 + 54px);height:112px;border-radius:56px;left:calc(env(safe-area-inset-left) + 20px);background:linear-gradient(90deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 42%,rgba(255,255,255,.05) 58%,rgba(255,255,255,.16))}
+#tc:not(.foot) #joy::before,#tc:not(.foot) #joy::after{content:'';position:absolute;top:50%;width:11px;height:11px;margin-top:-6px;border:solid rgba(255,255,255,.65);border-width:3px 0 0 3px;left:17px;transform:rotate(-45deg)}#tc:not(.foot) #joy::after{left:auto;right:17px;transform:rotate(135deg)}
+#tc:not(.foot) #btns{grid-template-columns:62px 80px 94px;grid-template-rows:62px 104px;grid-template-areas:'h d .' 'e b g';gap:10px 12px;align-items:end;justify-items:end}
+#tc:not(.foot) .tb{width:62px;height:62px;font-size:11.5px}#tc:not(.foot) #bHorn{grid-area:h}#tc:not(.foot) #bDrift{grid-area:d}#tc:not(.foot) #bEnter{grid-area:e}
+#tc:not(.foot) #bBrake,#tc:not(.foot) #bGas{grid-area:b;width:80px;height:88px;border-radius:22px;font-size:14px;letter-spacing:.5px;background:repeating-linear-gradient(180deg,rgba(255,255,255,.13) 0 3px,transparent 3px 13px),rgba(214,72,66,.66)}#tc:not(.foot) #bGas{grid-area:g;width:94px;height:104px;border-radius:24px;font-size:17px;background:repeating-linear-gradient(180deg,rgba(255,255,255,.13) 0 3px,transparent 3px 13px),rgba(38,160,98,.72)}
+#tc:not(.foot) #bBrake.on{background:rgba(255,95,87,1)}#tc:not(.foot) #bGas.on{background:rgba(60,214,136,1);color:#07281a}
+#tc:not(.foot) #xbtns{right:calc(env(safe-area-inset-right) + 288px)}
+@media (max-height:360px){#tc:not(.foot) #btns{grid-template-rows:54px 88px;bottom:calc(env(safe-area-inset-bottom) + 14px)}#tc:not(.foot) .tb{height:54px;width:54px}#tc:not(.foot) #bBrake{height:76px}#tc:not(.foot) #bGas{height:88px}#tc:not(.foot) #joy{height:98px;bottom:calc(env(safe-area-inset-bottom) + 20px)}}
+@media (min-width:700px) and (min-height:600px){#tc:not(.foot) #btns{grid-template-columns:78px 104px 124px;grid-template-rows:78px 136px;gap:14px 16px}#tc:not(.foot) .tb{width:78px;height:78px;font-size:13px}#tc:not(.foot) #bBrake{width:104px;height:114px;font-size:17px}#tc:not(.foot) #bGas{width:124px;height:136px;font-size:21px}#tc:not(.foot) #joy{height:140px;border-radius:70px;left:calc(env(safe-area-inset-left) + 28px)}#tc:not(.foot) #joy #knob{width:66px;height:66px;margin:-33px 0 0 -33px}#tc:not(.foot) #xbtns{right:calc(env(safe-area-inset-right) + 366px)}}
+@media (max-width:499px) and (orientation:portrait){#tc:not(.foot) #joy{left:calc(env(safe-area-inset-left) + 10px)}#tc:not(.foot) #btns{grid-template-columns:78px 92px;grid-template-rows:60px 62px 96px;grid-template-areas:'h d' 'e g' 'b g'}#tc:not(.foot) #bGas{width:92px;height:168px}#tc:not(.foot) #bBrake{width:78px;height:96px}#tc:not(.foot) #xbtns{right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 280px)}}
+@media (max-width:379px) and (orientation:portrait){#tc:not(.foot) #btns{grid-template-columns:66px 80px;right:calc(env(safe-area-inset-right) + 10px)}#tc:not(.foot) #bGas{width:80px}#tc:not(.foot) #bBrake{width:66px;font-size:12px}}
 #bAtk{grid-column:span 2;width:auto;border-radius:35px;background:rgba(255,95,87,.72);font-size:16px;letter-spacing:.5px}#bAtk.on{background:rgba(255,95,87,1)}#bWpn{font-size:10.5px}
 #xbtns{position:absolute;right:calc(env(safe-area-inset-right) + 178px);bottom:calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column-reverse;gap:10px;pointer-events:auto}
 .xb{width:54px;height:54px;font-size:9px;letter-spacing:.2px;line-height:1.1}
@@ -196,8 +209,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @keyframes flash{0%{opacity:.85}100%{opacity:0}}
 #lookhint{position:absolute;right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 190px);font:600 11px Outfit,sans-serif;opacity:.65;text-align:right}
 </style>
-<div id="tc" class="hide"><div id="joy"><div id="joyhint">steer and go</div><div id="knob"></div></div><div id="lookhint">drag here to look around</div>
- <div id="btns"><button class="tb" id="bHorn">HORN</button><button class="tb" id="bEnter">GET IN</button><button class="tb" id="bDrift">DRIFT</button><button class="tb" id="bBrake">BRAKE</button><button class="tb" id="bWpn" aria-label="Switch equipment">FISTS</button><button class="tb" id="bAtk" aria-label="Attack">HIT</button></div>
+<div id="tc" class="hide"><div id="joy"><div id="joyhint"><b>steer and go</b><i>steer, or push up for gas</i></div><div id="knob"></div></div><div id="lookhint">drag here to look around</div>
+ <div id="btns"><button class="tb" id="bHorn">HORN</button><button class="tb" id="bEnter">GET IN</button><button class="tb" id="bDrift">DRIFT</button><button class="tb" id="bBrake">BRAKE</button><button class="tb" id="bGas">GAS</button><button class="tb" id="bWpn" aria-label="Switch equipment">FISTS</button><button class="tb" id="bAtk" aria-label="Attack">HIT</button></div>
  <div id="xbtns"><button class="tb xb hide" id="bHands" aria-label="Hold to surrender">HANDS UP</button><button class="tb xb hide" id="bHeal" aria-label="Eat or use first aid">EAT</button><button class="tb xb hide" id="bMask" aria-label="Mask on or off">MASK</button><button class="tb xb hide" id="bOutfit" aria-label="Change into your spare outfit">CHANGE</button><button class="tb xb" id="bMoves" aria-label="Moves: sit, lie down, wave, dance and more">MOVES</button></div></div>
 
 <style>
@@ -279,6 +292,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
  <button class="go alt" id="pLove">Love profile ♥</button>
  <button class="go alt" id="pRadio">Radio</button>
  <button class="go alt" id="pQuality">Graphics</button>
+ <button class="go alt hide" id="pSteer">Steering</button>
+ <button class="go alt hide" id="pLane">Help me stay in my lane</button>
  <button class="go alt" id="pSeason">Season</button>
  <button class="go alt" id="pChatter">Claude writes NPC lines</button>
  <button class="go alt" id="pSubs">Subtitles</button>

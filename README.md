@@ -18,7 +18,8 @@ Play it here: https://skndmae.github.io/port-solana/
 - Through your own eyes in a car you sit at the wheel: your hands turn it, the speedometer and the map screen work, the mirror shows what is behind you and your partner sits next to you. On a computer the mouse then looks around by itself; Esc lets go of it, a click in the picture takes it again.
 - Fast travel: walk up to a U-Bahn, S-Bahn or H-Bahn sign, press E or F (or tap the button that now says U-BAHN, S-BAHN or H-BAHN) and pick a station. It works on foot, outside missions and while your partner is not with you, and not while the police are after you.
 - On foot: hold H to surrender, G to eat or use first aid, V to put a mask on or off, O to change into a spare outfit.
-- Phone and tablet: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
+- Driving on a phone or tablet: the left thumb steers, and the middle is wherever it comes down, so small movements only nudge the car. The right thumb has GAS and BRAKE. You can also do it all with the left thumb: push up for gas, pull down to brake. While the thumb rests, the car keeps its lane. Pause has two settings for it: Steering (calm, normal, quick) and Help me stay in my lane.
+- Phone and tablet on foot: left thumb moves, buttons on the right. Extra buttons (HANDS UP, EAT, MASK, CHANGE) appear when you need them.
 
 ## People you meet
 

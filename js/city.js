@@ -295,8 +295,16 @@ export const findStation = id => STATION_BY_ID.get(id) || null;
 export const stationEntrancesFor = id => ENTRANCES.filter(e => e.stationId === id);
 export const TREES = [], BENCHES = [], LAMPS = [], FOUNTS = [], ENTS = [];
 for (let i = 0; i < CD.trees.length; i += 2) if (!buildingAt(CD.trees[i], CD.trees[i + 1])) TREES.push([CD.trees[i], CD.trees[i + 1]]);
-for (let i = 0; i < CD.benches.length; i += 3) if (!buildingAt(CD.benches[i], CD.benches[i + 1])) BENCHES.push({ x: CD.benches[i], y: CD.benches[i + 1], a: CD.benches[i + 2] });
-for (let i = 0; i < CD.lamps.length; i += 2) if (!buildingAt(CD.lamps[i], CD.lamps[i + 1])) LAMPS.push([CD.lamps[i], CD.lamps[i + 1]]);
+// some benches, lamps and bus shelters stand on islands that our streets do not have. Left there they would block a lane, so they move
+// over to the pavement (gap: how far behind the kerb), or are left out where there is no room for them
+const onRoad = (x, y, gap) => { let q = null, most = .5; nearestRoad(x, y, 160, e => { if (e.drive && x > e.x0 - 160 && x < e.x1 + 160 && y > e.y0 - 160 && y < e.y1 + 160) { const p = lineProj(e, x, y), over = e.w / 2 + gap - Math.sqrt(p[2]); if (over > most) { most = over; q = { e, s: p[0], off: p[1] }; } } return false; }); return q; };
+export function offStreet(x, y, gap) {
+  const q = onRoad(x, y, gap); if (!q) return [x, y];
+  for (const side of q.off < 0 ? [-1, 1] : [1, -1]) { const p = linePt(q.e, q.s, side * (q.e.w / 2 + gap), []); if (!onRoad(p[0], p[1], gap) && !buildingAt(p[0], p[1])) return p; }
+  return null;
+}
+for (let i = 0; i < CD.benches.length; i += 3) { const p = !buildingAt(CD.benches[i], CD.benches[i + 1]) && offStreet(CD.benches[i], CD.benches[i + 1], 6); if (p) BENCHES.push({ x: p[0], y: p[1], a: CD.benches[i + 2] }); }
+for (let i = 0; i < CD.lamps.length; i += 2) { const p = !buildingAt(CD.lamps[i], CD.lamps[i + 1]) && offStreet(CD.lamps[i], CD.lamps[i + 1], 2.5); if (p) LAMPS.push([p[0], p[1]]); }
 for (let i = 0; i < CD.founts.length; i += 2) FOUNTS.push([CD.founts[i], CD.founts[i + 1]]);
 for (let i = 0; i < CD.ents.length; i += 2) ENTS.push([CD.ents[i], CD.ents[i + 1]]);
 for (const b of BENCHES) addCircle(b.x, b.y, 5.5);

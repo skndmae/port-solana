@@ -12,7 +12,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import {
   TAU, clamp, lerp, rnd, sr, srr, shade, col3, smooth, dist, angDiff, ramps, signs, benches, carts, awnings, neon, SPRAYS, SHELLS, SHELTERS, G, camS, ppos, player, groundH
 } from './core.js';
-import { CD, roofTris, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, KIND, streetLevel, nearestRoad, nearestWalk, linePt, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen, INN } from './city.js';
+import { CD, roofTris, BLD, RE, RN, WE, STOPS, TREES, LAMPS, FOUNTS, ENTS, STATIONS, ENTRANCES, PLAY, KERB, STREET as ROADY, EMB, HK, K, WX, WY, onEmbankment, KIND, streetLevel, nearestRoad, nearestWalk, linePt, offStreet, laneOff, lanesOn, addCircle, buildingAt, inBuilding, lightState, walkGreen, INN } from './city.js';
 import { lookOf } from './looks.js';
 
 export const scene = new THREE.Scene();
@@ -932,9 +932,9 @@ function buildFurniture(key) {
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(gp, 3)); lg.computeBoundingSphere(); scene.add(new THREE.Points(lg, FG.glow)); }
   // traffic lights on the right kerb at every stop line
   { for (const e of B.roads) for (const dir of [1, -1]) for (const st of e.stops[dir]) {
-      const s = dir > 0 ? st.d : e.len - st.d, p = linePt(e, s, (dir > 0 ? 1 : -1) * (e.w / 2 + .9 * K), []), hd = p[2] + (dir < 0 ? Math.PI : 0);
+      const s = dir > 0 ? st.d : e.len - st.d, k0 = linePt(e, s, (dir > 0 ? 1 : -1) * (e.w / 2 + .9 * K), []), free = offStreet(k0[0], k0[1], 2.5), p = free || k0, hd = k0[2] + (dir < 0 ? Math.PI : 0);   // (never in the middle of the next road)
       if (!inside(p[0], p[1]) || ft.tlList.some(t => Math.hypot(t.x - p[0], t.y - p[1]) < 3 * K && Math.abs(angDiff(t.hd, hd)) < .6)) continue;
-      ft.tlList.push({ x: p[0], y: p[1], hd, c: st.c, g: st.g }); circle(p[0], p[1], 1.4); }
+      ft.tlList.push({ x: p[0], y: p[1], hd, c: st.c, g: st.g }); if (free) circle(p[0], p[1], 1.4); }
     if (ft.tlList.length) { tiledInstances(FG.tlPole, M.plain, ft.tlList.map(t => [t.x, t.y, t.hd]), it => put(it[0], groundH(it[0], it[1]), it[1], -it[2]), true, null, 1800);
       const h = ft.tl = new THREE.InstancedMesh(FG.tlHead, FG.tlMat, ft.tlList.length * 3);
       ft.tlList.forEach((t, k) => { const gy = groundH(t.x, t.y), fx = Math.cos(t.hd), fy = Math.sin(t.hd); for (let l = 0; l < 3; l++) { put(t.x - fx * 3.3 - fx * 1.6, gy + 3.6 * HK + 5.2 - l * 3.1, t.y - fy * 3.3 - fy * 1.6, Math.atan2(-fx, -fy)); h.setMatrixAt(k * 3 + l, dummy.matrix); h.setColorAt(k * 3 + l, _col.setRGB(.05, .05, .05)); } });

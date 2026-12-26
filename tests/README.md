@@ -12,6 +12,7 @@ Scripts that open the game in a browser and check it still works. Run them after
 - `park.py`: free play in the Westfalenpark: up the Florianturm, a telescope, down again, the chairlift. Add `phone` for a touch screen.
 - `camera.py`: zoom, tilt, every view, through your own eyes on foot and at the wheel. Add `phone` for two fingers on a touch screen.
 - `fixes.py`: things that went wrong once (starting over, switching heroes in a car, trams, photos, landmarks on the GPS and more), so they do not come back.
+- `drive.py`: driving with a thumb. A trembling thumb goes straight on, a little turns a little, the pedals work, the car keeps its lane while the thumb rests, a keyboard steers as before, and no bench, lamp or bus shelter stands on the roadway.
 - `again.py`: the page is killed in the middle of the game, the way a phone does it when the memory runs out. It has to come back to the same spot, the same car and the same stage of a job.
 - `app.py`: the home-screen app parts (kept on the device, works offline, save code, "New version ready").
 
@@ -44,6 +45,7 @@ Scripts that open the game in a browser and check it still works. Run them after
    python3 tests/camera.py
    python3 tests/camera.py phone
    python3 tests/fixes.py
+   python3 tests/drive.py
    python3 tests/again.py
    python3 tests/app.py
    ```
